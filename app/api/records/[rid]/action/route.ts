@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
-import { dbGet, dbRun } from '@/lib/db';
-import { authRequired, handleError, readJson } from '@/lib/http';
+import { dbGet, dbRun, dbTransaction } from '@/lib/db';
+import { authRequired, bool, handleError, readJson } from '@/lib/http';
 import { findRecord, PUBLIC_KINDS } from '@/lib/sir';
 
 export const runtime = 'nodejs';
@@ -18,10 +18,14 @@ export async function POST(request: Request, context: { params: Promise<{ rid: s
     // Legacy action(): only published public content takes likes, saves, reposts and RSVPs.
     if (!record || !PUBLIC_KINDS.includes(record.kind) || record.state !== 'published') throw new Error('Content unavailable.');
     if (kind === 'rsvp' && record.kind !== 'event') throw new Error('Not an event.');
-    const existing = Boolean(await dbGet('SELECT 1 AS ok FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]));
-    const active = data.active === undefined ? !existing : data.active === true;
-    if (active) await dbRun('INSERT INTO actions(user_id,record_id,kind,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [user.id, recordId, kind, now()]);
-    else await dbRun('DELETE FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]);
+    const requestedActive = data.active === undefined ? undefined : bool(data.active, 'active');
+    const active = await dbTransaction(async () => {
+      const existing = Boolean(await dbGet('SELECT 1 AS ok FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]));
+      const desired = requestedActive === undefined ? !existing : requestedActive;
+      if (desired) await dbRun('INSERT INTO actions(user_id,record_id,kind,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [user.id, recordId, kind, now()]);
+      else await dbRun('DELETE FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]);
+      return desired;
+    });
     return NextResponse.json({ active });
   } catch (error) { return handleError(error); }
 }

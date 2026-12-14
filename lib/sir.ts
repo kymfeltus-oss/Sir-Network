@@ -1,5 +1,6 @@
-import { dbAll, dbGet, dbRun, databaseMode, type DbRow } from './db';
+import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, databaseMode, type DbRow } from './db';
 import { type UserRow, now } from './auth';
+import { ApiError } from './http';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -59,17 +60,31 @@ export function channelOutput(row: ChannelRow, uid = 0) {
 
 export function recordOutput(row: RecordRow, user: UserRow | null = null) {
   const myActions = [row.liked && 'like', row.saved && 'save', row.reposted && 'repost'].filter(Boolean) as string[];
+  const likeCount = Number(row.likes || 0);
+  const commentCount = Number(row.comments || 0);
+  const repostCount = Number(row.reposts || 0);
+  const viewerLiked = Boolean(row.liked);
+  const viewerSaved = Boolean(row.saved);
+  const viewerReposted = Boolean(row.reposted);
   return {
     ...row,
     extra: parseExtra(row.extra),
     owner_name: row.owner_name || '',
     owner_handle: String(row.owner_handle || ''),
-    likes: Number(row.likes || 0),
-    comments: Number(row.comments || 0),
-    reposts: Number(row.reposts || 0),
-    liked: Boolean(row.liked),
-    saved: Boolean(row.saved),
-    reposted: Boolean(row.reposted),
+    // Normalized names are the canonical contract. The legacy aliases below
+    // remain for existing clients and are derived from the same projection.
+    like_count: likeCount,
+    comment_count: commentCount,
+    repost_count: repostCount,
+    viewer_liked: viewerLiked,
+    viewer_saved: viewerSaved,
+    viewer_reposted: viewerReposted,
+    likes: likeCount,
+    comments: commentCount,
+    reposts: repostCount,
+    liked: viewerLiked,
+    saved: viewerSaved,
+    reposted: viewerReposted,
     my_actions: myActions,
     owner: Number(row.owner),
     channel_id: row.channel_id == null ? null : Number(row.channel_id),
@@ -109,10 +124,12 @@ export async function listChannels(user: UserRow | null, q = '', scope: 'public'
     where.push('ch.id<?');
     params.push(before);
   }
-  params.push(Math.min(48, Math.max(1, limit)) + 1);
+  const pageLimit = Math.min(50, Math.max(1, limit || 20));
+  params.push(pageLimit + 1);
   const rows = await dbAll<ChannelRow>(`SELECT ch.*, (SELECT COUNT(*) FROM channel_follows f WHERE f.channel_id=ch.id) + (SELECT COUNT(*) FROM follows f WHERE f.following_id=ch.owner) AS followers, (EXISTS (SELECT 1 FROM channel_follows f WHERE f.user_id=? AND f.channel_id=ch.id) OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=ch.owner)) AS following FROM channels ch WHERE ${where.join(' AND ')} ORDER BY ch.id DESC LIMIT ?`, [uid, uid, ...params]);
-  const items = rows.slice(0, limit).map(row => channelOutput(row, uid));
-  return { items, next: rows.length > limit ? Number(items.at(-1)?.id || 0) : null };
+  const items = rows.slice(0, pageLimit).map(row => channelOutput(row, uid));
+  const hasMore = rows.length > pageLimit;
+  return { items, next: hasMore ? Number(items.at(-1)?.id || 0) : null, has_more: hasMore, limit: pageLimit };
 }
 
 async function isEntitled(userId: number, channelId: number | null) {
@@ -196,16 +213,80 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
     where.push('r.id<?');
     params.push(options.before);
   }
-  params.push(Math.min(48, Math.max(1, options.limit || 24)) + 1);
+  const limit = Math.min(50, Math.max(1, options.limit || 20));
+  params.push(limit + 1);
   const rows = await dbAll<RecordRow>(`${RECORD_SELECT} WHERE ${where.join(' AND ')} ORDER BY r.id DESC LIMIT ?`, [...recordSelectParams(uid), ...params]);
   const visible: RecordRow[] = [];
   for (const row of rows) {
     if (row.visibility === 'members' && !(user && await isEntitled(user.id, row.channel_id))) continue;
     visible.push(row);
   }
-  const limit = Math.min(48, Math.max(1, options.limit || 24));
   const items = visible.slice(0, limit).map(row => recordOutput(row, user));
-  return { items, next: visible.length > limit ? Number(items.at(-1)?.id || 0) : null };
+  const hasMore = rows.length > limit || visible.length > limit;
+  return { items, next: hasMore ? Number(items.at(-1)?.id || 0) : null, has_more: hasMore, limit };
+}
+
+export type CommentRow = DbRow & {
+  id: number;
+  record_id: number;
+  owner: number;
+  body: string;
+  created: number;
+  name?: string;
+  handle?: string;
+  avatar_url?: string;
+};
+
+export function commentOutput(row: CommentRow) {
+  const created = Number(row.created || 0);
+  return {
+    id: Number(row.id),
+    record_id: Number(row.record_id),
+    author: {
+      id: Number(row.owner),
+      handle: String(row.handle || ''),
+      name: String(row.name || ''),
+      avatar: String(row.avatar_url || '')
+    },
+    body: String(row.body || ''),
+    created_at: new Date(created * 1000).toISOString(),
+    // Legacy comment fields remain available to the existing SPA.
+    owner: Number(row.owner),
+    name: String(row.name || ''),
+    avatar: String(row.avatar_url || ''),
+    created
+  };
+}
+
+export async function deleteOwnedRecord(recordId: number, user: UserRow, expectedKind?: string) {
+  if (!Number.isSafeInteger(recordId) || recordId < 1) throw new ApiError('Invalid content.', 400);
+  const record = await dbGet<{ id: number; owner: number; kind: string; state: string }>('SELECT id,owner,kind,state FROM records WHERE id=?', [recordId]);
+  if (!record) throw new ApiError('Content unavailable.', 404);
+  if (expectedKind && record.kind !== expectedKind) throw new ApiError('Content unavailable.', 404);
+  if (Number(record.owner) !== Number(user.id)) throw new ApiError('Only the owner may delete this content.', 403);
+  if (record.state === 'hidden') throw new ApiError('Moderator-enforced content cannot be deleted by the owner.', 403);
+  if (record.state === 'archived') return { id: recordId, deleted: false, archived: true };
+
+  const evidence = await dbGet(
+    'SELECT 1 AS present FROM reports WHERE record_id=? UNION ALL SELECT 1 AS present FROM audit WHERE object_id=? LIMIT 1',
+    [recordId, recordId]
+  );
+
+  return dbTransaction(async () => {
+    if (evidence) {
+      await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND owner=?', ['archived', now(), recordId, user.id]);
+      await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete.archived', recordId, now()]);
+      return { id: recordId, deleted: false, archived: true };
+    }
+
+    // Remove non-FK relationship rows explicitly before the record delete;
+    // comments/actions/highlights/details then cascade through records.
+    await dbRun('DELETE FROM social_notices WHERE object_id=?', [recordId]);
+    await dbRun('DELETE FROM social_highlight_items WHERE story_id=?', [recordId]);
+    await dbRun('DELETE FROM records WHERE id=? AND owner=?', [recordId, user.id]);
+    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete', recordId, now()]);
+    return { id: recordId, deleted: true, archived: false };
+  });
 }
 
 // Mirrors the legacy access() rules: owners see their own records; a collab is visible only to

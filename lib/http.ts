@@ -1,4 +1,15 @@
 import { NextResponse } from 'next/server';
+import { DatabaseUnavailableError } from './db';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 export function jsonError(detail: string, status = 400) {
   return NextResponse.json({ detail }, { status });
@@ -34,6 +45,26 @@ export function integer(value: unknown, field: string, minimum = 0, maximum = 10
   return Number(value);
 }
 
+export type PageParams = { before: number; limit: number };
+
+/** Strict cursor/limit parsing for public list endpoints. */
+export function pageParams(request: Request, defaultLimit = 20, maximum = 50): PageParams {
+  const params = new URL(request.url).searchParams;
+  const rawBefore = params.get('before') ?? params.get('offset');
+  const rawLimit = params.get('limit');
+  const before = rawBefore === null ? 0 : parsePageInteger(rawBefore, 'cursor', 0);
+  const limit = rawLimit === null ? defaultLimit : parsePageInteger(rawLimit, 'limit', 1);
+  if (limit < 1 || limit > maximum) throw new ApiError(`limit must be between 1 and ${maximum}.`, 400);
+  return { before, limit };
+}
+
+function parsePageInteger(value: string, field: string, minimum: number) {
+  if (!/^\d+$/.test(value)) throw new ApiError(`Invalid ${field}.`, 400);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum) throw new ApiError(`Invalid ${field}.`, 400);
+  return parsed;
+}
+
 export function safeUrl(value: unknown) {
   const clean = typeof value === 'string' ? value.trim() : '';
   if (clean && (!clean.startsWith('https://') || !new URL(clean).hostname)) throw new Error('Use an HTTPS URL.');
@@ -41,13 +72,36 @@ export function safeUrl(value: unknown) {
 }
 
 export function handleError(error: unknown) {
+  if (error instanceof ApiError) return jsonError(error.message, error.status);
+  if (error instanceof DatabaseUnavailableError) return jsonError('Service temporarily unavailable.', 503);
+  if (isDatabaseFailure(error)) return jsonError('Service temporarily unavailable.', 503);
+  if (isDatabaseConflict(error)) return jsonError('Conflict.', 409);
   const message = error instanceof Error ? error.message : 'Request failed.';
   if (message === 'JSON required' || message === 'JSON object required' || message === 'Invalid JSON') return jsonError(message, 415);
   if (message === 'Authentication required') return jsonError('Sign in to continue.', 401);
   if (message === 'Production database is not configured.' || message.startsWith('Production database is not configured.')) return jsonError(message, 503);
   if (message === 'Email or username already registered.') return jsonError(message, 409);
   if (message === 'Invalid credentials.') return jsonError(message, 401);
-  return jsonError(message, 400);
+  if (/unavailable|not found|does not exist|conversation unavailable/i.test(message)) return jsonError(message, 404);
+  if (/only the owner|permission|forbidden|moderator-enforced|blocked/i.test(message)) return jsonError(message, 403);
+  if (/already|conflict|duplicate|unique/i.test(message)) return jsonError(message, 409);
+  // Never send driver details, SQL, stack fragments, or secret-bearing errors to clients.
+  if (/\b(select|insert|update|delete|from|where|postgres|sqlite|password|secret|token|connection|constraint|relation|column)\b|\n|\r/i.test(message)) return jsonError('Request failed.', 400);
+  return jsonError(message || 'Request failed.', 400);
+}
+
+function isDatabaseFailure(error: unknown) {
+  const candidate = error as { code?: unknown; errno?: unknown; name?: unknown };
+  const code = String(candidate?.code || candidate?.errno || '');
+  const name = String(candidate?.name || '');
+  return /^(08|53|57P|57F|40001|40P01)/.test(code)
+    || ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EHOSTUNREACH'].includes(code)
+    || /database|postgres|sqlite/i.test(name) && /unavailable|connection|timeout/i.test(String(error));
+}
+
+function isDatabaseConflict(error: unknown) {
+  const message = String(error instanceof Error ? error.message : error);
+  return /unique constraint|duplicate key|violates unique/i.test(message);
 }
 
 export function authRequired<T>(value: T | null): T {

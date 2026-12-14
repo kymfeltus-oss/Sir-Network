@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { DatabaseUnavailableError } from '@/lib/db';
 import { handleError } from '@/lib/http';
+import { pageParams } from '@/lib/http';
 import { listRecords, socialItem } from '@/lib/sir';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,8 @@ export async function GET(request: Request) {
       : ['following', 'trending', 'saved', 'mine', 'reposts'].includes(view) ? { kinds: ['post', 'article', 'live'], excludeFormat: 'story' }
       : { kinds: ['post', 'article'], excludeFormat: 'story' };
     const scope = ['following', 'saved', 'mine', 'reposts'].includes(view) ? view : 'public';
-    const result = await listRecords(user, { ...filter, scope, q: params.get('q') || '', before: Number(params.get('before') || 0), limit: Number(params.get('limit') || 24) });
-    return NextResponse.json({ items: result.items.map(socialItem), next: result.next });
-  } catch (error) { if (error instanceof DatabaseUnavailableError) return NextResponse.json({ items: [], next: null }); return handleError(error); }
+    const { before, limit } = pageParams(request);
+    const result = await listRecords(user, { ...filter, scope, q: params.get('q') || '', before, limit });
+    return NextResponse.json({ items: result.items.map(socialItem), next: result.next, has_more: result.has_more, limit: result.limit });
+  } catch (error) { return handleError(error); }
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
-import { dbRun, DatabaseUnavailableError } from '@/lib/db';
-import { authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
+import { dbInsert, dbRun, dbGet } from '@/lib/db';
+import { authRequired, handleError, pageParams, readJson, safeUrl, text } from '@/lib/http';
 import { listRecords, getChannelForUser } from '@/lib/sir';
 
 export const runtime = 'nodejs';
@@ -11,11 +11,16 @@ const KINDS = new Set(['post', 'article', 'live', 'event', 'tier', 'product', 'g
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
-    return NextResponse.json((await listRecords(await currentUser(request), { kind: params.get('kind') || undefined, scope: params.get('scope') || 'public', q: params.get('q') || '', channelId: Number(params.get('channel_id') || 0) || undefined, before: Number(params.get('offset') || 0), limit: 100 })).items);
-  } catch (error) {
-    if (error instanceof DatabaseUnavailableError) return NextResponse.json([]);
-    return handleError(error);
-  }
+    const { before, limit } = pageParams(request);
+    return NextResponse.json(await listRecords(await currentUser(request), {
+      kind: params.get('kind') || undefined,
+      scope: params.get('scope') || 'public',
+      q: params.get('q') || '',
+      channelId: Number(params.get('channel_id') || 0) || undefined,
+      before,
+      limit
+    }));
+  } catch (error) { return handleError(error); }
 }
 
 export async function POST(request: Request) {
@@ -38,13 +43,12 @@ export async function saveRecord(request: Request, recordId?: number) {
     if (['article', 'live', 'event', 'tier', 'product', 'giving', 'contact', 'collab'].includes(kind) && !channel) throw new Error('Create a channel first.');
     const time = now();
     if (recordId) {
-      const existing = await import('@/lib/db').then(({ dbGet }) => dbGet<any>('SELECT * FROM records WHERE id=?', [recordId]));
+      const existing = await dbGet<any>('SELECT * FROM records WHERE id=?', [recordId]);
       if (!existing || Number(existing.owner) !== Number(user.id)) throw new Error('Only the owner may edit.');
       await dbRun('UPDATE records SET kind=?,title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [kind, title, body, JSON.stringify(extra), visibility, state, time, recordId]);
       return NextResponse.json({ id: recordId, ok: true });
     }
-    await dbRun('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)', [kind, user.id, channel?.id || null, title, body, JSON.stringify(extra), visibility, state, time, time]);
-    const created = await import('@/lib/db').then(({ dbGet }) => dbGet<any>('SELECT id FROM records WHERE owner=? ORDER BY id DESC LIMIT 1', [user.id]));
-    return NextResponse.json({ id: Number(created?.id || 0), ok: true }, { status: 201 });
+    const id = await dbInsert('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)', [kind, user.id, channel?.id || null, title, body, JSON.stringify(extra), visibility, state, time, time]);
+    return NextResponse.json({ id, ok: true }, { status: 201 });
   } catch (error) { return handleError(error); }
 }

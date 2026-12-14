@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { DatabaseUnavailableError } from '@/lib/db';
-import { handleError } from '@/lib/http';
+import { handleError, pageParams } from '@/lib/http';
 import { listRecords } from '@/lib/sir';
 
 export const runtime = 'nodejs';
@@ -11,10 +10,10 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const view = url.searchParams.get('view') || 'all';
     const q = url.searchParams.get('q') || '';
-    const before = Number(url.searchParams.get('before') || 0);
     if (!['all', 'watch', 'join', 'upcoming', 'replays', 'videos', 'following', 'saved'].includes(view)) throw new Error('Unknown catalog view.');
+    const { before, limit } = pageParams(request);
     const user = await currentUser(request);
-    const result = await listRecords(user, { kind: 'live', scope: ['following', 'saved'].includes(view) ? view : 'public', q, before, limit: 24 });
+    const result = await listRecords(user, { kind: 'live', scope: ['following', 'saved'].includes(view) ? view : 'public', q, before, limit });
     const items = result.items.filter(item => {
       const extra = item.extra || {};
       const source = String(extra.source || '');
@@ -26,9 +25,6 @@ export async function GET(request: Request) {
       if (view === 'videos') return format === 'video';
       return true;
     });
-    return NextResponse.json({ items, next: result.next });
-  } catch (error) {
-    if (error instanceof DatabaseUnavailableError) return NextResponse.json({ items: [], next: null });
-    return handleError(error);
-  }
+    return NextResponse.json({ items, next: result.next, has_more: result.has_more, limit: result.limit });
+  } catch (error) { return handleError(error); }
 }

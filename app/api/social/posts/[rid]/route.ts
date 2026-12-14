@@ -3,7 +3,7 @@ import { currentUser } from '@/lib/auth';
 import { dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson, safeUrl, text } from '@/lib/http';
 import { authRequired } from '@/lib/http';
-import { findRecord, recordOutput, socialItem } from '@/lib/sir';
+import { deleteOwnedRecord, findRecord, socialItem } from '@/lib/sir';
 import { validateSocialPost } from '../route';
 
 export const runtime = 'nodejs';
@@ -31,5 +31,13 @@ export async function PUT(request: Request, context: { params: Promise<{ rid: st
     validateSocialPost(extra.format, extra.media, visibility, state);
     await dbRun('UPDATE records SET title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [title, body, JSON.stringify(extra), visibility, state, Math.floor(Date.now() / 1000), Number(rid)]);
     return NextResponse.json({ ok: true, id: Number(rid) });
+  } catch (error) { return handleError(error); }
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ rid: string }> }) {
+  try {
+    const { rid } = await context.params;
+    const user = authRequired(await currentUser(request));
+    return NextResponse.json(await deleteOwnedRecord(Number(rid), user, 'post'));
   } catch (error) { return handleError(error); }
 }

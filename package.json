@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test:live-polling": "node scripts/test-live-polling.mjs",
+    "test:visible-people": "node scripts/test-visible-people.mjs",
     "db:migrate": "node scripts/migrate-postgres.mjs",
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs"
   },

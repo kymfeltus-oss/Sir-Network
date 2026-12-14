@@ -3,7 +3,8 @@ import { currentUser } from '@/lib/auth';
 import { dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson, safeUrl, text } from '@/lib/http';
 import { authRequired } from '@/lib/http';
-import { findRecord, recordOutput } from '@/lib/sir';
+import { findRecord, recordOutput, socialItem } from '@/lib/sir';
+import { validateSocialPost } from '../route';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ rid: st
     const { rid } = await context.params;
     const record = await findRecord(Number(rid), await currentUser(request));
     if (!record || record.kind !== 'post') throw new Error('Content unavailable.');
-    return NextResponse.json({ ...record, social: { record_id: record.id, format: record.extra.format || 'text', media: record.extra.media || '', source: record.extra.source || '' } });
+    return NextResponse.json(socialItem(record));
   } catch (error) { return handleError(error); }
 }
 
@@ -25,8 +26,10 @@ export async function PUT(request: Request, context: { params: Promise<{ rid: st
     const data = await readJson(request);
     const title = text(data.title, 'title', 160);
     const body = text(data.body, 'body', 20_000, false);
-    const extra = { format: data.format || 'text', media: safeUrl(data.media), source: safeUrl(data.source) };
-    await dbRun('UPDATE records SET title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [title, body, JSON.stringify(extra), data.visibility || existing.visibility, data.state || existing.state, Math.floor(Date.now() / 1000), Number(rid)]);
+    const extra = { format: String(data.format || 'text'), media: safeUrl(data.media), source: safeUrl(data.source) };
+    const visibility = String(data.visibility || existing.visibility), state = String(data.state || existing.state);
+    validateSocialPost(extra.format, extra.media, visibility, state);
+    await dbRun('UPDATE records SET title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [title, body, JSON.stringify(extra), visibility, state, Math.floor(Date.now() / 1000), Number(rid)]);
     return NextResponse.json({ ok: true, id: Number(rid) });
   } catch (error) { return handleError(error); }
 }

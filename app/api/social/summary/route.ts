@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
     const user = authRequired(await currentUser(request));
-    const messages = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM direct_messages WHERE recipient=? AND read_at IS NULL AND removed=0', [user.id]);
+    const messages = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM direct_messages WHERE recipient=? AND read_at IS NULL AND NOT removed', [user.id]);
     const notifications = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL', [user.id]);
     const followRequests = 0;
     return NextResponse.json({ messages: Number(messages?.count || 0), notifications: Number(notifications?.count || 0), follow_requests: followRequests });

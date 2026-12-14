@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
 import { dbGet, dbRun } from '@/lib/db';
 import { authRequired, handleError, readJson } from '@/lib/http';
-import { findRecord } from '@/lib/sir';
+import { findRecord, PUBLIC_KINDS } from '@/lib/sir';
 
 export const runtime = 'nodejs';
 
@@ -12,10 +12,12 @@ export async function POST(request: Request, context: { params: Promise<{ rid: s
     const recordId = Number(rid);
     const data = await readJson(request);
     const user = authRequired(await currentUser(request));
-    const record = await findRecord(recordId, user);
-    if (!record) throw new Error('Content unavailable.');
     const kind = String(data.kind || '');
-    if (!['like', 'save', 'rsvp'].includes(kind)) throw new Error('Unknown action.');
+    if (!['like', 'save', 'rsvp', 'repost'].includes(kind)) throw new Error('Unknown action.');
+    const record = await findRecord(recordId, user);
+    // Legacy action(): only published public content takes likes, saves, reposts and RSVPs.
+    if (!record || !PUBLIC_KINDS.includes(record.kind) || record.state !== 'published') throw new Error('Content unavailable.');
+    if (kind === 'rsvp' && record.kind !== 'event') throw new Error('Not an event.');
     const existing = Boolean(await dbGet('SELECT 1 AS ok FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]));
     const active = data.active === undefined ? !existing : data.active === true;
     if (active) await dbRun('INSERT INTO actions(user_id,record_id,kind,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [user.id, recordId, kind, now()]);

@@ -9,9 +9,11 @@ export const runtime = 'nodejs';
 export async function GET(request: Request, context: { params: Promise<{ rid: string }> }) {
   try {
     const { rid } = await context.params;
-    const record = await findRecord(Number(rid), await currentUser(request));
+    const user = await currentUser(request);
+    const record = await findRecord(Number(rid), user);
     if (!record) throw new Error('Content unavailable.');
-    return NextResponse.json(await dbAll('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name FROM comments c JOIN users u ON u.id=c.owner WHERE c.record_id=? AND c.hidden=0 ORDER BY c.id ASC LIMIT 100', [Number(rid)]));
+    const uid = Number(user?.id || 0);
+    return NextResponse.json(await dbAll('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name FROM comments c JOIN users u ON u.id=c.owner WHERE c.record_id=? AND NOT c.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=c.owner) OR (b.blocked_id=? AND b.user_id=c.owner)) ORDER BY c.id ASC LIMIT 100', [Number(rid), uid, uid]));
   } catch (error) { return handleError(error); }
 }
 

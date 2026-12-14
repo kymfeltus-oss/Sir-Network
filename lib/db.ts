@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS entitlements(user_id INTEGER REFERENCES users(id) ON 
 CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,amount INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS network_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_rsvps(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS social_details(record_id INTEGER PRIMARY KEY REFERENCES records(id),format TEXT NOT NULL DEFAULT 'text',media TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',options TEXT NOT NULL DEFAULT '[]',expires INTEGER NOT NULL DEFAULT 0,circle_id INTEGER);
+CREATE TABLE IF NOT EXISTS direct_messages(id INTEGER PRIMARY KEY,sender INTEGER NOT NULL REFERENCES users(id),recipient INTEGER NOT NULL REFERENCES users(id),body TEXT NOT NULL,created INTEGER NOT NULL,read_at INTEGER,removed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS social_notices(id INTEGER PRIMARY KEY,recipient INTEGER NOT NULL REFERENCES users(id),actor INTEGER NOT NULL REFERENCES users(id),kind TEXT NOT NULL,object_id INTEGER NOT NULL,created INTEGER NOT NULL,read_at INTEGER);
+CREATE TABLE IF NOT EXISTS social_highlights(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS social_highlight_items(highlight_id INTEGER NOT NULL REFERENCES social_highlights(id) ON DELETE CASCADE,story_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,position INTEGER NOT NULL,PRIMARY KEY(highlight_id,story_id));
 `;
 
 const postgresSchema = `
@@ -66,6 +71,11 @@ CREATE TABLE IF NOT EXISTS entitlements(user_id BIGINT REFERENCES users(id) ON D
 CREATE TABLE IF NOT EXISTS ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,amount INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS network_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_rsvps(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_details(record_id BIGINT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,format TEXT NOT NULL DEFAULT 'text',media TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',options JSONB NOT NULL DEFAULT '[]'::jsonb,circle_id BIGINT,expires BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS direct_messages(id BIGSERIAL PRIMARY KEY,sender BIGINT NOT NULL REFERENCES users(id),recipient BIGINT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created BIGINT NOT NULL,read_at BIGINT,removed BOOLEAN NOT NULL DEFAULT FALSE);
+CREATE TABLE IF NOT EXISTS social_notices(id BIGSERIAL PRIMARY KEY,recipient BIGINT NOT NULL REFERENCES users(id),actor BIGINT NOT NULL REFERENCES users(id),kind TEXT NOT NULL,object_id BIGINT NOT NULL,created BIGINT NOT NULL,read_at BIGINT);
+CREATE TABLE IF NOT EXISTS social_highlights(id BIGSERIAL PRIMARY KEY,owner BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_highlight_items(highlight_id BIGINT NOT NULL REFERENCES social_highlights(id) ON DELETE CASCADE,story_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,position INTEGER NOT NULL,PRIMARY KEY(highlight_id,story_id));
 `;
 
 // Neon’s Vercel integration prefixes generated variables with the connection
@@ -98,7 +108,17 @@ function getSqlite() {
 function getPostgres() {
   if (!pg) {
     if (!databaseUrl) throw new DatabaseUnavailableError();
-    pg = postgres(databaseUrl, { max: 3, idle_timeout: 20 });
+    pg = postgres(databaseUrl, {
+      max: 3,
+      idle_timeout: 20,
+      types: {
+        // Routes pass JSON.stringify(...) for JSON/JSONB columns, matching SQLite TEXT. The default
+        // serializer would stringify again and store a JSONB string scalar instead of an object.
+        json: { to: 114, from: [114, 3802], serialize: (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value), parse: (value: string) => JSON.parse(value) },
+        // BIGINT ids, counts and epoch seconds come back as numbers, as they do from SQLite.
+        bigint: { to: 20, from: [20], serialize: (value: unknown) => String(value), parse: (value: string) => Number(value) }
+      }
+    });
   }
   return pg;
 }

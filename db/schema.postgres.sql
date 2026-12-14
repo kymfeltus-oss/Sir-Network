@@ -42,3 +42,31 @@ CREATE TABLE IF NOT EXISTS broadcast_states(id BIGSERIAL PRIMARY KEY,tenant_id B
 CREATE TABLE IF NOT EXISTS broadcast_sessions(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES broadcast_states(id) ON DELETE CASCADE,creator_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,started BIGINT NOT NULL,ended BIGINT,analytics_closed BOOLEAN NOT NULL DEFAULT FALSE);
 CREATE TABLE IF NOT EXISTS live_chat_settings(broadcast_id BIGINT PRIMARY KEY REFERENCES broadcast_states(id) ON DELETE CASCADE,enabled BOOLEAN NOT NULL DEFAULT TRUE,read_only BOOLEAN NOT NULL DEFAULT FALSE,slow_mode_seconds INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_chat_messages(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES broadcast_states(id) ON DELETE CASCADE,user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,body TEXT NOT NULL,created BIGINT NOT NULL,hidden BOOLEAN NOT NULL DEFAULT FALSE,pinned BOOLEAN NOT NULL DEFAULT FALSE);
+-- Idempotent repair for rows written before lib/db.ts passed pre-encoded JSON through to JSON/JSONB columns.
+-- Those rows hold a JSON string scalar (e.g. "{\"format\":\"text\"}") instead of an object/array. Only string rows whose
+-- text parses to the expected shape are rewritten; valid rows, other strings and unparseable text are left untouched.
+DO $$
+DECLARE row_id BIGINT; raw TEXT; parsed JSONB; repaired_records INTEGER := 0; repaired_users INTEGER := 0;
+BEGIN
+  FOR row_id, raw IN SELECT id, extra #>> '{}' FROM records WHERE jsonb_typeof(extra) = 'string' LOOP
+    BEGIN
+      parsed := raw::jsonb;
+      IF jsonb_typeof(parsed) = 'object' THEN
+        UPDATE records SET extra = parsed WHERE id = row_id AND jsonb_typeof(extra) = 'string';
+        repaired_records := repaired_records + 1;
+      END IF;
+    EXCEPTION WHEN invalid_text_representation THEN NULL;
+    END;
+  END LOOP;
+  FOR row_id, raw IN SELECT id, interests_json #>> '{}' FROM users WHERE jsonb_typeof(interests_json) = 'string' LOOP
+    BEGIN
+      parsed := raw::jsonb;
+      IF jsonb_typeof(parsed) = 'array' THEN
+        UPDATE users SET interests_json = parsed WHERE id = row_id AND jsonb_typeof(interests_json) = 'string';
+        repaired_users := repaired_users + 1;
+      END IF;
+    EXCEPTION WHEN invalid_text_representation THEN NULL;
+    END;
+  END LOOP;
+  RAISE NOTICE 'sir json repair: records.extra % row(s), users.interests_json % row(s)', repaired_records, repaired_users;
+END $$;

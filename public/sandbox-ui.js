@@ -81,7 +81,12 @@
     chat.dataset.broadcastId=state.broadcast_id||'';if(!state.authorized||!state.broadcast_id){stateEl.textContent='MEMBERS ONLY';list.innerHTML='<p>Sign in or unlock live access to join the conversation.</p>';form.hidden=true;note.textContent='Live chat follows Society Live access.';return}
     try{var data=await api('live/chat?broadcast_id='+encodeURIComponent(state.broadcast_id));stateEl.textContent=data.settings.enabled?(data.settings.read_only?'READ ONLY':'OPEN'):'DISABLED';form.hidden=!data.settings.enabled||data.settings.read_only;note.textContent=data.settings.read_only?'Chat is currently read-only.':data.settings.enabled?'':'Chat is disabled by an administrator.';list.innerHTML=data.messages.length?data.messages.map(function(message){return '<div class="mux-live-chat-message '+(message.pinned?'pinned':'')+'"><strong>'+String(message.name||'Member').replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]})+'</strong><span>'+String(message.body||'').replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]})+'</span></div>'}).join(''):'<p>No messages yet. Start the conversation.</p>'}catch(error){stateEl.textContent='UNAVAILABLE';list.innerHTML='<p>Live chat is unavailable right now.</p>'}
   }
-  function mount(){if(!liveRoute()){if(timer){clearInterval(timer);timer=null}return}var shell=document.querySelector('#live.mux-live-shell');if(!shell)return;hydrateChat(shell);if(!timer)timer=setInterval(function(){if(!shell.isConnected||!liveRoute()){clearInterval(timer);timer=null;return}hydrateChat(shell)},5000)}
+  var mounted=null;
+  function destroy(){if(timer){clearInterval(timer);timer=null}mounted=null}
+  // The #main observer also fires for the chat markup hydrateChat() writes, so hydrate once per mounted
+  // Live shell and let the interval be the only refresh (same lifecycle as the Discover spotlight). The stage
+  // re-attaches the same shell after the app re-renders #main, so a briefly missing shell is not a new mount.
+  function mount(){if(!liveRoute()){destroy();return}var shell=document.querySelector('#live.mux-live-shell');if(!shell||shell===mounted)return;destroy();mounted=shell;hydrateChat(shell);timer=setInterval(function(){if(!liveRoute()){destroy();return}if(shell.isConnected)hydrateChat(shell)},5000)}
   window.addEventListener('hashchange',function(){setTimeout(mount,0)});var main=document.getElementById('main');if(main)new MutationObserver(function(){setTimeout(mount,0)}).observe(main,{childList:true,subtree:true});setTimeout(mount,0);
 })();
 
@@ -131,13 +136,19 @@
       await play(screen,payload);
     }catch(error){if(screen.isConnected){text(screen,'[data-launch-live-status]','STANDBY');const p=screen.querySelector('[data-launch-live-placeholder]');if(p)p.hidden=false;const copy=p?.querySelector('span');if(copy)copy.textContent=error.message||'Live video is unavailable right now.';}}
   }
-  function destroy(){if(poll){clearInterval(poll);poll=null}stopVideo()}
+  let mounted=null;
+  function destroy(){if(poll){clearInterval(poll);poll=null}stopVideo();mounted=null}
   function mount(){
     if(!discover()){destroy();return}
     const card=document.querySelector('.launch-card');if(!card){destroy();return}
-    let screen=card.querySelector('[data-launch-live]');if(!screen){screen=markup();card.classList.add('launch-card-live');card.append(screen)}
-    hydrate(screen);
-    if(!poll)poll=setInterval(()=>{if(!screen.isConnected||!discover()){destroy();return}hydrate(screen)},30000);
+    let screen=card.querySelector('[data-launch-live]');
+    // The #main observer also fires for the text hydrate() writes into this screen,
+    // so hydrate once per mounted screen and let the interval be the only refresh.
+    if(screen&&screen===mounted)return;
+    if(!screen){screen=markup();card.classList.add('launch-card-live');card.append(screen)}
+    if(poll){clearInterval(poll);poll=null}
+    mounted=screen;hydrate(screen);
+    poll=setInterval(()=>{if(!screen.isConnected||!discover()){destroy();return}hydrate(screen)},30000);
   }
   window.addEventListener('hashchange',()=>setTimeout(mount,0));
   const main=document.getElementById('main');if(main)new MutationObserver(()=>setTimeout(mount,0)).observe(main,{childList:true,subtree:true});
@@ -189,9 +200,14 @@
       const manifest=await api('stream/manifest');if(!shell.isConnected)return;await attachPlayback(shell,manifest);if(manifest.status!=='ON AIR')showPlaceholder(shell,'The Mux broadcast is configured and will appear here when it goes on air.');
     }catch(error){if(shell.isConnected)showPlaceholder(shell,error.message||'Society Live is unavailable right now.');}
   }
-  function destroy(){if(poll){clearInterval(poll);poll=null}if(hls){hls.destroy();hls=null}}
+  let current=null;
+  function destroy(){if(poll){clearInterval(poll);poll=null}if(hls){hls.destroy();hls=null}current=null}
   function mount(){
-    if(!currentLive()){destroy();return}const main=document.getElementById('main');if(!main||main.querySelector('#live.mux-live-shell'))return;destroy();const shell=stageMarkup();main.prepend(shell);shell.addEventListener('click',event=>{const enter=event.target.closest('[data-mux-enter]');if(!enter)return;if(shell.dataset.liveActive==='1'){shell.classList.add('mobile-frame-live');shell.querySelector('[data-live-chat]')?.removeAttribute('hidden')}const gate=shell.querySelector('[data-mux-gate]');if(gate?.hidden){showGate(shell,'Live access is reserved for the configured Socialite tier.','Sign in or open Access to continue.');return}const destination=enter.dataset.muxDestination||'login';location.hash=destination==='access'?'access':'login';});hydrate(shell);poll=setInterval(()=>{if(!shell.isConnected||!currentLive()){destroy();return}hydrate(shell)},30000);
+    if(!currentLive()){destroy();return}const main=document.getElementById('main');if(!main||main.querySelector('#live.mux-live-shell'))return;
+    // The app re-renders #main after the hashchange that created this shell. Re-attach the same shell rather than
+    // hydrating a new one, so entering Live loads once and the 30 s poll stays the only refresh.
+    if(current){main.prepend(current);return}
+    destroy();const shell=stageMarkup();current=shell;main.prepend(shell);shell.addEventListener('click',event=>{const enter=event.target.closest('[data-mux-enter]');if(!enter)return;if(shell.dataset.liveActive==='1'){shell.classList.add('mobile-frame-live');shell.querySelector('[data-live-chat]')?.removeAttribute('hidden')}const gate=shell.querySelector('[data-mux-gate]');if(gate?.hidden){showGate(shell,'Live access is reserved for the configured Socialite tier.','Sign in or open Access to continue.');return}const destination=enter.dataset.muxDestination||'login';location.hash=destination==='access'?'access':'login';});hydrate(shell);poll=setInterval(()=>{if(!currentLive()){destroy();return}if(shell.isConnected)hydrate(shell)},30000);
   }
   window.addEventListener('hashchange',()=>setTimeout(mount,0));
   const main=document.getElementById('main');if(main)new MutationObserver(()=>setTimeout(mount,0)).observe(main,{childList:true});

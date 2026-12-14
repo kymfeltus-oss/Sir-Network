@@ -16,8 +16,10 @@ export function proxy(request: NextRequest) {
     response.headers.set('Cache-Control', 'no-store');
     if (MUTATING_METHODS.has(request.method)) {
       const origin = request.headers.get('origin');
-      const expected = process.env.SIR_ORIGIN || request.nextUrl.origin;
-      if (origin && origin !== expected) return NextResponse.json({ detail: 'Origin not allowed' }, { status: 403 });
+      // nextUrl normalizes 127.0.0.1 to localhost, so also accept the origin the browser actually used (Host header).
+      const host = request.headers.get('host');
+      const allowed = process.env.SIR_ORIGIN ? [process.env.SIR_ORIGIN] : [request.nextUrl.origin, host ? `${request.nextUrl.protocol}//${host}` : ''];
+      if (origin && !allowed.includes(origin)) return NextResponse.json({ detail: 'Origin not allowed' }, { status: 403 });
     }
   } else response.headers.set('Cache-Control', 'no-cache');
 

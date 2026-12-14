@@ -1,4 +1,11 @@
 # SIR. NETWORK / Culture in Motion
+
+## Next.js migration
+
+The production boot path is now implemented in the Next.js 16 App Router. Run `npm install`, then `npm run dev` for local development or `npm run build && npm run start` for a production-like check. `server.py` remains the behavioral reference during migration.
+
+Production requires `DATABASE_URL` for PostgreSQL; the local SQLite fallback is never used on Vercel. Apply the reviewed schema with `npm run db:migrate`. The SQLite export helper only inventories data and remains blocked until an operator authorizes the mapping. See [`docs/route-matrix.md`](docs/route-matrix.md) for migrated and explicitly deferred API routes.
+
 ## Working mobile-first web application — initial implementation, not cleared for public launch
 The single HTML client is in `public/index.html`. It uses the included Python/FastAPI server and SQLite database; opening the HTML directly is not a supported way to operate real accounts or transactions. No test accounts, fake balances, fictional creators, simulated payments or test content are seeded. The founder artwork and campaign banner are approved brand references; they are not evidence of a live service.
 

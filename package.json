@@ -1,0 +1,32 @@
+{
+  "name": "sir-network",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "db:migrate": "node scripts/migrate-postgres.mjs",
+    "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "pg": "8.13.1",
+    "postgres": "3.4.5",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/pg": "8.11.10",
+    "@types/react": "19.0.6",
+    "@types/react-dom": "19.0.2",
+    "eslint": "9.17.0",
+    "eslint-config-next": "16.5.1",
+    "typescript": "5.7.2"
+  },
+  "allowScripts": {
+    "sharp@0.34.5": true
+  }
+}

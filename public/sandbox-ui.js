@@ -67,6 +67,83 @@
   new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>{if(node.nodeType===1)decorateEmptyStates(node);}))).observe(document.getElementById('main')||document.body,{childList:true,subtree:true});
 })();
 
+/* Society Live broadcast chat: real persisted messages, gated by the active broadcast entitlement. */
+(function(){
+  'use strict';
+  var timer=null;
+  function liveRoute(){return /^#live(?:\/|$)/i.test(location.hash||'')}
+  function ensureChat(shell){
+    var existing=shell.querySelector('[data-live-chat]');if(existing)return existing;
+    var chat=document.createElement('aside');chat.className='mux-live-chat';chat.dataset.liveChat='1';chat.innerHTML='<div class="mux-live-chat-head"><div><span class="watch-kicker">SOCIETY LIVE / CHAT</span><h3>Live conversation</h3></div><span class="mux-live-chat-state" data-live-chat-state>CHECKING</span></div><div class="mux-live-chat-list" data-live-chat-list role="log" aria-live="polite"></div><form class="mux-live-chat-form" data-live-chat-form><input name="body" maxlength="500" minlength="1" required placeholder="Say something…" aria-label="Live chat message"><button type="submit" class="btn lime">Send</button></form><p class="mux-live-chat-note" data-live-chat-note></p></aside>';shell.append(chat);chat.querySelector('form').addEventListener('submit',async function(event){event.preventDefault();var input=event.currentTarget.elements.body,body=input.value.trim();if(!body)return;var id=chat.dataset.broadcastId;try{await api('live/chat','POST',{broadcast_id:Number(id),body:body});input.value='';await hydrateChat(shell)}catch(error){var note=chat.querySelector('[data-live-chat-note]');if(note)note.textContent=error.message||'Chat message could not be sent.'}});return chat
+  }
+  async function hydrateChat(shell){
+    var state=await api('stream/status').catch(function(){return null});if(!state||!shell.isConnected)return;var chat=ensureChat(shell),stateEl=chat.querySelector('[data-live-chat-state]'),list=chat.querySelector('[data-live-chat-list]'),form=chat.querySelector('[data-live-chat-form]'),note=chat.querySelector('[data-live-chat-note]');
+    chat.dataset.broadcastId=state.broadcast_id||'';if(!state.authorized||!state.broadcast_id){stateEl.textContent='MEMBERS ONLY';list.innerHTML='<p>Sign in or unlock live access to join the conversation.</p>';form.hidden=true;note.textContent='Live chat follows Society Live access.';return}
+    try{var data=await api('live/chat?broadcast_id='+encodeURIComponent(state.broadcast_id));stateEl.textContent=data.settings.enabled?(data.settings.read_only?'READ ONLY':'OPEN'):'DISABLED';form.hidden=!data.settings.enabled||data.settings.read_only;note.textContent=data.settings.read_only?'Chat is currently read-only.':data.settings.enabled?'':'Chat is disabled by an administrator.';list.innerHTML=data.messages.length?data.messages.map(function(message){return '<div class="mux-live-chat-message '+(message.pinned?'pinned':'')+'"><strong>'+String(message.name||'Member').replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]})+'</strong><span>'+String(message.body||'').replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]})+'</span></div>'}).join(''):'<p>No messages yet. Start the conversation.</p>'}catch(error){stateEl.textContent='UNAVAILABLE';list.innerHTML='<p>Live chat is unavailable right now.</p>'}
+  }
+  function mount(){if(!liveRoute()){if(timer){clearInterval(timer);timer=null}return}var shell=document.querySelector('#live.mux-live-shell');if(!shell)return;hydrateChat(shell);if(!timer)timer=setInterval(function(){if(!shell.isConnected||!liveRoute()){clearInterval(timer);timer=null;return}hydrateChat(shell)},5000)}
+  window.addEventListener('hashchange',function(){setTimeout(mount,0)});var main=document.getElementById('main');if(main)new MutationObserver(function(){setTimeout(mount,0)}).observe(main,{childList:true,subtree:true});setTimeout(mount,0);
+})();
+
+/* Discover invitation: live Mux stream with a random admin-library fallback. */
+(function(){
+  'use strict';
+  let poll=null,hls=null;
+  const style=document.createElement('style');
+  style.textContent=`.launch-card-live .launch-live-screen{display:grid;gap:10px;min-width:0}.launch-live-topline,.launch-live-copy{display:flex;align-items:center;justify-content:space-between;gap:10px}.launch-live-topline{font-size:10px;letter-spacing:.12em;font-weight:900;color:#d8fa82}.launch-live-status{color:#ff4168}.launch-live-frame{position:relative;aspect-ratio:16/9;overflow:hidden;border:1px solid #ffffff45;border-radius:4px;background:#101014;box-shadow:0 24px 52px #0008,inset 0 0 44px #000b}.launch-live-frame video{display:block;width:100%;height:100%;object-fit:cover;background:#08080a}.launch-live-frame video[hidden],.launch-live-placeholder[hidden]{display:none}.launch-live-placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;background:radial-gradient(circle at 66% 40%,#ff41687a 0 2%,transparent 18%),radial-gradient(circle at 37% 58%,#d8fa8230 0 1%,transparent 20%),linear-gradient(135deg,#35232c 0%,#17171a 42%,#2a3030 100%);color:#f7f6f2}.launch-live-placeholder strong{display:block;font-size:clamp(24px,3vw,44px);letter-spacing:-.06em}.launch-live-placeholder span{display:block;margin-top:6px;color:#c6c6ca;font-size:12px}.launch-live-mode{position:absolute;left:12px;top:12px;z-index:2;padding:6px 8px;background:#151515e8;color:#fff;font-size:10px;font-weight:900;letter-spacing:.08em}.launch-live-mode.on-air{background:#d8fa82;color:#151515}.launch-live-copy{align-items:flex-start;color:#c6c6ca;font-size:12px}.launch-live-copy strong{color:#f7f6f2;font-size:15px;letter-spacing:-.025em}.launch-live-copy span{white-space:nowrap}@media(max-width:800px){.launch-card-live .launch-live-screen{margin-top:4px}.launch-live-frame{width:100%}.launch-live-copy{flex-wrap:wrap}.launch-live-copy span{white-space:normal}}`;
+  document.head.appendChild(style);
+  const discover=()=>/^#discover(?:\/|$)/i.test(location.hash||'');
+  function markup(){
+    const screen=document.createElement('aside');screen.className='launch-live-screen';screen.dataset.launchLive='1';
+    screen.innerHTML='<div class="launch-live-topline"><span class="launch-live-status" data-launch-live-status>CHECKING LIVE STATUS</span><span>SIR. NETWORK</span></div><div class="launch-live-frame"><video data-launch-live-video controls muted autoplay loop playsinline preload="metadata" aria-label="SIR. NETWORK live or featured video" hidden></video><div class="launch-live-placeholder" data-launch-live-placeholder><div><strong>Live is happening here.</strong><span>Checking the live room…</span></div></div><span class="launch-live-mode" data-launch-live-mode>LIVE SCREEN</span></div><div class="launch-live-copy"><strong data-launch-live-title>Live video</strong><span data-launch-live-owner>SIR. NETWORK</span></div>';
+    return screen;
+  }
+  function loadHls(){
+    if(window.Hls)return Promise.resolve(window.Hls);
+    return new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';script.async=true;script.onload=()=>resolve(window.Hls);script.onerror=()=>reject(new Error('HLS playback support could not be loaded.'));document.head.appendChild(script);});
+  }
+  function stopVideo(){if(hls){hls.destroy();hls=null}}
+  async function play(screen,payload){
+    const video=screen.querySelector('[data-launch-live-video]'),url=String(payload?.playback_url||'');if(!video)return;
+    stopVideo();video.pause();video.removeAttribute('src');video.load();
+    if(!url){video.hidden=true;return}
+    video.poster=payload.poster_url||'';video.hidden=false;
+    if(video.canPlayType('application/vnd.apple.mpegurl')){video.src=url;video.load();video.play().catch(()=>{});return}
+    if(/\.m3u8(?:$|\?)/i.test(url)){
+      try{const Hls=await loadHls();if(Hls?.isSupported()){hls=new Hls({enableWorker:true});hls.loadSource(url);hls.attachMedia(video);hls.on(Hls.Events.MANIFEST_PARSED,()=>video.play().catch(()=>{}));return}}catch(error){const copy=screen.querySelector('[data-launch-live-placeholder] span');if(copy)copy.textContent=error.message||'HLS playback is unavailable in this browser.';video.hidden=true;return}
+    }
+    video.src=url;video.load();video.play().catch(()=>{});
+  }
+  function text(screen,selector,value){const el=screen.querySelector(selector);if(el)el.textContent=String(value||'')}
+  async function hydrate(screen){
+    try{
+      const payload=await api('live/spotlight');if(!screen.isConnected)return;
+      const currentMode=screen.dataset.launchMode||'',currentId=screen.dataset.launchRecordId||'';
+      if(payload.mode==='fallback'&&currentMode==='fallback'&&currentId&&String(payload.record_id)!==currentId)return;
+      screen.dataset.launchMode=payload.mode;screen.dataset.launchRecordId=payload.record_id||'';
+      const live=payload.mode==='live',fallback=payload.mode==='fallback';
+      text(screen,'[data-launch-live-status]',live?'ON AIR':fallback?'PLAYING FROM LIBRARY':'STANDBY');
+      text(screen,'[data-launch-live-mode]',live?'LIVE NOW':fallback?'ADMIN VIDEO LIBRARY':'LIVE SCREEN');
+      text(screen,'[data-launch-live-title]',payload.title||'The live room is standing by.');
+      text(screen,'[data-launch-live-owner]',fallback?(payload.owner_name||'Admin video library'):'SIR. NETWORK');
+      screen.querySelector('[data-launch-live-mode]')?.classList.toggle('on-air',live);
+      const placeholder=screen.querySelector('[data-launch-live-placeholder]');if(placeholder){placeholder.hidden=!!payload.playback_url;const copy=placeholder.querySelector('span');if(copy)copy.textContent=live?'The live broadcast is connecting…':fallback?'The featured video is loading…':'No admin video is available yet.';}
+      await play(screen,payload);
+    }catch(error){if(screen.isConnected){text(screen,'[data-launch-live-status]','STANDBY');const p=screen.querySelector('[data-launch-live-placeholder]');if(p)p.hidden=false;const copy=p?.querySelector('span');if(copy)copy.textContent=error.message||'Live video is unavailable right now.';}}
+  }
+  function destroy(){if(poll){clearInterval(poll);poll=null}stopVideo()}
+  function mount(){
+    if(!discover()){destroy();return}
+    const card=document.querySelector('.launch-card');if(!card){destroy();return}
+    let screen=card.querySelector('[data-launch-live]');if(!screen){screen=markup();card.classList.add('launch-card-live');card.append(screen)}
+    hydrate(screen);
+    if(!poll)poll=setInterval(()=>{if(!screen.isConnected||!discover()){destroy();return}hydrate(screen)},30000);
+  }
+  window.addEventListener('hashchange',()=>setTimeout(mount,0));
+  const main=document.getElementById('main');if(main)new MutationObserver(()=>setTimeout(mount,0)).observe(main,{childList:true,subtree:true});
+  setTimeout(mount,0);
+})();
+
 /* Society Live: server-gated Mux playback for the existing live district. */
 (function(){
   'use strict';
@@ -85,9 +162,9 @@
     const pill=shell.querySelector('[data-mux-status]');if(!pill)return;
     const active=!!state?.active;pill.textContent=active?'ON AIR':'STANDBY — SAT / 8:00 PM';pill.classList.toggle('on-air',active);pill.classList.toggle('standby',!active);
   }
-  function showPlaceholder(shell,message,keepVideo=false){
+  function showPlaceholder(shell,message){
     const p=shell.querySelector('[data-mux-placeholder]'),copy=shell.querySelector('[data-mux-copy]');if(copy)copy.textContent=message;if(p)p.hidden=false;
-    const video=shell.querySelector('video');if(video)video.hidden=!keepVideo;
+    const video=shell.querySelector('video');if(video)video.hidden=true;
   }
   function showGate(shell,copy,note){
     const gate=shell.querySelector('[data-mux-gate]');if(!gate)return;gate.hidden=false;const text=gate.querySelector('[data-mux-gate-copy]');const noteEl=gate.querySelector('[data-mux-gate-note]');if(text)text.textContent=copy;if(noteEl)noteEl.textContent=note||'';const p=shell.querySelector('[data-mux-placeholder]');if(p)p.hidden=true;
@@ -107,16 +184,27 @@
   }
   async function hydrate(shell){
     try{
-      const state=await api('stream/status');if(!shell.isConnected)return;setStatus(shell,state);
-      if(!state.authorized){showPlaceholder(shell,state.active?'Society Live is on air. Sign in or unlock the required Socialite tier to enter.':'Live access is reserved for the configured Socialite tier.');shell.querySelectorAll('[data-mux-enter]').forEach(enter=>enter.dataset.muxDestination=me?.user?'access':'login');return}
-      const manifest=await api('stream/manifest');if(!shell.isConnected)return;await attachPlayback(shell,manifest);if(manifest.status!=='ON AIR')showPlaceholder(shell,'Your Socialite access is active. The Mux broadcast will appear here when it goes on air.',true);
+      const state=await api('stream/status');if(!shell.isConnected)return;setStatus(shell,state);shell.dataset.liveActive=state.active?'1':'0';if(!state.active)shell.classList.remove('mobile-frame-live');
+      if(!state.authorized){shell.classList.remove('mobile-frame-live');showPlaceholder(shell,state.active?'Society Live is on air. Sign in or unlock the required Socialite tier to enter.':'Live access is reserved for the configured Socialite tier.');shell.querySelectorAll('[data-mux-enter]').forEach(enter=>enter.dataset.muxDestination=me?.user?'access':'login');return}
+      const manifest=await api('stream/manifest');if(!shell.isConnected)return;await attachPlayback(shell,manifest);if(manifest.status!=='ON AIR')showPlaceholder(shell,'The Mux broadcast is configured and will appear here when it goes on air.');
     }catch(error){if(shell.isConnected)showPlaceholder(shell,error.message||'Society Live is unavailable right now.');}
   }
   function destroy(){if(poll){clearInterval(poll);poll=null}if(hls){hls.destroy();hls=null}}
   function mount(){
-    if(!currentLive()){destroy();return}const main=document.getElementById('main');if(!main||main.querySelector('#live.mux-live-shell'))return;destroy();const shell=stageMarkup();main.prepend(shell);shell.addEventListener('click',event=>{const enter=event.target.closest('[data-mux-enter]');if(!enter)return;const gate=shell.querySelector('[data-mux-gate]');if(gate?.hidden){showGate(shell,'Live access is reserved for the configured Socialite tier.','Sign in or open Access to continue.');return}const destination=enter.dataset.muxDestination||'login';location.hash=destination==='access'?'access':'login';});hydrate(shell);poll=setInterval(()=>{if(!shell.isConnected||!currentLive()){destroy();return}hydrate(shell)},30000);
+    if(!currentLive()){destroy();return}const main=document.getElementById('main');if(!main||main.querySelector('#live.mux-live-shell'))return;destroy();const shell=stageMarkup();main.prepend(shell);shell.addEventListener('click',event=>{const enter=event.target.closest('[data-mux-enter]');if(!enter)return;if(shell.dataset.liveActive==='1'){shell.classList.add('mobile-frame-live');shell.querySelector('[data-live-chat]')?.removeAttribute('hidden')}const gate=shell.querySelector('[data-mux-gate]');if(gate?.hidden){showGate(shell,'Live access is reserved for the configured Socialite tier.','Sign in or open Access to continue.');return}const destination=enter.dataset.muxDestination||'login';location.hash=destination==='access'?'access':'login';});hydrate(shell);poll=setInterval(()=>{if(!shell.isConnected||!currentLive()){destroy();return}hydrate(shell)},30000);
   }
   window.addEventListener('hashchange',()=>setTimeout(mount,0));
   const main=document.getElementById('main');if(main)new MutationObserver(()=>setTimeout(mount,0)).observe(main,{childList:true});
   setTimeout(mount,0);
+})();
+
+/* Expose the persisted production cockpit from the existing network menu for administrators. */
+(function(){
+  'use strict';
+  if(typeof networkMenu!=='function')return;
+  var base=networkMenu;
+  networkMenu=function(){
+    var administrator=typeof me!=='undefined'&&me.user&&me.user.admin;
+    return base()+(administrator?'<section class="sandbox-panel"><span class="micro">ADMIN / LIVE OPERATIONS</span><h2>Production Cockpit</h2><p>Control broadcast, camera preview, graphics, countdown and live chat.</p><a class="btn lime" href="#admin/production">Open Production Cockpit</a></section>':'');
+  };
 })();

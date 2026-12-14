@@ -32,3 +32,162 @@ body.onboarding-active .top,body.onboarding-active .nav{display:none}
 .onboarding-progress{display:flex;gap:8px;flex-wrap:wrap}.onboarding-progress span{min-width:44px;min-height:44px;padding:8px;border:1px solid #555;color:#aaa;display:grid;place-items:center;font-size:12px;font-weight:800}.onboarding-progress span.active{background:var(--citron);border-color:var(--citron);color:var(--ink)}
 .onboarding-card h1{font-size:clamp(48px,9vw,104px);margin:0;line-height:.82}.onboarding-card h2{color:var(--citron)}.onboarding-card p{color:#d0d0d2}.onboarding-form{display:grid;gap:16px;min-width:0}.onboarding-form label{display:grid;gap:7px;font-weight:750;font-size:13px}.onboarding-form input:not([type=file]),.onboarding-form textarea{width:100%;min-width:0;min-height:48px;padding:12px 14px;background:#f7f6f2;color:#151515;border:1px solid #9f9da0;font-size:16px}.onboarding-form textarea{min-height:125px;resize:vertical}.onboarding-form input[type=file]{min-height:44px;font-size:16px}.onboarding-actions{display:flex;gap:10px;flex-wrap:wrap}.onboarding-actions>*{min-height:44px}.onboarding-error{border-left:4px solid var(--rose);background:#3a2329;color:#fff;padding:12px}.onboarding-status{min-height:22px;color:var(--citron);font-size:13px}.onboarding-avatar{width:132px;height:132px;border-radius:50%;object-fit:cover;background:#303034;border:3px solid var(--citron);display:block}.onboarding-avatar-placeholder{display:grid;place-items:center;color:#aaa;font-size:12px;text-align:center}.onboarding-chip-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.onboarding-chip{min-height:48px;padding:10px 14px;border:1px solid #5c5c60;background:#242427;color:var(--paper);font-weight:750;text-align:left}.onboarding-chip.selected{background:var(--citron);color:var(--ink);border-color:var(--citron)}.onboarding-accounts{display:grid;gap:10px}.onboarding-account{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px;border:1px solid #4b4b50;background:#242427;min-width:0}.onboarding-account img,.onboarding-account .soc-avatar{width:52px;height:52px;border-radius:50%;object-fit:cover}.onboarding-account-copy{min-width:0}.onboarding-account-copy strong,.onboarding-account-copy small{display:block;overflow-wrap:anywhere}.onboarding-account-copy small{color:#bbb;margin-top:3px}.onboarding-role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.onboarding-role{min-height:112px;padding:18px;border:1px solid #555;background:#242427;color:var(--paper);text-align:left}.onboarding-role.selected{border:2px solid var(--citron);background:#2d3424}.onboarding-role strong,.onboarding-role span{display:block}.onboarding-role span{color:#c4c4c7;margin-top:7px;font-size:13px}.onboarding-link{color:var(--citron);overflow-wrap:anywhere}.onboarding-card :focus-visible{outline:3px solid var(--rose);outline-offset:3px}@media(max-width:600px){.onboarding-card{padding:20px 16px;box-shadow:8px 10px 0 #0005}.onboarding-role-grid{grid-template-columns:1fr}.onboarding-account{grid-template-columns:48px minmax(0,1fr)}.onboarding-account .btn{grid-column:1/-1;width:100%}}
 @media(prefers-reduced-motion:reduce){.onboarding-card *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* Discover invitation: visual-only welcome and live-screen treatment. */
+body.city .launch-card{
+  position:relative;
+  display:grid;
+  grid-template-columns:minmax(0,1.02fr) minmax(320px,.98fr);
+  align-items:center;
+  gap:clamp(24px,4vw,58px);
+  min-height:clamp(400px,36vw,500px);
+  overflow:hidden;
+  background:
+    radial-gradient(circle at 78% 26%,#4b4b51 0,#242429 22%,transparent 48%),
+    linear-gradient(115deg,#151517 0%,#17171a 54%,#202025 100%);
+  box-shadow:inset 0 0 0 1px #ffffff08;
+}
+body.city .launch-card>div{position:relative;z-index:2;max-width:620px}
+body.city .launch-card h2{font-size:0!important;line-height:1!important;max-width:580px}
+body.city .launch-card h2::before{
+  content:'Welcome to SIR. NETWORK.';
+  display:block;
+  font-size:clamp(34px,5vw,72px);
+  line-height:.94;
+  letter-spacing:-.065em;
+}
+body.city .launch-card>div>p:nth-of-type(2){font-size:0!important;line-height:1.5;width:100%;max-width:100%}
+body.city .launch-card>div>p:nth-of-type(2)::before{
+  content:'Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about — with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.';
+  display:block;
+  font-size:clamp(15px,1.35vw,20px);
+  line-height:1.45;
+  color:#f7f6f2;
+}
+body.city .launch-card::after{
+  content:'';
+  position:absolute;
+  z-index:1;
+  top:clamp(28px,4vw,54px);
+  right:clamp(24px,4vw,58px);
+  width:min(44%,620px);
+  aspect-ratio:16/9;
+  border:1px solid #ffffff45;
+  border-radius:4px;
+  background:
+    radial-gradient(circle at 66% 40%,#ff41687a 0 2%,transparent 18%),
+    radial-gradient(circle at 37% 58%,#d8fa8230 0 1%,transparent 20%),
+    linear-gradient(135deg,#35232c 0%,#17171a 42%,#2a3030 100%);
+  box-shadow:0 0 0 8px #ffffff06,0 24px 52px #0008,inset 0 0 44px #000b;
+}
+body.city .launch-card::before{
+  content:'LIVE NOW  •  SIR. NETWORK';
+  position:absolute;
+  z-index:3;
+  top:calc(clamp(28px,4vw,54px) + 16px);
+  right:calc(clamp(24px,4vw,58px) + 16px);
+  padding:7px 9px;
+  color:#151515;
+  background:var(--citron);
+  font-size:10px;
+  font-weight:900;
+  letter-spacing:.12em;
+  box-shadow:0 0 18px #d8fa8266;
+}
+body.city .launch-card a[href="#live/join"]{
+  position:absolute;
+  z-index:4;
+  right:clamp(38px,5vw,74px);
+  bottom:clamp(26px,4vw,52px);
+  min-width:150px;
+  justify-content:center;
+  background:var(--rose)!important;
+  border-color:var(--rose)!important;
+  color:var(--ink)!important;
+  box-shadow:0 8px 24px #0008;
+}
+body.city .launch-card a[href="#live/join"]::before{content:'● ';font-size:10px}
+body.city .launch-card small{max-width:56ch}
+@media(max-width:800px){
+  body.city .launch-card{grid-template-columns:1fr;min-height:0;padding-bottom:clamp(220px,54vw,300px)}
+  body.city .launch-card>div{max-width:none}
+  body.city .launch-card::after{top:auto;right:18px;bottom:28px;width:calc(100% - 36px)}
+  body.city .launch-card::before{top:auto;right:34px;bottom:calc(28px + clamp(220px,54vw,300px) - 42px)}
+  body.city .launch-card a[href="#live/join"]{right:34px;bottom:45px}
+}
+@media(max-width:520px){
+  body.city .launch-card{padding-bottom:240px}
+  body.city .launch-card::after{bottom:24px;width:calc(100% - 32px);right:16px}
+  body.city .launch-card::before{right:28px;bottom:calc(24px + 240px - 40px);font-size:9px}
+  body.city .launch-card a[href="#live/join"]{right:28px;bottom:39px;min-width:138px}
+}
+
+/* Discover invitation: real live/fallback screen overrides. */
+body.city .launch-card.launch-card-live{grid-template-columns:minmax(0,1.02fr) minmax(320px,.98fr);}
+body.city .launch-card.launch-card-live::before,body.city .launch-card.launch-card-live::after{display:none}
+body.city .launch-card.launch-card-live>div{width:100%;min-width:0;max-width:none}
+body.city .launch-card.launch-card-live>div>p:nth-of-type(2){width:100%;max-width:100%;}
+body.city .launch-card.launch-card-live>div>p:nth-of-type(2)::before{max-width:56ch;}
+body.city .launch-card.launch-card-live .launch-live-screen{width:100%;}
+body.city .launch-card.launch-card-live a[href="#live/join"]{position:static;box-shadow:none;}
+body.city .launch-card.launch-card-live .row{align-items:center;}
+@media(max-width:800px){body.city .launch-card.launch-card-live{grid-template-columns:1fr;padding-bottom:clamp(18px,4vw,42px);}.launch-card.launch-card-live .launch-live-screen{grid-column:1;}}
+@media(max-width:520px){body.city .launch-card.launch-card-live{padding-bottom:24px;}}
+
+.mux-live-chat{display:grid;gap:12px;margin-top:14px;padding:16px;background:var(--paper);border:1px solid var(--line);min-width:0}
+.mux-live-chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.mux-live-chat-head h3{margin:3px 0 0;font-size:22px}
+.mux-live-chat-state{font-size:10px;font-weight:900;letter-spacing:.1em;padding:7px 10px;border:1px solid var(--line);white-space:nowrap}.mux-live-chat-list{display:grid;gap:8px;max-height:260px;overflow:auto;background:#fff;padding:10px;border:1px solid var(--line);min-height:72px}.mux-live-chat-message{display:grid;gap:3px;padding:9px;border-bottom:1px solid var(--line);font-size:14px}.mux-live-chat-message:last-child{border-bottom:0}.mux-live-chat-message strong{font-size:12px}.mux-live-chat-message span{overflow-wrap:anywhere}.mux-live-chat-message.pinned{border-left:4px solid var(--gold);background:#fffdf3}.mux-live-chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.mux-live-chat-form input{min-width:0;font-size:16px}.mux-live-chat-note{margin:0;color:var(--muted);font-size:12px}
+
+/* Creator Production Cockpit: SIR-branded, responsive and intentionally data-driven. */
+.cockpit-shell{width:100%;max-width:1440px;margin:0 auto;display:grid;gap:18px;min-width:0;overflow:hidden}
+.cockpit-header,.cockpit-strip,.cockpit-card,.cockpit-status-card{border:1px solid var(--line);background:var(--paper);min-width:0}
+.cockpit-header{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:clamp(18px,3vw,34px);background:var(--ink);color:var(--paper)}
+.cockpit-header h1{margin:5px 0 0;color:var(--paper)}
+.cockpit-header .muted{color:#cbc9c1;max-width:62ch}
+.cockpit-live-pill,.cockpit-status-pill{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:1px solid #666;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:.1em;white-space:nowrap}
+.cockpit-live-pill.on-air,.cockpit-status-pill.on-air{background:var(--citron);border-color:var(--citron);color:var(--ink)}
+.cockpit-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px;background:#ecebe5}
+.cockpit-strip button,.cockpit-card button,.cockpit-header a{min-height:48px}
+.cockpit-strip button{width:100%}
+.cockpit-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;min-width:0}
+.cockpit-card{grid-column:span 6;padding:clamp(16px,2.4vw,26px);display:grid;gap:16px;align-content:start}
+.cockpit-card.wide{grid-column:span 12}
+.cockpit-card h2{margin:0;font-size:clamp(20px,2.3vw,30px)}
+.cockpit-card h3{margin:0;font-size:16px}
+.cockpit-card-head,.cockpit-metric-row,.cockpit-control-row,.cockpit-source-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;flex-wrap:wrap}
+.cockpit-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cockpit-metric{padding:13px;border:1px solid var(--line);background:#fff}
+.cockpit-metric strong{display:block;font-size:22px;margin-top:5px;overflow-wrap:anywhere}
+.cockpit-metric .micro{font-size:9px}
+.cockpit-health{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800}
+.cockpit-health::before{content:"";width:9px;height:9px;border-radius:50%;background:#aaa}
+.cockpit-health.good::before{background:#287a42}.cockpit-health.warn::before{background:var(--gold)}.cockpit-health.bad::before{background:var(--rose)}
+.cockpit-source-row{padding:12px;border:1px solid var(--line);background:#fff}
+.cockpit-source-row.active{border-color:var(--rose);box-shadow:inset 4px 0 0 var(--rose)}
+.cockpit-source-row button{min-height:44px}
+.cockpit-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cockpit-form-grid label{display:grid;gap:6px;min-width:0}
+.cockpit-form-grid input,.cockpit-form-grid select,.cockpit-form-grid textarea{width:100%;min-width:0;font-size:16px}
+.cockpit-card details{border-top:1px solid var(--line);padding-top:12px}.cockpit-card summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
+.cockpit-feedback{padding:11px;border-left:4px solid var(--gold);background:#fff;font-size:13px;overflow-wrap:anywhere}.cockpit-feedback.error{border-color:var(--rose)}.cockpit-feedback.success{border-color:#287a42}
+.cockpit-overlay-preview{position:relative;aspect-ratio:16/9;max-height:360px;background:#101014;color:#fff;overflow:hidden;border:1px solid #45454a;padding:clamp(18px,4vw,48px);display:flex;align-items:flex-end}
+.cockpit-overlay-lower{max-width:75%;border-left:5px solid var(--rose);padding:8px 14px;background:#000b}.cockpit-overlay-lower strong{display:block;font-size:clamp(16px,3vw,28px)}
+.cockpit-ticker{position:absolute;inset:auto 0 0;padding:9px 13px;background:var(--citron);color:var(--ink);font-size:12px;font-weight:900;overflow:hidden;white-space:nowrap}
+.cockpit-countdown{font-variant-numeric:tabular-nums;font-size:clamp(30px,5vw,56px);font-weight:900;letter-spacing:-.06em}
+.cockpit-empty{padding:20px;border:1px dashed #aaa;background:#fff}.cockpit-note{font-size:12px;color:var(--muted)}
+.cockpit-chat-list{display:grid;gap:10px;max-height:420px;overflow:auto;padding-right:2px}.cockpit-chat-list .cockpit-source-row{align-items:flex-start}.cockpit-chat-list .cockpit-source-row>div:first-child{min-width:0;display:grid;gap:5px}.cockpit-chat-list .cockpit-source-row strong,.cockpit-chat-list .cockpit-source-row span{overflow-wrap:anywhere}
+@media(max-width:900px){.cockpit-card,.cockpit-card.wide{grid-column:span 12}.cockpit-header{align-items:flex-start;flex-direction:column}.cockpit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.cockpit-strip{grid-template-columns:1fr 1fr}.cockpit-form-grid{grid-template-columns:1fr}.cockpit-metrics{grid-template-columns:1fr 1fr}.cockpit-header{padding:18px}.cockpit-card{padding:16px}.cockpit-overlay-lower{max-width:92%}}
+
+/* Branded mobile Society Live frame. The real HLS video occupies the black window. */
+@media(max-width:600px){
+  body.watch #live.mux-live-shell{margin:0 0 24px}
+  body.watch #live .mux-live-header{display:none}
+  body.watch #live.mobile-frame-live .live-stage{width:100%;aspect-ratio:936/1672;min-height:0;border:0;background:#050505 url('/assets/sir-live-mobile-frame.png') center/100% 100% no-repeat;display:block}
+  body.watch #live.mobile-frame-live .live-stage video{position:absolute;left:.9%;top:9.35%;width:98.2%;height:82.7%;border-radius:4.5%;object-fit:cover;background:#000}
+  body.watch #live.mobile-frame-live .live-stage video[hidden],body.watch #live.mobile-frame-live .mux-live-placeholder[hidden],body.watch #live.mobile-frame-live .mux-live-gate[hidden]{display:none!important}
+  body.watch #live.mobile-frame-live .mux-live-placeholder,body.watch #live.mobile-frame-live .mux-live-gate{top:9.35%;right:0;bottom:auto;left:.9%;width:98.2%;height:82.7%;border-radius:4.5%;padding:16px;background:rgba(0,0,0,.86)}
+  body.watch #live.mobile-frame-live .mux-live-placeholder h3,body.watch #live.mobile-frame-live .mux-live-gate h3{font-size:clamp(21px,6vw,32px)}
+  body.watch #live.mobile-frame-live .mux-live-placeholder p,body.watch #live.mobile-frame-live .mux-live-gate p{font-size:13px}
+  body.watch #live .mux-live-chat{margin-top:12px}
+}

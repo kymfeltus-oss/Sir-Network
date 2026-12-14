@@ -1,0 +1,7 @@
+data/
+.venv/
+.sir-backups/
+__pycache__/
+*.sqlite3
+*.pyc
+tests/

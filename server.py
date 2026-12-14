@@ -1,5 +1,5 @@
 """SIR Network web application. No seeded users, balances, or simulated transactions."""
-import os, sqlite3, secrets, hashlib, hmac, time, json, re, csv, io, argparse, getpass, base64, logging, urllib.request, urllib.error, socket, ipaddress
+import os, sqlite3, secrets, hashlib, hmac, time, json, re, csv, io, argparse, getpass, base64, urllib.request, urllib.error, socket, ipaddress
 from pathlib import Path
 from contextlib import contextmanager, asynccontextmanager
 from urllib.parse import urlparse, quote
@@ -9,21 +9,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from PIL import Image, ImageOps
 ROOT=Path(__file__).resolve().parent
-def load_local_env(path):
- if not path.exists():return
- for raw in path.read_text(encoding='utf-8').splitlines():
-  line=raw.strip()
-  if not line or line.startswith('#') or '=' not in line:continue
-  key,value=line.split('=',1);key=key.strip();value=value.strip()
-  if key and key not in os.environ:os.environ[key]=value.strip('"\'')
-load_local_env(ROOT/'.env')
 DB=Path(os.getenv('SIR_DB',str(ROOT/'data'/'sir.sqlite3')))
 SECURE=os.getenv('SIR_SECURE_COOKIE','0')=='1'
 ORIGIN=os.getenv('SIR_ORIGIN','').rstrip('/')
 SANDBOX_MODE=os.getenv('SANDBOX_MODE','0').strip().lower() in ('1','true','yes','on')
 @asynccontextmanager
 async def lifespan(application):
- with db() as c:ensure_default_society(c)
  await start_social_scheduler()
  try:yield
  finally:await stop_social_scheduler()
@@ -63,8 +54,10 @@ CREATE TABLE IF NOT EXISTS broadcast_states(id INTEGER PRIMARY KEY,tenant_id INT
 CREATE INDEX IF NOT EXISTS broadcast_states_tenant_idx ON broadcast_states(tenant_id,creator_id,updated DESC);
 CREATE TABLE IF NOT EXISTS broadcast_sessions(id INTEGER PRIMARY KEY,broadcast_id INTEGER NOT NULL REFERENCES broadcast_states(id) ON DELETE CASCADE,creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,started INTEGER NOT NULL,ended INTEGER,analytics_closed INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS broadcast_sessions_active_idx ON broadcast_sessions(broadcast_id,ended);
+CREATE TABLE IF NOT EXISTS live_chat_settings(broadcast_id INTEGER PRIMARY KEY REFERENCES broadcast_states(id) ON DELETE CASCADE,enabled INTEGER NOT NULL DEFAULT 1,read_only INTEGER NOT NULL DEFAULT 0,slow_mode_seconds INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS live_chat_messages(id INTEGER PRIMARY KEY,broadcast_id INTEGER NOT NULL REFERENCES broadcast_states(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,body TEXT NOT NULL,created INTEGER NOT NULL,hidden INTEGER NOT NULL DEFAULT 0,pinned INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS live_chat_messages_broadcast_idx ON live_chat_messages(broadcast_id,hidden,pinned,id DESC);
 CREATE TABLE IF NOT EXISTS sandbox_stripe_events(id INTEGER PRIMARY KEY,event_id TEXT UNIQUE NOT NULL,event_type TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS securafin_sync_map(entity TEXT NOT NULL,local_id INTEGER NOT NULL,remote_id TEXT NOT NULL,PRIMARY KEY(entity,local_id));
 '''
 with db() as c:
  c.executescript(SCHEMA)
@@ -163,6 +156,7 @@ DEFAULT_GRAPHICS={'lower_third':{'enabled':False,'title':'','subtitle':''},'slat
 DEFAULT_AUDIO={'mic':'unknown','program':'unknown','latency':'standard','relay':False,'target':'primary'}
 
 def can_view_broadcast(conn,user_id,broadcast_id):
+ """Canonical broadcast entitlement check used by cockpit and viewer paths."""
  if not user_id or not broadcast_id:return False
  b=conn.execute('SELECT * FROM broadcast_states WHERE id=?',(broadcast_id,)).fetchone()
  if not b:return False
@@ -191,14 +185,17 @@ def _allowed_hls_hosts():
 def _public_hls_url(raw):
  value=str(raw or '').strip()
  if not value:return '', 'HLS URL is not configured.'
- parsed=urlparse(value);host=(parsed.hostname or '').lower().rstrip('.')
+ parsed=urlparse(value)
+ host=(parsed.hostname or '').lower().rstrip('.')
  if parsed.scheme not in ('http','https') or not host:return '', 'HLS URL must use http or https.'
  if parsed.username or parsed.password:return '', 'HLS credentials are not allowed in HLS URLs.'
  if host in ('localhost','localhost.localdomain') or host.startswith('127.') or host=='::1':return '', 'Private or loopback HLS hosts are not allowed.'
  if not (parsed.path.lower().endswith('.m3u8') or parsed.path.lower().endswith('/')):return '', 'HLS URL must point to a manifest.'
  hosts=_allowed_hls_hosts()
  if not any(host==allowed or host.endswith('.'+allowed) for allowed in hosts):return '', 'HLS host is not allowlisted.'
- try:direct=ipaddress.ip_address(host);addresses={direct}
+ try:
+  direct=ipaddress.ip_address(host)
+  addresses={direct}
  except ValueError:
   try:addresses={ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host,None,type=socket.SOCK_STREAM)}
   except OSError:return '', 'HLS host could not be resolved.'
@@ -217,9 +214,11 @@ def probe_hls(url):
   with opener.open(request,timeout=4) as response:
    if getattr(response,'status',200)!=200:return {'configured':True,'reachable':False,'segments':False,'healthy':False,'detail':f'HLS returned HTTP {response.status}.'}
    body=response.read(256000).decode('utf-8','replace')
-  lines=[line.strip() for line in body.splitlines() if line.strip()];segments=sum(1 for line in lines if line.startswith('#EXTINF:') or line.startswith('#EXT-X-PART:'))
+  lines=[line.strip() for line in body.splitlines() if line.strip()]
+  segments=sum(1 for line in lines if line.startswith('#EXTINF:') or line.startswith('#EXT-X-PART:'))
   return {'configured':True,'reachable':True,'segments':segments>0,'healthy':segments>0,'segments_seen':segments,'detail':'Live segments detected.' if segments else 'Manifest reachable; no live segments detected.'}
- except (OSError,ValueError,urllib.error.URLError) as exc:return {'configured':True,'reachable':False,'segments':False,'healthy':False,'detail':str(exc)[:180] or 'HLS probe failed.'}
+ except (OSError,ValueError,urllib.error.URLError) as exc:
+  return {'configured':True,'reachable':False,'segments':False,'healthy':False,'detail':str(exc)[:180] or 'HLS probe failed.'}
 
 def _stream_targets():
  values=mux_values();primary=values['PRIMARY_HLS_PLAYBACK_URL']
@@ -232,29 +231,52 @@ def _json_object(value,default):
  return parsed if isinstance(parsed,dict) else dict(default)
 
 def ensure_broadcast_state(c,u,event_key='default'):
- society=_broadcast_society(c,u);key=re.sub(r'[^a-zA-Z0-9_.-]','-',str(event_key or 'default'))[:80] or 'default'
- state=c.execute('SELECT * FROM broadcast_states WHERE tenant_id=? AND creator_id=? AND event_key=?',(society['id'],u['id'],key)).fetchone()
+ if u['admin']:
+  values=mux_values();event=c.execute('SELECT * FROM society_live_events WHERE mux_live_stream_id=? ORDER BY updated DESC LIMIT 1',(values['MUX_LIVE_STREAM_ID'],)).fetchone() if values['MUX_LIVE_STREAM_ID'] else c.execute('SELECT * FROM society_live_events ORDER BY updated DESC LIMIT 1').fetchone()
+  society=c.execute('SELECT * FROM creator_societies WHERE id=?',(event['society_id'],)).fetchone() if event else c.execute('SELECT * FROM creator_societies WHERE is_live=1 ORDER BY id DESC LIMIT 1').fetchone() or c.execute('SELECT * FROM creator_societies ORDER BY id DESC LIMIT 1').fetchone()
+  if not society:society=_broadcast_society(c,u)
+  creator_id=society['owner']
+ else:
+  society=_broadcast_society(c,u);creator_id=u['id']
+ key=re.sub(r'[^a-zA-Z0-9_.-]','-',str(event_key or 'default'))[:80] or 'default'
+ state=c.execute('SELECT * FROM broadcast_states WHERE tenant_id=? AND creator_id=? AND event_key=?',(society['id'],creator_id,key)).fetchone()
  if state:return state
  targets=_stream_targets();t=now();graphics=json.dumps(DEFAULT_GRAPHICS,separators=(',',':'));audio=json.dumps(DEFAULT_AUDIO,separators=(',',':'))
  cur=c.execute("""INSERT INTO broadcast_states(tenant_id,creator_id,event_key,title,required_tier_rank,primary_hls_url,backup_hls_url,graphics_json,audio_json,updated,created)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(society['id'],u['id'],key,society['name']+' Live',1,targets['primary'],targets['backup'],graphics,audio,t,t))
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(society['id'],creator_id,key,society['name']+' Live',1,targets['primary'],targets['backup'],graphics,audio,t,t))
  return c.execute('SELECT * FROM broadcast_states WHERE id=?',(cur.lastrowid,)).fetchone()
 
 def _owner_broadcast(c,u,event_key='default'):
- if not u or (u['role']!='creator' and not u['admin']):err(403,'Production access required.')
+ if not u or not u['admin']:err(403,'Administrator access required.')
  return ensure_broadcast_state(c,u,event_key)
 
 def _broadcast_payload(c,state):
- graphics=_json_object(state['graphics_json'],DEFAULT_GRAPHICS);audio=_json_object(state['audio_json'],DEFAULT_AUDIO);until=state['countdown_until'];remaining=max(0,int(until-now())) if state['countdown_enabled'] and until else 0
+ graphics=_json_object(state['graphics_json'],DEFAULT_GRAPHICS);audio=_json_object(state['audio_json'],DEFAULT_AUDIO)
+ until=state['countdown_until'];remaining=max(0,int(until-now())) if state['countdown_enabled'] and until else 0
  if state['countdown_enabled'] and until and remaining<=0:
-  c.execute('UPDATE broadcast_states SET countdown_enabled=0,countdown_until=NULL,revision=revision+1,updated=? WHERE id=?',(now(),state['id']));state=c.execute('SELECT * FROM broadcast_states WHERE id=?',(state['id'],)).fetchone();remaining=0
- return {'broadcast_id':state['id'],'tenant_id':state['tenant_id'],'creator_id':state['creator_id'],'event_key':state['event_key'],'title':state['title'],'publish_status':state['publish_status'],'playback_status':state['playback_status'],'active_source':state['active_source'],'viewer_count':state['viewer_count'],'hls_segment_health':state['hls_segment_health'],'primary_hls_url':state['primary_hls_url'],'backup_hls_url':state['backup_hls_url'],'mic_status':state['mic_status'],'program_audio_status':state['program_audio_status'],'latency_mode':state['latency_mode'],'relay_enabled':bool(state['relay_enabled']),'target':state['target'],'graphics':graphics,'audio':audio,'countdown':{'enabled':bool(state['countdown_enabled']),'until':state['countdown_until'],'remaining_seconds':remaining,'label':state['countdown_label']},'revision':state['revision'],'updated':state['updated']}
+  c.execute('UPDATE broadcast_states SET countdown_enabled=0,countdown_until=NULL,revision=revision+1,updated=? WHERE id=?',(now(),state['id']))
+  state=c.execute('SELECT * FROM broadcast_states WHERE id=?',(state['id'],)).fetchone();remaining=0
+ chat=_chat_settings(c,state)
+ return {'broadcast_id':state['id'],'tenant_id':state['tenant_id'],'creator_id':state['creator_id'],'event_key':state['event_key'],'title':state['title'],'publish_status':state['publish_status'],'playback_status':state['playback_status'],'active_source':state['active_source'],'viewer_count':state['viewer_count'],'hls_segment_health':state['hls_segment_health'],'primary_hls_url':state['primary_hls_url'],'backup_hls_url':state['backup_hls_url'],'mic_status':state['mic_status'],'program_audio_status':state['program_audio_status'],'latency_mode':state['latency_mode'],'relay_enabled':bool(state['relay_enabled']),'target':state['target'],'graphics':graphics,'audio':audio,'countdown':{'enabled':bool(state['countdown_enabled']),'until':state['countdown_until'],'remaining_seconds':remaining,'label':state['countdown_label']},'chat':{'enabled':bool(chat['enabled']),'read_only':bool(chat['read_only']),'slow_mode_seconds':chat['slow_mode_seconds'],'revision':chat['revision']},'revision':state['revision'],'updated':state['updated']}
 
 def _bump_broadcast(c,broadcast_id,**updates):
- allowed={'publish_status','playback_status','active_source','hls_segment_health','viewer_count','mic_status','program_audio_status','latency_mode','relay_enabled','target','graphics_json','audio_json','countdown_enabled','countdown_until','countdown_label','updated'};values={k:v for k,v in updates.items() if k in allowed};values['updated']=now();parts=[];args=[]
+ allowed={'publish_status','playback_status','active_source','hls_segment_health','viewer_count','mic_status','program_audio_status','latency_mode','relay_enabled','target','graphics_json','audio_json','countdown_enabled','countdown_until','countdown_label','updated'}
+ values={k:v for k,v in updates.items() if k in allowed}
+ values['updated']=now();parts=[];args=[]
  for key,value in values.items():parts.append(f'{key}=?');args.append(value)
- parts.append('revision=revision+1');args.append(broadcast_id);c.execute('UPDATE broadcast_states SET '+','.join(parts)+' WHERE id=?',args)
+ parts.append('revision=revision+1');args.append(broadcast_id)
+ c.execute('UPDATE broadcast_states SET '+','.join(parts)+' WHERE id=?',args)
  return c.execute('SELECT * FROM broadcast_states WHERE id=?',(broadcast_id,)).fetchone()
+
+def _chat_settings(c,state):
+ row=c.execute('SELECT * FROM live_chat_settings WHERE broadcast_id=?',(state['id'],)).fetchone()
+ if row:return row
+ t=now();c.execute('INSERT OR IGNORE INTO live_chat_settings(broadcast_id,updated) VALUES(?,?)',(state['id'],t));return c.execute('SELECT * FROM live_chat_settings WHERE broadcast_id=?',(state['id'],)).fetchone()
+
+def _chat_payload(c,state,include_hidden=False,limit=100):
+ settings=_chat_settings(c,state);where='' if include_hidden else ' AND m.hidden=0'
+ rows=c.execute('SELECT m.id,m.broadcast_id,m.user_id,m.body,m.created,m.hidden,m.pinned,COALESCE(u.name,\'Deleted account\') name,COALESCE(u.handle,\'deleted\') handle FROM live_chat_messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.broadcast_id=?'+where+' ORDER BY m.id DESC LIMIT ?',(state['id'],max(1,min(limit,200)))).fetchall()
+ return {'broadcast_id':state['id'],'settings':{'enabled':bool(settings['enabled']),'read_only':bool(settings['read_only']),'slow_mode_seconds':settings['slow_mode_seconds'],'revision':settings['revision']},'messages':[dict(x) for x in reversed(rows)]}
 def ensure_sandbox_customer(c,u):
  if not SANDBOX_MODE:return None
  row=c.execute('SELECT * FROM sandbox_billing WHERE user_id=?',(u['id'],)).fetchone()
@@ -268,24 +290,6 @@ def ensure_creator_channel(c,u):
  if c.execute('SELECT 1 FROM channels WHERE handle=?',(handle,)).fetchone():handle=(base[:20]+'_soc_'+str(u['id']))[:30]
  c.execute('INSERT INTO channels(owner,name,handle,bio,category,created) VALUES(?,?,?,?,?,?)',(u['id'],u['name']+' Society',handle,'Sandbox Society channel','Culture',now()))
  return channel(c,u)
-def ensure_default_society(c):
- owner=c.execute('SELECT * FROM users ORDER BY admin DESC,id LIMIT 1').fetchone()
- if not owner:return None
- society=c.execute('SELECT * FROM creator_societies WHERE slug=?',( 'sir-society',)).fetchone()
- if not society:society=c.execute('SELECT * FROM creator_societies ORDER BY id LIMIT 1').fetchone()
- if not society:
-  t=now();sid=c.execute('INSERT INTO creator_societies(owner,slug,name,description,created) VALUES(?,?,?,?,?)',(owner['id'],'sir-society','SIR Society','The default SIR. NETWORK membership society.',t)).lastrowid;society=c.execute('SELECT * FROM creator_societies WHERE id=?',(sid,)).fetchone()
- ch=ensure_creator_channel(c,owner)
- defaults=(('Socialite','Entry access to Society Live and member programming.',999,1),('Socialite+','Expanded access to premium Society programming.',2499,2),('VIP','Priority access to the full SIR Society experience.',4999,3))
- for title,description,amount,rank in defaults:
-  existing=c.execute('SELECT * FROM society_tiers WHERE society_id=? AND title=?',(society['id'],title)).fetchone()
-  if existing:
-   c.execute("UPDATE records SET state='published',visibility='members',updated=? WHERE id=?",(now(),existing['record_id']))
-   continue
-  t=now();product=sandbox_id('prod','default:'+str(society['id'])+':'+title);price=sandbox_id('price','default:'+str(society['id'])+':'+title);extra=json.dumps({'amount_cents':amount,'currency':'USD','sandbox_product_id':product,'sandbox_price_id':price,'sandbox_society_id':society['id']})
-  rid=c.execute('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',( 'tier',owner['id'],ch['id'],title,description,extra,'members','published',t,t)).lastrowid
-  c.execute('INSERT INTO society_tiers(society_id,record_id,title,description,amount_cents,tier_rank,product_id,price_id,created) VALUES(?,?,?,?,?,?,?,?,?)',(society['id'],rid,title,description,amount,rank,product,price,t))
- return society
 def actor(c,r,required=True):
  t=r.cookies.get('sir_session','');u=None
  if t:u=c.execute('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',(tokenhash(t),now())).fetchone()
@@ -296,75 +300,6 @@ def userout(u):
  return {k:u[k] for k in ('id','handle','name','email','admin','bio','interests','alerts','website_url','avatar_url','interests_json','onboarding_completed','role')}
 def channel(c,u):return c.execute('SELECT * FROM channels WHERE owner=?',(u['id'],)).fetchone() if u else None
 def audit(c,u,act,obj=None):c.execute('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)',(u['id'],act,obj,now()))
-SECURAFIN_LOG=logging.getLogger('sir.securafin')
-def securafin_config():
- base=str(os.getenv('SECURAFIN_BASE_URL','')).strip().rstrip('/');project=str(os.getenv('SECURAFIN_PROJECT_ID','')).strip();key=str(os.getenv('SECURAFIN_API_KEY','')).strip()
- if not base or not project or not key:return None
- try:
-  parsed=urlparse(base)
-  if parsed.scheme not in ('http','https') or not parsed.netloc:return None
- except ValueError:return None
- return base,project,key
-def securafin_request(path,method='GET',body=None):
- config=securafin_config()
- if not config:return None
- base,project,key=config;payload=json.dumps(body).encode() if body is not None else None;request=urllib.request.Request(base+path,data=payload,method=method,headers={'Accept':'application/json','Content-Type':'application/json','X-Feltus-Key':key})
- try:
-  with urllib.request.urlopen(request,timeout=4) as response:
-   raw=response.read().decode('utf-8');return {'status':response.status,'data':json.loads(raw) if raw else {}}
- except urllib.error.HTTPError as error:
-  return {'status':error.code,'data':None}
- except (OSError,ValueError,urllib.error.URLError):
-  return None
-def securafin_sync_entity(c,entity,model,local_id,payload):
- if not securafin_config():return None
- mapped=c.execute('SELECT remote_id FROM securafin_sync_map WHERE entity=? AND local_id=?',(entity,local_id)).fetchone();remote_id=mapped['remote_id'] if mapped else None
- if remote_id:
-  result=securafin_request(f'/api/projects/{securafin_config()[1]}/data/{model}?id={quote(remote_id,safe="")}', 'PATCH', payload)
-  if result and result['status']==200:return remote_id
-  if result and result['status']!=404:return None
- result=securafin_request(f'/api/projects/{securafin_config()[1]}/data/{model}', 'POST', payload)
- response_data=(result or {}).get('data') if result and result.get('status')==201 else None
- if isinstance(response_data,dict) and 'data' in response_data:response_data=response_data['data']
- response_row=response_data[0] if isinstance(response_data,list) and response_data else response_data if isinstance(response_data,dict) else {}
- remote=response_row.get('id') if isinstance(response_row,dict) else None
- if not remote:return None
- c.execute('INSERT INTO securafin_sync_map(entity,local_id,remote_id) VALUES(?,?,?) ON CONFLICT(entity,local_id) DO UPDATE SET remote_id=excluded.remote_id',(entity,local_id,remote));return remote
-def securafin_sync_user(c,user):
- return securafin_sync_entity(c,'user','profiles',user['id'],{'display_name':user['name'],'avatar_url':user['avatar_url'] or None,'bio':user['bio'] or None,'website':user['website_url'] or None})
-def securafin_sync_society(c,society_id):
- society=c.execute('SELECT * FROM creator_societies WHERE id=?',(society_id,)).fetchone()
- if not society:return None
- owner=c.execute('SELECT * FROM users WHERE id=?',(society['owner'],)).fetchone();owner_id=securafin_sync_user(c,owner) if owner else None
- return securafin_sync_entity(c,'society','creator_societies',society_id,{'name':society['name'],'slug':society['slug'],'description':society['description'],'owner_profile_id':owner_id})
-def securafin_sync_tier(c,tier_id):
- tier=c.execute('SELECT * FROM society_tiers WHERE id=?',(tier_id,)).fetchone()
- if not tier:return None
- society_id=securafin_sync_society(c,tier['society_id']);slug=re.sub(r'[^a-z0-9]+','-',tier['title'].lower()).strip('-') or 'tier'
- return securafin_sync_entity(c,'tier','society_tiers',tier_id,{'society_id':society_id,'name':tier['title'],'slug':slug,'price':tier['amount_cents']/100,'benefits':{'description':tier['description'],'product_id':tier['product_id'],'price_id':tier['price_id']},'is_active':True})
-def securafin_sync_membership(c,membership_id):
- membership=c.execute('SELECT * FROM socialite_memberships WHERE id=?',(membership_id,)).fetchone()
- if not membership:return None
- profile_id=securafin_sync_user(c,c.execute('SELECT * FROM users WHERE id=?',(membership['user_id'],)).fetchone());society_id=securafin_sync_society(c,membership['society_id']);tier_id=securafin_sync_tier(c,membership['tier_id'])
- joined=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(membership['created']))
- return securafin_sync_entity(c,'membership','socialite_memberships',membership_id,{'profile_id':profile_id,'society_id':society_id,'tier_id':tier_id,'status':membership['status'],'joined_at':joined})
-def securafin_sync_post(c,record_id):
- record=c.execute('SELECT * FROM records WHERE id=? AND kind=\'post\'',(record_id,)).fetchone()
- if not record:return None
- profile_id=securafin_sync_user(c,c.execute('SELECT * FROM users WHERE id=?',(record['owner'],)).fetchone());society=c.execute('SELECT id FROM creator_societies WHERE owner=? ORDER BY id LIMIT 1',(record['owner'],)).fetchone();society_id=securafin_sync_society(c,society['id']) if society else None;details=c.execute('SELECT * FROM social_details WHERE record_id=?',(record_id,)).fetchone();media={'url':details['media'],'source':details['source'],'format':details['format']} if details else None
- published=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(record['created'])) if record['state']=='published' else None
- return securafin_sync_entity(c,'post','social_posts',record_id,{'author_profile_id':profile_id,'society_id':society_id,'body':record['body'],'media':media,'visibility':record['visibility'],'published_at':published})
-def securafin_sync_local(entity,local_id):
- if not securafin_config():return
- try:
-  with db() as c:
-   if entity=='user':securafin_sync_user(c,c.execute('SELECT * FROM users WHERE id=?',(local_id,)).fetchone())
-   elif entity=='society':securafin_sync_society(c,local_id)
-   elif entity=='tier':securafin_sync_tier(c,local_id)
-   elif entity=='membership':securafin_sync_membership(c,local_id)
-   elif entity=='post':securafin_sync_post(c,local_id)
- except Exception as error:
-  SECURAFIN_LOG.warning('SecuraFin sync skipped for %s %s: %s',entity,local_id,type(error).__name__)
 def rate(c,key,limit,seconds):
  t=now();r=c.execute('SELECT * FROM rate WHERE key=?',(key,)).fetchone()
  if r and r['reset']>t:
@@ -397,7 +332,7 @@ async def security(r,call_next):
 def me(r:Request):
  with db() as c:
   u=actor(c,r,False);ch=channel(c,u);b=c.execute('SELECT * FROM brands WHERE owner=?',(u['id'],)).fetchone() if u else None
-  return {'user':userout(u),'channel':dict(ch) if ch else None,'brand':dict(b) if b else None,'onboarding_required':bool(u and not u['onboarding_completed']),'capabilities':{'billing':False,'payouts':False,'email_verification':False,'managed_live_ingest':False,'production_cockpit':bool(u and (u['role']=='creator' or u['admin'])),'external_social':False,'push':False,'sandbox_mode':SANDBOX_MODE,'sandbox_billing':SANDBOX_MODE}}
+  return {'user':userout(u),'channel':dict(ch) if ch else None,'brand':dict(b) if b else None,'onboarding_required':bool(u and not u['onboarding_completed']),'capabilities':{'billing':False,'payouts':False,'email_verification':False,'managed_live_ingest':False,'production_cockpit':bool(u and u['admin']),'external_social':False,'push':False,'sandbox_mode':SANDBOX_MODE,'sandbox_billing':SANDBOX_MODE}}
 @app.get('/api/stream/status')
 def stream_status(r:Request):
  with db() as c:
@@ -414,14 +349,82 @@ def stream_manifest(r:Request):
   playback_url=values['PRIMARY_HLS_PLAYBACK_URL'] or ('https://stream.mux.com/'+quote(playback_id,safe='')+'.m3u8' if playback_id else '')
   if not playback_url:return JSONResponse({'authorized':True,'status':'STANDBY','error':'Mux playback is not configured.'},status_code=503)
   state=live_status(c);return {'authorized':True,'playback_url':playback_url,'playback_id':playback_id,'status':state['status'],'active':state['active'],'live_event_id':event['id']}
+
 def _cockpit_preflight(c,state):
  primary=probe_hls(state['primary_hls_url'])
  backup=probe_hls(state['backup_hls_url']) if state['backup_hls_url'] else {'configured':False,'reachable':False,'segments':False,'healthy':False,'detail':'Backup feed is not configured.'}
- values=mux_values();ingest={'provider':'mux','configured':bool(values['MUX_RTMP_URL'] and values['MUX_STREAM_KEY']),'credentials_server_side':bool(values['MUX_STREAM_KEY'])};schedule_ok=True;schedule_detail='No schedule restriction.'
+ values=mux_values();ingest={'provider':'mux','configured':bool(values['MUX_RTMP_URL'] and values['MUX_STREAM_KEY']),'credentials_server_side':bool(values['MUX_STREAM_KEY'])}
+ schedule_ok=True
+ schedule_detail='No schedule restriction.'
  if state['countdown_enabled'] and state['countdown_until']:
   schedule_ok=state['countdown_until']>now();schedule_detail='Countdown is active.' if schedule_ok else 'Countdown has expired.'
  healthy=bool(primary['healthy'] or backup['healthy'])
  return {'broadcast_id':state['id'],'primary':primary,'backup':backup,'ingest':ingest,'schedule':{'valid':schedule_ok,'detail':schedule_detail},'healthy':healthy,'blocked':not (healthy and schedule_ok),'checked_at':now()}
+
+def _chat_state(c,broadcast_id=0,event_key='default'):
+ if broadcast_id:
+  state=c.execute('SELECT * FROM broadcast_states WHERE id=?',(broadcast_id,)).fetchone()
+ else:
+  state=c.execute("SELECT * FROM broadcast_states WHERE playback_status='on_air' ORDER BY updated DESC LIMIT 1").fetchone() or c.execute('SELECT * FROM broadcast_states WHERE event_key=? ORDER BY updated DESC LIMIT 1',(event_key,)).fetchone()
+ if not state:err(404,'Broadcast chat unavailable.')
+ return state
+
+@app.get('/api/live/chat')
+def live_chat(r:Request,broadcast_id:int=0,limit:int=100,event_key:str='default'):
+ with db() as c:
+  state=_chat_state(c,broadcast_id,event_key);u=actor(c,r,False)
+  if not can_view_broadcast(c,u['id'] if u else 0,state['id']):err(403,'Live chat access required.')
+  return _chat_payload(c,state,False,limit)
+
+@app.post('/api/live/chat')
+def live_chat_send(d:dict,r:Request):
+ body=val(d,'body',500)
+ with db() as c:
+  state=_chat_state(c,int(d.get('broadcast_id',0) or 0),d.get('event_key','default'));u=actor(c,r)
+  if not can_view_broadcast(c,u['id'],state['id']):err(403,'Live chat access required.')
+  settings=_chat_settings(c,state)
+  if not settings['enabled'] or settings['read_only']:err(409,'Live chat is not accepting messages.')
+  last=c.execute('SELECT created FROM live_chat_messages WHERE broadcast_id=? AND user_id=? ORDER BY id DESC LIMIT 1',(state['id'],u['id'])).fetchone()
+  if last and settings['slow_mode_seconds'] and now()-last['created']<settings['slow_mode_seconds']:err(429,'Slow mode is enabled for live chat.')
+  rate(c,'live-chat:'+str(u['id']),30,60);mid=c.execute('INSERT INTO live_chat_messages(broadcast_id,user_id,body,created) VALUES(?,?,?,?)',(state['id'],u['id'],body,now())).lastrowid;_bump_broadcast(c,state['id']);return {'ok':True,'message_id':mid}
+
+@app.get('/api/admin/broadcast/chat')
+def admin_broadcast_chat(r:Request,broadcast_id:int=0,event_key:str='default'):
+ with db() as c:
+  u=actor(c,r)
+  if not u['admin']:err(403,'Administrator access required.')
+  state=_chat_state(c,broadcast_id,event_key);return _chat_payload(c,state,True,200)
+
+@app.patch('/api/admin/broadcast/chat/settings')
+def admin_broadcast_chat_settings(d:dict,r:Request):
+ with db() as c:
+  u=actor(c,r)
+  if not u['admin']:err(403,'Administrator access required.')
+  state=_chat_state(c,int(d.get('broadcast_id',0) or 0),d.get('event_key','default'));settings=_chat_settings(c,state);enabled=d.get('enabled',bool(settings['enabled']));read_only=d.get('read_only',bool(settings['read_only']));slow=d.get('slow_mode_seconds',settings['slow_mode_seconds'])
+  if type(enabled) is not bool or type(read_only) is not bool or type(slow) is not int or not 0<=slow<=3600:err(400,'Invalid live chat settings.')
+  c.execute('UPDATE live_chat_settings SET enabled=?,read_only=?,slow_mode_seconds=?,revision=revision+1,updated=? WHERE broadcast_id=?',(int(enabled),int(read_only),slow,now(),state['id']));_bump_broadcast(c,state['id']);return {'ok':True,'chat':_chat_payload(c,state,True,200)}
+
+@app.post('/api/admin/broadcast/chat/{message_id}/moderate')
+def admin_broadcast_chat_moderate(message_id:int,d:dict,r:Request):
+ action=d.get('action','hide')
+ if action not in ('hide','unhide','pin','unpin','delete'):err(400,'Invalid chat moderation action.')
+ with db() as c:
+  u=actor(c,r)
+  if not u['admin']:err(403,'Administrator access required.')
+  message=c.execute('SELECT * FROM live_chat_messages WHERE id=?',(message_id,)).fetchone()
+  if not message:err(404,'Chat message unavailable.')
+  if action in ('hide','delete'):c.execute('UPDATE live_chat_messages SET hidden=1 WHERE id=?',(message_id,))
+  elif action=='unhide':c.execute('UPDATE live_chat_messages SET hidden=0 WHERE id=?',(message_id,))
+  elif action=='pin':c.execute('UPDATE live_chat_messages SET pinned=1 WHERE id=?',(message_id,))
+  else:c.execute('UPDATE live_chat_messages SET pinned=0 WHERE id=?',(message_id,))
+  _bump_broadcast(c,message['broadcast_id']);audit(c,u,'broadcast.chat.'+action,message_id);return {'ok':True,'message_id':message_id,'action':action}
+
+@app.post('/api/admin/broadcast/chat/clear')
+def admin_broadcast_chat_clear(d:dict,r:Request):
+ with db() as c:
+  u=actor(c,r)
+  if not u['admin']:err(403,'Administrator access required.')
+  state=_chat_state(c,int(d.get('broadcast_id',0) or 0),d.get('event_key','default'));c.execute('UPDATE live_chat_messages SET hidden=1 WHERE broadcast_id=?',(state['id'],));_bump_broadcast(c,state['id']);audit(c,u,'broadcast.chat.clear',state['id']);return {'ok':True,'broadcast_id':state['id']}
 
 @app.get('/api/owner/broadcast')
 def owner_broadcast(r:Request,event_key:str='default'):
@@ -444,9 +447,11 @@ def owner_broadcast_go_live(d:dict,r:Request):
   u=actor(c,r);state=_owner_broadcast(c,u,d.get('event_key','default'));preflight=_cockpit_preflight(c,state)
   if preflight['blocked']:return JSONResponse({'detail':'Preflight must pass before going live.','preflight':preflight},status_code=409)
   source='primary' if preflight['primary']['healthy'] else 'backup';target=state['primary_hls_url'] if source=='primary' else state['backup_hls_url']
-  state=_bump_broadcast(c,state['id'],publish_status='starting',playback_status='playback_starting',active_source=source,target=source,hls_segment_health='connecting');final_probe=probe_hls(target)
+  state=_bump_broadcast(c,state['id'],publish_status='starting',playback_status='playback_starting',active_source=source,target=source,hls_segment_health='connecting')
+  final_probe=probe_hls(target)
   if final_probe['healthy']:
-   state=_bump_broadcast(c,state['id'],publish_status='publishing',playback_status='on_air',hls_segment_health='healthy');c.execute('UPDATE creator_societies SET is_live=1 WHERE id=?',(state['tenant_id'],));c.execute('UPDATE society_live_events SET is_live_now=1,updated=? WHERE society_id=?',(now(),state['tenant_id']))
+   state=_bump_broadcast(c,state['id'],publish_status='publishing',playback_status='on_air',hls_segment_health='healthy')
+   c.execute('UPDATE creator_societies SET is_live=1 WHERE id=?',(state['tenant_id'],));c.execute('UPDATE society_live_events SET is_live_now=1,updated=? WHERE society_id=?',(now(),state['tenant_id']))
    if not c.execute('SELECT 1 FROM broadcast_sessions WHERE broadcast_id=? AND ended IS NULL',(state['id'],)).fetchone():c.execute('INSERT INTO broadcast_sessions(broadcast_id,creator_id,started) VALUES(?,?,?)',(state['id'],u['id'],now()))
   else:state=_bump_broadcast(c,state['id'],publish_status='publishing',playback_status='playback_starting',hls_segment_health='waiting')
   audit(c,u,'broadcast.go_live',state['id']);return {'ok':True,'state':_broadcast_payload(c,state),'preflight':preflight,'probe':final_probe}
@@ -454,7 +459,10 @@ def owner_broadcast_go_live(d:dict,r:Request):
 @app.post('/api/owner/broadcast/end')
 def owner_broadcast_end(d:dict,r:Request):
  with db() as c:
-  u=actor(c,r);state=_owner_broadcast(c,u,d.get('event_key','default'));_bump_broadcast(c,state['id'],publish_status='ending',playback_status='off_air',hls_segment_health='stopped');c.execute('UPDATE broadcast_sessions SET ended=?,analytics_closed=1 WHERE broadcast_id=? AND ended IS NULL',(now(),state['id']));c.execute('UPDATE creator_societies SET is_live=0 WHERE id=?',(state['tenant_id'],));c.execute('UPDATE society_live_events SET is_live_now=0,updated=? WHERE society_id=?',(now(),state['tenant_id']));state=_bump_broadcast(c,state['id'],publish_status='offline',playback_status='off_air',hls_segment_health='offline',active_source='primary',target='primary');audit(c,u,'broadcast.end',state['id']);return {'ok':True,'state':_broadcast_payload(c,state)}
+  u=actor(c,r);state=_owner_broadcast(c,u,d.get('event_key','default'));_bump_broadcast(c,state['id'],publish_status='ending',playback_status='off_air',hls_segment_health='stopped')
+  c.execute('UPDATE broadcast_sessions SET ended=?,analytics_closed=1 WHERE broadcast_id=? AND ended IS NULL',(now(),state['id']))
+  c.execute('UPDATE creator_societies SET is_live=0 WHERE id=?',(state['tenant_id'],));c.execute('UPDATE society_live_events SET is_live_now=0,updated=? WHERE society_id=?',(now(),state['tenant_id']))
+  state=_bump_broadcast(c,state['id'],publish_status='offline',playback_status='off_air',hls_segment_health='offline',active_source='primary',target='primary');audit(c,u,'broadcast.end',state['id']);return {'ok':True,'state':_broadcast_payload(c,state)}
 
 @app.post('/api/owner/broadcast/switch-feed')
 def owner_broadcast_switch_feed(d:dict,r:Request):
@@ -573,7 +581,8 @@ async def mux_webhook(r:Request):
   if not event:return JSONResponse({'ok':False,'detail':'Live event unavailable.'},status_code=404)
   c.execute('UPDATE society_live_events SET is_live_now=?,updated=? WHERE id=?',(int(active),now(),event['id']))
   state=c.execute('SELECT * FROM broadcast_states WHERE tenant_id=? ORDER BY updated DESC LIMIT 1',(event['society_id'],)).fetchone()
-  if state:state=_bump_broadcast(c,state['id'],publish_status='publishing' if active else 'offline',playback_status='on_air' if active else 'off_air',hls_segment_health='webhook_active' if active else 'offline')
+  if state:
+   state=_bump_broadcast(c,state['id'],publish_status='publishing' if active else 'offline',playback_status='on_air' if active else 'off_air',hls_segment_health='webhook_active' if active else 'offline')
   return {'ok':True,'active':active,'live_event_id':event['id'],'broadcast_id':state['id'] if state else None}
 @app.post('/api/register')
 def register(d:dict,r:Request):
@@ -581,8 +590,7 @@ def register(d:dict,r:Request):
  if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) or not re.fullmatch(r'[a-z0-9_]{3,30}',handle) or len(p)<12:err(400,'Valid email, handle (3–30 letters/numbers/underscore) and 12-character password required.')
  try:
   with db() as c:
-   rate(c,'register:'+r.client.host,10,3600);cur=c.execute('INSERT INTO users(email,handle,name,password,created) VALUES(?,?,?,?,?)',(email,handle,name,hashpass(p),now()));u=c.execute('SELECT * FROM users WHERE id=?',(cur.lastrowid,)).fetchone();ensure_sandbox_customer(c,u);response=session(c,u,JSONResponse(userout(u),201));user_id=u['id']
-  securafin_sync_local('user',user_id);return response
+   rate(c,'register:'+r.client.host,10,3600);cur=c.execute('INSERT INTO users(email,handle,name,password,created) VALUES(?,?,?,?,?)',(email,handle,name,hashpass(p),now()));u=c.execute('SELECT * FROM users WHERE id=?',(cur.lastrowid,)).fetchone();ensure_sandbox_customer(c,u);return session(c,u,JSONResponse(userout(u),201))
  except sqlite3.IntegrityError:err(409,'Email or username already registered.')
 
 @app.get('/api/auth/check-username')
@@ -630,8 +638,7 @@ def update_onboarding(d:dict,r:Request):
   label=item.strip()
   if label not in cleaned:cleaned.append(label)
  with db() as c:
-  u=actor(c,r);current_name=display_name or u['name'];c.execute('UPDATE users SET name=?,bio=?,website_url=?,interests=?,interests_json=?,role=?,onboarding_completed=? WHERE id=?',(current_name,bio,website,', '.join(cleaned),json.dumps(cleaned),role,1 if complete else 0,u['id']));audit(c,u,'onboarding.complete' if complete else 'onboarding.save',u['id']);fresh=c.execute('SELECT * FROM users WHERE id=?',(u['id'],)).fetchone();result={'user':userout(fresh),'onboarding_completed':bool(fresh['onboarding_completed'])};user_id=u['id']
- securafin_sync_local('user',user_id);return result
+  u=actor(c,r);current_name=display_name or u['name'];c.execute('UPDATE users SET name=?,bio=?,website_url=?,interests=?,interests_json=?,role=?,onboarding_completed=? WHERE id=?',(current_name,bio,website,', '.join(cleaned),json.dumps(cleaned),role,1 if complete else 0,u['id']));audit(c,u,'onboarding.complete' if complete else 'onboarding.save',u['id']);fresh=c.execute('SELECT * FROM users WHERE id=?',(u['id'],)).fetchone();return {'user':userout(fresh),'onboarding_completed':bool(fresh['onboarding_completed'])}
 
 @app.get('/api/users/suggested')
 def suggested_users(r:Request,limit:int=20):
@@ -675,8 +682,7 @@ def society_create(d:dict,r:Request):
   u=actor(c,r);existing=c.execute('SELECT * FROM creator_societies WHERE owner=?',(u['id'],)).fetchone()
   if existing:return {'id':existing['id'],'slug':existing['slug'],'name':existing['name'],'payouts_enabled':bool(existing['payouts_enabled']),'is_live':bool(existing['is_live']),'existing':True}
   if c.execute('SELECT 1 FROM creator_societies WHERE slug=?',(slug,)).fetchone():err(409,'Society slug is already in use.')
-  ensure_sandbox_customer(c,u);ensure_creator_channel(c,u);t=now();sid=c.execute('INSERT INTO creator_societies(owner,slug,name,description,created) VALUES(?,?,?,?,?)',(u['id'],slug,name,description,t)).lastrowid;c.execute('UPDATE sandbox_billing SET account_id=? WHERE user_id=?',(sandbox_id('acct',sid),u['id']));audit(c,u,'sandbox.society.create',sid);result={'id':sid,'slug':slug,'name':name,'payouts_enabled':False,'is_live':False,'existing':False}
- securafin_sync_local('society',sid);return result
+  ensure_sandbox_customer(c,u);ensure_creator_channel(c,u);t=now();sid=c.execute('INSERT INTO creator_societies(owner,slug,name,description,created) VALUES(?,?,?,?,?)',(u['id'],slug,name,description,t)).lastrowid;c.execute('UPDATE sandbox_billing SET account_id=? WHERE user_id=?',(sandbox_id('acct',sid),u['id']));audit(c,u,'sandbox.society.create',sid);return {'id':sid,'slug':slug,'name':name,'payouts_enabled':False,'is_live':False,'existing':False}
 @app.post('/api/society/{sid}/payout-setup')
 def society_payout_setup(sid:int,r:Request):
  sandbox_only()
@@ -691,8 +697,7 @@ def society_tier_create(d:dict,r:Request):
  with db() as c:
   u=actor(c,r);s=c.execute('SELECT * FROM creator_societies WHERE id=? AND owner=?',(sid,u['id'])).fetchone()
   if not s:err(404,'Society unavailable.')
-  ch=ensure_creator_channel(c,u);t=now();product=sandbox_id('prod',str(sid)+':'+title);price=sandbox_id('price',str(sid)+':'+title);cur=c.execute('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',( 'tier',u['id'],ch['id'],title,description,json.dumps({'amount_cents':amount,'currency':'USD','sandbox_product_id':product,'sandbox_price_id':price}),'members','published',t,t));rid=cur.lastrowid;tid=c.execute('INSERT INTO society_tiers(society_id,record_id,title,description,amount_cents,tier_rank,product_id,price_id,created) VALUES(?,?,?,?,?,?,?,?,?)',(sid,rid,title,description,amount,rank,product,price,t)).lastrowid;audit(c,u,'sandbox.society.tier.create',tid);result={'id':tid,'record_id':rid,'product_id':product,'price_id':price,'title':title,'amount_cents':amount}
- securafin_sync_local('tier',tid);return result
+  ch=ensure_creator_channel(c,u);t=now();product=sandbox_id('prod',str(sid)+':'+title);price=sandbox_id('price',str(sid)+':'+title);cur=c.execute('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',( 'tier',u['id'],ch['id'],title,description,json.dumps({'amount_cents':amount,'currency':'USD','sandbox_product_id':product,'sandbox_price_id':price}),'members','published',t,t));rid=cur.lastrowid;tid=c.execute('INSERT INTO society_tiers(society_id,record_id,title,description,amount_cents,tier_rank,product_id,price_id,created) VALUES(?,?,?,?,?,?,?,?,?)',(sid,rid,title,description,amount,rank,product,price,t)).lastrowid;audit(c,u,'sandbox.society.tier.create',tid);return {'id':tid,'record_id':rid,'product_id':product,'price_id':price,'title':title,'amount_cents':amount}
 @app.post('/api/socialite/register')
 def socialite_register(d:dict,r:Request):
  sandbox_only();sid=num(d,'society_id',1);tid=num(d,'tier_id',1)
@@ -702,19 +707,7 @@ def socialite_register(d:dict,r:Request):
   if s['owner']==u['id']:err(400,'Creator cannot join their own Society.')
   ensure_sandbox_customer(c,u);m=c.execute('SELECT * FROM socialite_memberships WHERE user_id=? AND society_id=?',(u['id'],sid)).fetchone()
   if m:return {'id':m['id'],'status':m['status'],'subscription_id':m['subscription_id'],'existing':True}
-  sub=sandbox_id('sub',str(u['id'])+':'+str(sid));mid=c.execute('INSERT INTO socialite_memberships(user_id,society_id,tier_id,status,customer_id,subscription_id,created) VALUES(?,?,?,?,?,?,?)',(u['id'],sid,tid,'pending',sandbox_id('cus',u['id']),sub,now())).lastrowid;audit(c,u,'sandbox.socialite.register',mid);result={'id':mid,'status':'pending','subscription_id':sub,'existing':False}
- securafin_sync_local('membership',mid);return result
-@app.post('/api/sandbox/membership/grant')
-def sandbox_membership_grant(d:dict,r:Request):
- sandbox_only();rid=num(d,'record_id',1)
- with db() as c:
-  u=actor(c,r);tier=c.execute('SELECT t.*,s.owner,s.name society_name FROM society_tiers t JOIN creator_societies s ON s.id=t.society_id JOIN records r ON r.id=t.record_id WHERE t.record_id=? AND r.kind=\'tier\' AND r.state=\'published\'',(rid,)).fetchone()
-  if not tier:err(404,'Membership tier unavailable.')
-  customer=ensure_sandbox_customer(c,u);membership=c.execute('SELECT * FROM socialite_memberships WHERE user_id=? AND society_id=?',(u['id'],tier['society_id'])).fetchone();sub=membership['subscription_id'] if membership else sandbox_id('sub','grant:'+str(u['id'])+':'+str(tier['society_id']))
-  if membership:c.execute("UPDATE socialite_memberships SET tier_id=?,status='active',customer_id=? WHERE id=?",(tier['id'],customer['customer_id'],membership['id']));mid=membership['id']
-  else:mid=c.execute('INSERT INTO socialite_memberships(user_id,society_id,tier_id,status,customer_id,subscription_id,created) VALUES(?,?,?,?,?,?,?)',(u['id'],tier['society_id'],tier['id'],'active',customer['customer_id'],sub,now())).lastrowid
-  c.execute('INSERT INTO entitlements(user_id,tier_id,expires) VALUES(?,?,?) ON CONFLICT(user_id,tier_id) DO UPDATE SET expires=excluded.expires',(u['id'],rid,now()+365*86400));audit(c,u,'sandbox.socialite.quick_grant',mid);result={'ok':True,'membership_id':mid,'society_id':tier['society_id'],'tier_id':tier['id'],'record_id':rid,'status':'active','authorized':True,'quick_grant':True}
- securafin_sync_local('membership',mid);return result
+  sub=sandbox_id('sub',str(u['id'])+':'+str(sid));mid=c.execute('INSERT INTO socialite_memberships(user_id,society_id,tier_id,status,customer_id,subscription_id,created) VALUES(?,?,?,?,?,?,?)',(u['id'],sid,tid,'pending',sandbox_id('cus',u['id']),sub,now())).lastrowid;audit(c,u,'sandbox.socialite.register',mid);return {'id':mid,'status':'pending','subscription_id':sub,'existing':False}
 @app.post('/api/sandbox/stripe/simulate-event')
 def sandbox_stripe_event(d:dict,r:Request):
  sandbox_only();event_type=val(d,'event_type',80);mid=num(d,'membership_id',1);event_id=val(d,'event_id',120,False) or sandbox_id('evt',event_type+':'+str(mid))
@@ -729,7 +722,7 @@ def sandbox_stripe_event(d:dict,r:Request):
     c.execute("UPDATE socialite_memberships SET status='active' WHERE id=?",(mid,));c.execute('INSERT INTO entitlements(user_id,tier_id,expires) VALUES(?,?,?) ON CONFLICT(user_id,tier_id) DO UPDATE SET expires=excluded.expires',(m['user_id'],m['record_id'],now()+365*86400))
    else:
     c.execute("UPDATE socialite_memberships SET status='cancelled' WHERE id=?",(mid,));c.execute('DELETE FROM entitlements WHERE user_id=? AND tier_id=?',(m['user_id'],m['record_id']))
-  result={'ok':True,'event_id':event_id,'event_type':event_type,'membership_id':mid,'status':c.execute('SELECT status FROM socialite_memberships WHERE id=?',(mid,)).fetchone()[0],'duplicate':duplicate};securafin_sync_membership(c,mid);return result
+  return {'ok':True,'event_id':event_id,'event_type':event_type,'membership_id':mid,'status':c.execute('SELECT status FROM socialite_memberships WHERE id=?',(mid,)).fetchone()[0],'duplicate':duplicate}
 @app.get('/api/sandbox/billing')
 def sandbox_billing(r:Request):
  sandbox_only()
@@ -792,17 +785,12 @@ def access(c,x,u,include_draft=False):
  if x['owner']==uid:return True
  if x['kind']=='collab':return uid==json.loads(x['extra']).get('target')
  if x['kind'] not in PUBLIC or x['state']!='published':return False
- if x['kind']=='tier':return True
  if u and c.execute('SELECT 1 FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',(uid,x['owner'],x['owner'],uid)).fetchone():return False
  if x['visibility']=='members':return bool(u and c.execute('SELECT 1 FROM entitlements e JOIN records t ON t.id=e.tier_id WHERE e.user_id=? AND e.expires>? AND t.channel_id=? AND t.kind=\'tier\' AND t.state=\'published\'',(uid,now(),x['channel_id'])).fetchone())
  return True
 def publicrec(c,x,u):
  if not access(c,x,u):return None
- a=dict(x);a['extra']=json.loads(a['extra']);a['owner_name']=c.execute('SELECT name FROM users WHERE id=?',(x['owner'],)).fetchone()[0];a['likes']=c.execute("SELECT COUNT(*) FROM actions WHERE record_id=? AND kind='like'",(x['id'],)).fetchone()[0]
- if x['kind']=='tier':
-  tier=c.execute('SELECT t.society_id,t.id,s.name AS society_name FROM society_tiers t JOIN creator_societies s ON s.id=t.society_id WHERE t.record_id=?',(x['id'],)).fetchone()
-  if tier:a['society_id']=tier['society_id'];a['tier_id']=tier['id'];a['society_name']=tier['society_name']
- return a
+ a=dict(x);a['extra']=json.loads(a['extra']);a['owner_name']=c.execute('SELECT name FROM users WHERE id=?',(x['owner'],)).fetchone()[0];a['likes']=c.execute("SELECT COUNT(*) FROM actions WHERE record_id=? AND kind='like'",(x['id'],)).fetchone()[0];return a
 def getrec(c,rid):return c.execute('SELECT * FROM records WHERE id=?',(rid,)).fetchone()
 def checkurl(s):
  if s and (urlparse(s).scheme!='https' or not urlparse(s).hostname):err(400,'Use an HTTPS URL.')
@@ -1073,7 +1061,7 @@ def social_post(d:dict,r:Request):
   if cid:circle_visible(c,u,cid)
   if cid and (fmt=='story' or vis!='public' or not c.execute('SELECT 1 FROM social_circle_members WHERE circle_id=? AND user_id=?',(cid,uid)).fetchone()):err(403,'Join the public circle before posting.')
   t=now();rid=c.execute('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',('post',uid,ch['id'] if ch else None,title,body,json.dumps({'media':media if fmt in ('photo','story') else ''}),vis,state,t,t)).lastrowid
-  c.execute('INSERT INTO social_details(record_id,format,media,source,options,expires,circle_id) VALUES(?,?,?,?,?,?,?)',(rid,fmt,media,source,json.dumps(options),t+86400 if fmt=='story' else 0,cid or None));audit(c,u,'social.publish',rid);result={'id':rid};securafin_sync_post(c,rid);return result
+  c.execute('INSERT INTO social_details(record_id,format,media,source,options,expires,circle_id) VALUES(?,?,?,?,?,?,?)',(rid,fmt,media,source,json.dumps(options),t+86400 if fmt=='story' else 0,cid or None));audit(c,u,'social.publish',rid);return {'id':rid}
 @app.get('/api/social/posts/{rid}')
 def social_detail(rid:int,r:Request):
  with db() as c:
@@ -1234,7 +1222,7 @@ with db() as c:
  CREATE INDEX IF NOT EXISTS v6_action_record ON actions(record_id,kind,user_id);
  CREATE INDEX IF NOT EXISTS v6_blocks_reverse ON blocks(blocked_id,user_id);
  """)
-LAUNCH={'title':'SIR. NETWORK — Culture in Motion','date':'2026-12-13','founder':'Sir William G. McCray III','time':None,'location':'SIR. NETWORK / Online','description':'The planned launch of SIR. NETWORK, an independent space for culture, conversations, creators and entertainment. Programming and broadcast details will be announced.','editorial':'Welcome to Culture in Motion. Sir William introduces a new home for independent voices, live conversations, fashion, commentary and community. More about Sir and his programming will be added as the launch approaches.','bio':'Sir William G. McCray III is the founding personality of SIR. NETWORK. His full biography and official channel details are coming soon.'}
+LAUNCH={'title':'SIR. NETWORK — Culture in Motion','date':'2026-12-13','founder':'Sir William G. McCray III','time':None,'location':'SIR. NETWORK / Online','description':'Welcome to SIR. NETWORK — a lively new home for Black church news, gospel conversation, culture, commentary, gossip, and the secular stories shaping the moment. Come for the insight, stay for the energy, and join the conversation.','editorial':'Welcome to the conversation. Sir William G. McCray III brings a distinct voice to Black church news, gospel conversation, culture, commentary, gossip, and the secular stories shaping the moment. SIR. NETWORK is where the headlines, the fellowship, and the culture meet.','bio':'Sir William G. McCray III is the founding personality of SIR. NETWORK. His full biography and official channel details are coming soon.'}
 @app.get('/api/launch')
 def launch_info(r:Request):
  with db() as c:
@@ -1320,7 +1308,7 @@ def social_edit(rid:int,d:dict,r:Request):
   ch=channel(c,u);extra=json.loads(x['extra']);extra['media']=media if fmt in ('photo','story') else ''
   c.execute('UPDATE records SET title=?,body=?,extra=?,visibility=?,state=?,updated=?,channel_id=? WHERE id=?',(title,body,json.dumps(extra),vis,state,now(),ch['id'] if ch else x['channel_id'],rid));c.execute('UPDATE social_details SET media=?,source=? WHERE record_id=?',(media,source,rid));
   if state=='published':c.execute("UPDATE social_schedule SET status='cancelled',reason='Published manually',updated=? WHERE record_id=? AND status='pending'",(now(),rid))
-  audit(c,u,'social.edit',rid);securafin_sync_post(c,rid);return {'id':rid}
+  audit(c,u,'social.edit',rid);return {'id':rid}
 @app.post('/api/social/posts/{rid}/archive')
 def social_archive(rid:int,r:Request):
  with db() as c:
@@ -1757,6 +1745,6 @@ if __name__=='__main__':
   with db() as c:
    u=c.execute('SELECT * FROM users WHERE email=?',(args.grant_admin.lower(),)).fetchone()
    if not u:raise SystemExit('Register the user first.')
-   c.execute("UPDATE users SET admin=1,role='admin' WHERE id=?",(u['id'],));audit(c,u,'admin.granted',u['id']);print('Admin role granted locally.')
+   c.execute('UPDATE users SET admin=1 WHERE id=?',(u['id'],));audit(c,u,'admin.granted',u['id']);print('Admin role granted locally.')
  else:
   import uvicorn;uvicorn.run(app,host='127.0.0.1',port=int(os.getenv('PORT','8080')))

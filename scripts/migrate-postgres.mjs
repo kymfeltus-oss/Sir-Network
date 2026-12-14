@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import postgres from 'postgres';
 
-const url = process.env.DATABASE_URL;
+const url = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
 if (!url) {
   console.error('BLOCKED: DATABASE_URL is not configured; no production PostgreSQL migration was attempted.');
   process.exitCode = 2;

@@ -56,5 +56,5 @@ export function authRequired<T>(value: T | null): T {
 }
 
 export function isProductionDatabaseConfigured() {
-  return Boolean(process.env.DATABASE_URL);
+  return Boolean(process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL);
 }

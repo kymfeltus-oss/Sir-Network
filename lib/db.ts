@@ -68,7 +68,10 @@ CREATE TABLE IF NOT EXISTS network_settings(key TEXT PRIMARY KEY,value TEXT NOT 
 CREATE TABLE IF NOT EXISTS launch_rsvps(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL);
 `;
 
-const usingPostgres = Boolean(process.env.DATABASE_URL);
+// Neon’s Vercel integration prefixes generated variables with the connection
+// name. Prefer the conventional name, then accept its generated aliases.
+const databaseUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
+const usingPostgres = Boolean(databaseUrl);
 let sqlite: DatabaseSync | null = null;
 let pg: ReturnType<typeof postgres> | null = null;
 let schemaReady = false;
@@ -94,8 +97,8 @@ function getSqlite() {
 
 function getPostgres() {
   if (!pg) {
-    if (!process.env.DATABASE_URL) throw new DatabaseUnavailableError();
-    pg = postgres(process.env.DATABASE_URL, { max: 3, idle_timeout: 20 });
+    if (!databaseUrl) throw new DatabaseUnavailableError();
+    pg = postgres(databaseUrl, { max: 3, idle_timeout: 20 });
   }
   return pg;
 }

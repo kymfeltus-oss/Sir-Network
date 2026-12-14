@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import postgres from 'postgres';
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
 const sqlitePath = process.env.SIR_DB || 'data/sir.sqlite3';
 if (!databaseUrl) {
   console.error('BLOCKED: DATABASE_URL is not configured; SQLite data was not copied.');

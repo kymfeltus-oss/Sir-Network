@@ -25,8 +25,10 @@ export async function POST(request: Request, context: { params: Promise<{ rid: s
     const user = authRequired(await currentUser(request));
     if (!await findRecord(Number(rid), user)) throw new Error('Content unavailable.');
     const body = text(data.body, 'body', 5000);
-    const id = await dbTransaction(async () => dbInsert('INSERT INTO comments(record_id,owner,body,created) VALUES(?,?,?,?)', [Number(rid), user.id, body, now()]));
-    const comment = await dbGet<CommentRow>('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name,u.handle,u.avatar_url FROM comments c JOIN users u ON u.id=c.owner WHERE c.id=?', [id]);
+    const comment = await dbTransaction(async () => {
+      const id = await dbInsert('INSERT INTO comments(record_id,owner,body,created) VALUES(?,?,?,?)', [Number(rid), user.id, body, now()]);
+      return dbGet<CommentRow>('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name,u.handle,u.avatar_url FROM comments c JOIN users u ON u.id=c.owner WHERE c.id=?', [id]);
+    });
     if (!comment) throw new Error('Comment could not be created.');
     return NextResponse.json(commentOutput(comment), { status: 201 });
   } catch (error) { return handleError(error); }

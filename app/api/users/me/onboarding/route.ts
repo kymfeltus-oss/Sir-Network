@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now, userOutput } from '@/lib/auth';
-import { dbGet, dbRun } from '@/lib/db';
+import { databaseMode, dbGet, dbRun } from '@/lib/db';
 import { authRequired, bool, handleError, readJson, safeUrl, text } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -18,7 +18,8 @@ export async function PATCH(request: Request) {
     if (role !== 'member' && role !== 'creator') throw new Error('Choose a valid account role.');
     const complete = bool(data.complete, 'complete');
     const cleaned = [...new Set(interests.map(item => String(item).trim()))];
-    await dbRun('UPDATE users SET name=?,bio=?,website_url=?,interests=?,interests_json=?,role=?,onboarding_completed=? WHERE id=?', [displayName || user.name, bio, website, cleaned.join(', '), JSON.stringify(cleaned), role, complete ? 1 : 0, user.id]);
+    const completionValue = databaseMode() === 'postgres' ? complete : complete ? 1 : 0;
+    await dbRun('UPDATE users SET name=?,bio=?,website_url=?,interests=?,interests_json=?,role=?,onboarding_completed=? WHERE id=?', [displayName || user.name, bio, website, cleaned.join(', '), JSON.stringify(cleaned), role, completionValue, user.id]);
     const fresh = await dbGet<any>('SELECT * FROM users WHERE id=?', [user.id]);
     await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, complete ? 'onboarding.complete' : 'onboarding.save', user.id, now()]);
     return NextResponse.json({ user: userOutput(fresh), onboarding_completed: Boolean(fresh?.onboarding_completed) });

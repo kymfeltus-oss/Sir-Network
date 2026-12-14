@@ -31,7 +31,7 @@ const migrated = new Set([
 ]);
 
 const exact = {
-  'GET /api/me': ['none', 'users, channels, brands, sessions', 'none', '{user, channel, brand, onboarding_required, capabilities}', 'public/index.html: refreshMe on boot'],
+  'GET /api/me': ['session required', 'users, channels, brands, sessions', 'sir_session cookie', '{user, channel, brand, onboarding_required, capabilities}; 401 when missing/invalid', 'public/index.html: refreshMe on boot'],
   'POST /api/register': ['public', 'users, sessions, audit', '{email, handle, name, password}', 'user object; HttpOnly sir_session cookie', 'public/index.html: auth form'],
   'POST /api/login': ['public', 'users, sessions', '{email, password}', 'user object; HttpOnly sir_session cookie', 'public/index.html: auth form'],
   'POST /api/logout': ['session optional', 'sessions', 'empty JSON', '{ok:true}; expired HttpOnly cookie', 'public/index.html: logout action'],
@@ -52,8 +52,8 @@ const body = routes.map(route => {
   return `| ${route.method} | \`${route.endpoint}\` | \`${route.handler}\` | ${auth} | ${tables} | ${request} | ${response} | ${caller} | ${status} |`;
 }).join('\n');
 const footer = `\n\n## Initial boot contract\n\n` +
-  '- `GET /api/me` preserves the authoritative FastAPI shape: `user`, `channel`, `brand`, `onboarding_required`, and `capabilities`. It never selects or fabricates a user.\n' +
-  '- No production SQLite path is used on Vercel. Without `DATABASE_URL`, account data routes return an explicit 503 configuration status while the unauthenticated boot contract remains valid.\n' +
+  '- `GET /api/me` preserves the authoritative FastAPI shape for an authenticated session: `user`, `channel`, `brand`, `onboarding_required`, and `capabilities`. Missing or invalid sessions return `401`; database configuration/availability failures return `503`.\n' +
+  '- No production SQLite path is used on Vercel. Without `DATABASE_URL`, account data routes return an explicit 503 configuration status.\n' +
   '- The legacy `server.py` remains in place as the behavioral reference.\n';
 await fs.mkdir('docs', { recursive: true });
 await fs.writeFile('docs/route-matrix.md', `${header}\n${body}${footer}`);

@@ -331,7 +331,7 @@ async def security(r,call_next):
 @app.get('/api/me')
 def me(r:Request):
  with db() as c:
-  u=actor(c,r,False);ch=channel(c,u);b=c.execute('SELECT * FROM brands WHERE owner=?',(u['id'],)).fetchone() if u else None
+  u=actor(c,r,True);ch=channel(c,u);b=c.execute('SELECT * FROM brands WHERE owner=?',(u['id'],)).fetchone()
   return {'user':userout(u),'channel':dict(ch) if ch else None,'brand':dict(b) if b else None,'onboarding_required':bool(u and not u['onboarding_completed']),'capabilities':{'billing':False,'payouts':False,'email_verification':False,'managed_live_ingest':False,'production_cockpit':bool(u and u['admin']),'external_social':False,'push':False,'sandbox_mode':SANDBOX_MODE,'sandbox_billing':SANDBOX_MODE}}
 @app.get('/api/stream/status')
 def stream_status(r:Request):

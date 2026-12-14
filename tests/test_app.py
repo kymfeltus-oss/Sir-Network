@@ -2,7 +2,7 @@ import os, tempfile, sys
 from pathlib import Path
 os.environ['SIR_DB']=str(Path(tempfile.mkdtemp())/'test.sqlite3')
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from server import app,db
+from server import app,db,now,tokenhash
 from fastapi.testclient import TestClient
 O={'Origin':'http://testserver'}
 def client():return TestClient(app,headers=O)
@@ -13,12 +13,16 @@ def rec(c,k,t,extra={},visibility='public',state='published'):
  r=c.post('/api/records',json={'kind':k,'title':t,'body':'Text for '+t,'extra':extra,'visibility':visibility,'state':state});assert r.status_code==200,r.text;return r.json()['id']
 def test_workflows():
  a,b,g=client(),client(),client();aid=register(a,'alpha');bid=register(b,'bravo');channel(a,'alpha');channel(b,'bravo')
- assert g.get('/api/me').json()['user'] is None
+ assert g.get('/api/me').status_code==401
+ invalid=client();invalid.cookies.set('sir_session','invalid-session-token');assert invalid.get('/api/me').status_code==401
+ expired=client();expired.cookies.set('sir_session','expired-session-token')
+ with db() as c:c.execute('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)',(tokenhash('expired-session-token'),aid,now()-1))
+ assert expired.get('/api/me').status_code==401
  assert g.get('/api/health').json()=={'status':'ok'}
  assert g.post('/api/records',json={'kind':'post','title':'No'}).status_code==401
  assert a.post('/api/profile',json={'name':'Alpha','bio':'Hello','interests':'Fashion','alerts':True}).status_code==200
- assert a.get('/api/me').json()['user']['name']=='Alpha'
- cid=a.get('/api/me').json()['channel']['id'];assert b.post(f'/api/follow/{cid}',json={}).json()['following']
+ me=a.get('/api/me');assert me.status_code==200;assert set(me.json())=={'user','channel','brand','onboarding_required','capabilities'};assert me.json()['user']['name']=='Alpha'
+ cid=me.json()['channel']['id'];assert b.post(f'/api/follow/{cid}',json={}).json()['following']
  p=rec(a,'post','Real post');art=rec(a,'article','Real article');private=rec(a,'article','Private article',visibility='members');draft=rec(a,'article','Draft',state='draft')
  assert g.get(f'/api/records/{p}').status_code==200
  assert g.get(f'/api/records/{private}').status_code==404
@@ -51,6 +55,7 @@ def test_workflows():
  assert b.get('/api/dashboard').json()['balance']==0
  assert not b.get('/api/me').json()['capabilities']['billing']
  assert b.post('/api/logout',json={}).status_code==200
+ assert b.get('/api/me').status_code==401
  assert b.get('/api/dashboard').status_code==401
  assert b.post('/api/login',json={'email':'bravo@example.com','password':'correct-horse-1234'}).status_code==200
  assert b.post('/api/profile',headers={'Origin':'https://evil.example'},json={'name':'Bad'}).status_code==403

@@ -4,7 +4,7 @@ Generated from `server.py` and the current `public/index.html` callers. `Next.js
 
 | Method | Endpoint | Legacy handler | Auth | Database tables touched | Request structure | Response structure | Frontend callers | Next.js status |
 |---|---|---|---|---|---|---|---|---|
-| GET | `/api/me` | `me` | none | users, channels, brands, sessions | none | {user, channel, brand, onboarding_required, capabilities} | public/index.html: refreshMe on boot | PASS — migrated contract |
+| GET | `/api/me` | `me` | session required | users, channels, brands, sessions | sir_session cookie | {user, channel, brand, onboarding_required, capabilities}; 401 when missing/invalid | public/index.html: refreshMe on boot | PASS — migrated contract |
 | GET | `/api/stream/status` | `stream_status` | optional session | helper-dependent / none found in block | query parameters / none | JSON response defined by legacy handler | not found in public/index.html | PASS — migrated contract |
 | GET | `/api/live/spotlight` | `live_spotlight_endpoint` | public / webhook / helper-dependent | helper-dependent / none found in block | query parameters / none | JSON response defined by legacy handler | not found in public/index.html | PASS — migrated contract |
 | GET | `/api/stream/manifest` | `stream_manifest` | optional session | broadcast_states | query parameters / none | JSON response defined by legacy handler | not found in public/index.html | DEFERRED — explicit 501 |
@@ -140,6 +140,6 @@ Generated from `server.py` and the current `public/index.html` callers. `Next.js
 
 ## Initial boot contract
 
-- `GET /api/me` preserves the authoritative FastAPI shape: `user`, `channel`, `brand`, `onboarding_required`, and `capabilities`. It never selects or fabricates a user.
-- No production SQLite path is used on Vercel. Without `DATABASE_URL`, account data routes return an explicit 503 configuration status while the unauthenticated boot contract remains valid.
+- `GET /api/me` preserves the authoritative FastAPI shape for an authenticated session: `user`, `channel`, `brand`, `onboarding_required`, and `capabilities`. Missing or invalid sessions return `401`; database configuration/availability failures return `503`.
+- No production SQLite path is used on Vercel. Without `DATABASE_URL`, account data routes return an explicit 503 configuration status.
 - The legacy `server.py` remains in place as the behavioral reference.

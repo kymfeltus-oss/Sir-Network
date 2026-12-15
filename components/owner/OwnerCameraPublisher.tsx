@@ -139,7 +139,6 @@ export default function OwnerCameraPublisher({
   const streamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, ViewerPeer>>(new Map());
   const offerInFlightRef = useRef<Set<string>>(new Set());
-  const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const browserChannelRef = useRef<BroadcastChannel | null>(null);
   const signalCursorRef = useRef(createSignalCursor());
   const lastPollStatusRef = useRef<number | null>(null);
@@ -235,7 +234,8 @@ export default function OwnerCameraPublisher({
       offerInFlightRef.current.add(viewerId);
       if (existing) closePeer(viewerId, "replaced-after-failure");
 
-      const iceServers = iceServersRef.current ?? (await loadIceServers());
+      // Asked per viewer (cached ~10 min) so a long broadcast never hands out an expired TURN login.
+      const iceServers = await loadIceServers(sessionId);
       const peer = createDirectCameraPeer(iceServers);
       const entry: ViewerPeer = { peer, offerId: createDirectCameraClientId("offer"), pendingIce: [], connected: false, timer: null };
       peersRef.current.set(viewerId, entry);
@@ -303,7 +303,7 @@ export default function OwnerCameraPublisher({
         offerInFlightRef.current.delete(viewerId);
       }
     },
-    [closePeer, log, sendSignal, updateViewerCount],
+    [closePeer, log, sendSignal, sessionId, updateViewerCount],
   );
 
   const handleSignal = useCallback(
@@ -486,8 +486,7 @@ export default function OwnerCameraPublisher({
     publishingActiveRef.current = true;
 
     try {
-      const [stream, iceServers] = await Promise.all([requestCameraStream(), loadIceServers()]);
-      iceServersRef.current = iceServers;
+      const [stream, iceServers] = await Promise.all([requestCameraStream(), loadIceServers(sessionId)]);
       log("ice-servers", describeIceServers(iceServers));
       if (!publishingActiveRef.current) {
         stream.getTracks().forEach((track) => track.stop());

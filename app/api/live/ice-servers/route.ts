@@ -1,9 +1,28 @@
 import { NextResponse } from "next/server";
-import { configuredIceServers } from "@/lib/live/ice-config";
+import { activeCameraChannel } from "@/lib/live/broadcast";
+import { resolveIceServers } from "@/lib/live/ice-config";
+import { ensureLiveState } from "@/lib/live/state";
 
 export const dynamic = "force-dynamic";
 
-/** ICE servers for the browser-camera peers. Viewers need TURN too, so this is readable by anyone who can watch. */
-export async function GET() {
-  return NextResponse.json(configuredIceServers(), { headers: { "Cache-Control": "no-store" } });
+/** The camera page asks before going live, so its own unexpired camera session also qualifies. */
+async function isCurrentCameraSession(sessionId: string | null): Promise<boolean> {
+  if (!sessionId || sessionId.length > 160) return false;
+  const state = await ensureLiveState();
+  return state.publisher_session_id === sessionId && (state.publisher_session_expires_at ?? 0) > Date.now();
+}
+
+/**
+ * ICE servers for the browser-camera peers. STUN for anyone; TURN (which uses the paid relay allowance) only while a
+ * camera broadcast is live, when every viewer needs it, or for the camera page's current session.
+ */
+export async function GET(request: Request) {
+  const sessionId = new URL(request.url).searchParams.get("sessionId");
+  let allowTurn = false;
+  try {
+    allowTurn = (await activeCameraChannel()) !== null || (await isCurrentCameraSession(sessionId));
+  } catch {
+    allowTurn = false;
+  }
+  return NextResponse.json(await resolveIceServers(allowTurn), { headers: { "Cache-Control": "no-store" } });
 }

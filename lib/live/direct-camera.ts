@@ -26,23 +26,34 @@ function fallbackIceServers(): RTCIceServer[] {
   return iceServers;
 }
 
-let iceServersPromise: Promise<RTCIceServer[]> | null = null;
+/** TURN logins from the server are short-lived, so a page asks again after this long instead of keeping one forever. */
+const ICE_SERVERS_REUSE_MS = 10 * 60 * 1000;
+let iceServersCache: { key: string; at: number; promise: Promise<RTCIceServer[]> } | null = null;
 
-/** ICE servers come from the server's WEBRTC_* environment at runtime, so TURN can be configured without a rebuild. */
-export function loadIceServers(): Promise<RTCIceServer[]> {
-  if (!iceServersPromise) {
-    iceServersPromise = fetch("/api/live/ice-servers", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`ICE server config returned ${response.status}`);
-        const body = (await response.json()) as { iceServers?: RTCIceServer[] };
-        return Array.isArray(body.iceServers) && body.iceServers.length > 0 ? body.iceServers : fallbackIceServers();
-      })
-      .catch(() => {
-        iceServersPromise = null;
-        return fallbackIceServers();
-      });
+/**
+ * ICE servers come from the server at runtime (STUN, plus short-lived TURN logins while a camera broadcast is live),
+ * so TURN can be configured without a rebuild. The camera page passes its session id so it gets TURN before going
+ * live. A STUN-only answer is not reused: the next connection attempt asks again and may get TURN.
+ */
+export function loadIceServers(sessionId?: string): Promise<RTCIceServer[]> {
+  const key = sessionId ?? "";
+  if (iceServersCache && iceServersCache.key === key && Date.now() - iceServersCache.at < ICE_SERVERS_REUSE_MS) {
+    return iceServersCache.promise;
   }
-  return iceServersPromise;
+  const entry = { key, at: Date.now(), promise: Promise.resolve<RTCIceServer[]>([]) };
+  entry.promise = fetch(`/api/live/ice-servers${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, { cache: "no-store" })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`ICE server config returned ${response.status}`);
+      const body = (await response.json()) as { iceServers?: RTCIceServer[]; turnConfigured?: boolean };
+      if (!body.turnConfigured && iceServersCache === entry) iceServersCache = null;
+      return Array.isArray(body.iceServers) && body.iceServers.length > 0 ? body.iceServers : fallbackIceServers();
+    })
+    .catch(() => {
+      if (iceServersCache === entry) iceServersCache = null;
+      return fallbackIceServers();
+    });
+  iceServersCache = entry;
+  return entry.promise;
 }
 
 export function createDirectCameraPeer(iceServers: RTCIceServer[] = fallbackIceServers()): RTCPeerConnection {

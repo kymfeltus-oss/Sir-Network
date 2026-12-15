@@ -1,9 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { MonitorDot, Palette, Play, Radio, Timer } from "lucide-react";
+import { MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer } from "lucide-react";
 
 const PRODUCTION_NAV_ITEMS = [
+  {
+    id: "admin",
+    label: "Admin",
+    eyebrow: "Network workspace",
+    href: "/admin",
+    icon: ShieldCheck,
+  },
   {
     id: "cockpit",
     label: "Cockpit",
@@ -39,6 +46,13 @@ const PRODUCTION_NAV_ITEMS = [
     href: "/owner/publish/camera",
     icon: Play,
   },
+  {
+    id: "viewer",
+    label: "Viewer",
+    eyebrow: "Live room",
+    href: "/live",
+    icon: MonitorPlay,
+  },
 ] as const;
 
 type OwnerProductionSideMenuProps = {
@@ -48,19 +62,24 @@ type OwnerProductionSideMenuProps = {
 export default function OwnerProductionSideMenu({ active }: OwnerProductionSideMenuProps) {
   return (
     <nav
-      aria-label="Production side navigation"
-      className="shrink-0 rounded-[6px] border border-white/10 bg-[#050814]/94 p-2 shadow-[0_0_28px_rgba(0,168,255,0.08)] xl:sticky xl:top-2 xl:h-[calc(100dvh-1rem)] xl:w-48"
+      aria-label="Admin and Production navigation"
+      className="sticky top-2 z-30 min-w-0 shrink-0 rounded-[6px] border border-white/10 bg-[#050814]/96 p-2 shadow-[0_0_28px_rgba(0,168,255,0.08)] backdrop-blur-md xl:static xl:top-auto xl:h-[calc(100dvh-1rem)] xl:w-48"
     >
-      <div className="hidden border-b border-white/10 px-2 pb-3 xl:block">
-        <p className="font-ui text-[0.54rem] font-black uppercase tracking-[0.16em] text-[#00a8ff]">
-          Production
-        </p>
-        <p className="mt-1 font-headline text-lg uppercase leading-none text-white">
-          Side Menu
-        </p>
+      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-2 pb-2 xl:block xl:pb-3">
+        <div>
+          <p className="font-ui text-[0.54rem] font-black uppercase tracking-[0.16em] text-[#00a8ff]">
+            Admin / Production
+          </p>
+          <p className="mt-1 font-headline text-lg uppercase leading-none text-white">
+            Menu
+          </p>
+        </div>
+        <span className="font-ui text-[0.54rem] font-black uppercase tracking-[0.14em] text-white/45 xl:hidden">
+          Swipe
+        </span>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto xl:mt-3 xl:flex-col xl:overflow-visible">
+      <div className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] xl:mt-3 xl:flex-col xl:overflow-visible">
         {PRODUCTION_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = item.id === active;
@@ -69,7 +88,7 @@ export default function OwnerProductionSideMenu({ active }: OwnerProductionSideM
               key={item.href}
               href={item.href}
               aria-current={isActive ? "page" : undefined}
-              className={`group flex min-h-12 min-w-[9.75rem] items-center gap-2 rounded-md border px-2.5 py-2 transition xl:min-w-0 ${
+              className={`group flex min-h-12 min-w-[8.75rem] items-center gap-2 rounded-md border px-2.5 py-2 transition xl:min-w-0 ${
                 isActive
                   ? "border-[#00a8ff]/55 bg-[#00a8ff]/12 text-white shadow-[0_0_18px_rgba(0,168,255,0.18)]"
                   : "border-white/8 bg-black/24 text-white/70 hover:border-[#00a8ff]/35 hover:bg-[#00a8ff]/8 hover:text-white"
@@ -85,7 +104,7 @@ export default function OwnerProductionSideMenu({ active }: OwnerProductionSideM
                 <Icon className="h-4 w-4" />
               </span>
               <span className="min-w-0">
-                <span className="block truncate font-ui text-[0.63rem] font-black uppercase tracking-[0.1em]">
+                  <span className="block truncate font-ui text-[0.65rem] font-black uppercase tracking-[0.1em]">
                   {item.label}
                 </span>
                 <span className="mt-0.5 block truncate font-body text-[0.56rem] text-white/45">

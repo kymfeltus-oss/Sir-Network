@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import OwnerProductionSideMenu from "@/components/owner/OwnerProductionSideMenu";
 import type {
   OwnerBroadcastSnapshot,
   PreflightCheck,
@@ -157,7 +158,9 @@ export default function OwnerControlDashboard({
 
   return (
     <main className="min-h-dvh bg-black text-white">
-      <div className="mx-auto flex min-h-dvh max-w-5xl flex-col gap-6 p-4 sm:p-6">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[112rem] gap-3 p-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] xl:grid-cols-[12rem_minmax(0,1fr)] [&_a]:min-h-11 [&_button]:min-h-11">
+        <OwnerProductionSideMenu active="broadcast" />
+        <div className="flex min-w-0 flex-col gap-6 p-1 sm:p-3 lg:p-6">
         <header className="border-b border-white/10 pb-4">
           <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-brand-blue">
             Owner Control
@@ -460,6 +463,7 @@ export default function OwnerControlDashboard({
             : "Awaiting snapshot…"}
           {snapshot.publisherChannel ? ` · Signaling ${snapshot.publisherChannel}` : ""}
         </footer>
+        </div>
       </div>
     </main>
   );

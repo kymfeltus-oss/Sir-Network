@@ -7,6 +7,7 @@ import {
   createDirectCameraPeer,
   type DirectCameraSignal,
 } from "@/lib/live/direct-camera";
+import OwnerProductionSideMenu from "@/components/owner/OwnerProductionSideMenu";
 
 type OwnerCameraPublisherProps = {
   liveChannel: string;
@@ -323,7 +324,9 @@ export default function OwnerCameraPublisher({
 
   return (
     <main className="min-h-dvh bg-black text-white">
-      <div className="flex min-h-dvh flex-col">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[112rem] gap-3 p-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] xl:grid-cols-[12rem_minmax(0,1fr)] [&_a]:min-h-11 [&_button]:min-h-11">
+        <OwnerProductionSideMenu active="camera" />
+        <div className="flex min-w-0 flex-col">
         <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div>
             <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-brand-blue">
@@ -333,17 +336,17 @@ export default function OwnerCameraPublisher({
           </div>
           <Link
             href="/owner/control"
-            className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] text-white/60"
+            className="inline-flex items-center font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] text-white/60"
           >
             Control Room
           </Link>
         </header>
 
         <section className="flex flex-1 flex-col gap-4 p-4">
-          <div className="relative min-h-[55dvh] overflow-hidden rounded-lg border border-white/10 bg-black">
+            <div className="relative aspect-video min-h-[18rem] overflow-hidden rounded-lg border border-white/10 bg-black sm:min-h-[55dvh]">
             <video
               ref={videoRef}
-              className="h-full min-h-[55dvh] w-full object-contain"
+              className="h-full min-h-full w-full object-contain"
               autoPlay
               muted
               playsInline
@@ -416,6 +419,7 @@ export default function OwnerCameraPublisher({
             </div>
           </div>
         </section>
+        </div>
       </div>
     </main>
   );

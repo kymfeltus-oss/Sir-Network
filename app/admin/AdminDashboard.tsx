@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import { canAdmin, useSirSession } from '../_sir/session';
+import OwnerProductionSideMenu from '../../components/owner/OwnerProductionSideMenu';
 import styles from './Admin.module.css';
 
 type AdminRow = {
@@ -73,7 +74,10 @@ export default function AdminDashboard() {
   const shell = (content: React.ReactNode) => (
     <div className={styles.page}>
       <SiteHeader session={session} returnTo="/admin" />
-      <main className={styles.main} id="main" tabIndex={-1}>{content}<SiteFooter /></main>
+      <main className={styles.main} id="main" tabIndex={-1}>
+        <OwnerProductionSideMenu active="admin" />
+        <div className={styles.content}>{content}<SiteFooter /></div>
+      </main>
       <SiteNav active="admin" session={session} returnTo="/admin" />
     </div>
   );

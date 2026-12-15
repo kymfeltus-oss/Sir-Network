@@ -1299,7 +1299,7 @@ export default function ProductionCockpitClient() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "rtmp_encoder" }),
+        body: JSON.stringify({ mode: "external_hls" }),
       });
       const preflightJson = (await preflightResponse.json()) as BroadcastResponse;
 
@@ -1317,7 +1317,7 @@ export default function ProductionCockpitClient() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "rtmp_encoder", confirm: true }),
+        body: JSON.stringify({ mode: "external_hls", confirm: true }),
       });
       const goLiveJson = (await goLiveResponse.json()) as BroadcastResponse;
 
@@ -1384,7 +1384,7 @@ export default function ProductionCockpitClient() {
   );
 
   return (
-    <main className="min-h-dvh overflow-x-hidden overflow-y-auto bg-[#020203] bg-[radial-gradient(circle_at_22%_0%,rgba(0,168,255,0.13),transparent_28%),radial-gradient(circle_at_78%_4%,rgba(255,47,175,0.15),transparent_30%),linear-gradient(180deg,#050507_0%,#020203_54%,#010102_100%)] px-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-white">
+    <main className="min-h-dvh overflow-x-hidden overflow-y-auto bg-[#020203] bg-[radial-gradient(circle_at_22%_0%,rgba(0,168,255,0.13),transparent_28%),radial-gradient(circle_at_78%_4%,rgba(255,47,175,0.15),transparent_30%),linear-gradient(180deg,#050507_0%,#020203_54%,#010102_100%)] px-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-white [&_a]:min-h-11 [&_button]:min-h-11">
       <div className="mx-auto grid min-h-[calc(100dvh-2.5rem)] w-full max-w-[112rem] gap-2 xl:grid-cols-[12rem_minmax(0,1fr)]">
         <OwnerProductionSideMenu active="cockpit" />
 
@@ -1392,9 +1392,9 @@ export default function ProductionCockpitClient() {
         <header className="shrink-0 rounded-[6px] border border-white/10 bg-[#050814]/94 px-3 py-2 shadow-[0_0_28px_rgba(0,168,255,0.08)] sm:px-4">
           <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
-              <p className="font-headline text-[1.45rem] uppercase leading-none tracking-[0.02em] sm:text-3xl lg:text-4xl">
-                <span className="text-[#00a8ff]">PRODUCTION COCKPIT</span>{" "}
-                <span className="text-[#ff2faf]">EXECUTION DECK</span>
+              <p className="max-w-full break-words font-headline text-[1.45rem] uppercase leading-none tracking-[0.02em] sm:text-3xl lg:text-4xl">
+                <span className="block text-[#00a8ff] sm:inline">PRODUCTION COCKPIT</span>{" "}
+                <span className="block text-[#ff2faf] sm:inline">EXECUTION DECK</span>
               </p>
               <p className="mt-1 font-ui text-[0.56rem] font-semibold uppercase tracking-[0.12em] text-white/72 sm:text-[0.68rem]">
                 LIVE CONTROL / AUDIO MONITOR / GRAPHICS PLAYBACK / AUTO-FIT RESPONSIVE SHELL

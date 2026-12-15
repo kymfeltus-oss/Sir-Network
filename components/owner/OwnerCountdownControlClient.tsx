@@ -22,6 +22,7 @@ import {
   type EventCountdownConfig,
 } from "@/lib/live/countdown-config";
 import { getNextDefaultEventStartIso } from "@/lib/live/event-lobby";
+import OwnerProductionSideMenu from "@/components/owner/OwnerProductionSideMenu";
 
 const EVENT_NAME = "";
 const PRESENTER_NAME = "";
@@ -226,8 +227,10 @@ export default function OwnerCountdownControlClient() {
   }, [eventName, presenterName, targetIso, timezone]);
 
   return (
-    <main className="min-h-screen bg-[#030611] px-4 py-6 text-white sm:px-6 lg:px-10">
-      <div className="mx-auto max-w-7xl">
+    <main className="min-h-dvh bg-[#030611] px-3 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white sm:px-6 lg:px-10 [&_a]:min-h-11 [&_button]:min-h-11">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[112rem] gap-3 xl:grid-cols-[12rem_minmax(0,1fr)]">
+        <OwnerProductionSideMenu active="countdown" />
+        <div className="min-w-0">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
           <div>
             <Link href="/owner/cockpit" className="inline-flex items-center gap-2 font-ui text-xs uppercase tracking-[0.16em] text-[#00DDEB]">
@@ -407,7 +410,8 @@ export default function OwnerCountdownControlClient() {
             </div>
           </section>
         </div>
-      </div>
+        </div>
+        </div>
     </main>
   );
 }

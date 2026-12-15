@@ -25,6 +25,97 @@ type OwnerCameraPublisherProps = {
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
 
+const VIDEO_CAPTURE_PROFILES: MediaTrackConstraints[] = [
+  {
+    facingMode: { ideal: "user" },
+    width: { ideal: 1920, max: 1920 },
+    height: { ideal: 1080, max: 1080 },
+    frameRate: { ideal: 30, max: 30 },
+  },
+  {
+    facingMode: { ideal: "user" },
+    width: { ideal: 1280, max: 1280 },
+    height: { ideal: 720, max: 720 },
+    frameRate: { ideal: 30, max: 30 },
+  },
+  { facingMode: { ideal: "user" }, frameRate: { ideal: 30, max: 30 } },
+];
+
+const AUDIO_CAPTURE_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: { ideal: true },
+  noiseSuppression: { ideal: true },
+  autoGainControl: { ideal: true },
+};
+
+function errorName(error: unknown) {
+  return error && typeof error === "object" && "name" in error && typeof error.name === "string"
+    ? error.name
+    : "UnknownError";
+}
+
+function captureErrorMessage(error: unknown) {
+  const name = errorName(error);
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Camera and microphone permission was denied. Allow both for this Production site, then try again.";
+  }
+  if (name === "NotFoundError") {
+    return "No camera and microphone were found on this device.";
+  }
+  if (name === "NotReadableError") {
+    return "The camera or microphone is already in use by another app or browser tab.";
+  }
+  if (name === "OverconstrainedError") {
+    return "This device could not provide a compatible camera profile.";
+  }
+  return error instanceof Error ? error.message : "Unable to open the camera and microphone.";
+}
+
+async function requestCameraStream() {
+  let lastError: unknown = null;
+  for (const video of VIDEO_CAPTURE_PROFILES) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video, audio: AUDIO_CAPTURE_CONSTRAINTS });
+    } catch (error) {
+      lastError = error;
+      const name = errorName(error);
+      if (name !== "OverconstrainedError" && name !== "NotFoundError") throw error;
+    }
+  }
+  throw lastError ?? new Error("Unable to open the camera and microphone.");
+}
+
+async function tuneVideoSender(
+  peer: RTCPeerConnection,
+  stream: MediaStream,
+  log: (event: string, data?: Record<string, unknown>) => void,
+) {
+  const track = stream.getVideoTracks()[0];
+  const sender = peer.getSenders().find((entry) => entry.track?.kind === "video");
+  if (!track || !sender) return;
+
+  const settings = track.getSettings();
+  const highResolution = (settings.width ?? 0) >= 1600 || (settings.height ?? 0) >= 1080;
+  const parameters = sender.getParameters();
+  parameters.encodings ??= [{}];
+  parameters.encodings = parameters.encodings.map((encoding) => ({
+    ...encoding,
+    maxBitrate: highResolution ? 4_500_000 : 2_500_000,
+    maxFramerate: 30,
+    scaleResolutionDownBy: 1,
+  }));
+
+  try {
+    await sender.setParameters(parameters);
+    log("video-sender-quality", {
+      width: settings.width ?? null,
+      height: settings.height ?? null,
+      bitrate: highResolution ? 4_500_000 : 2_500_000,
+    });
+  } catch (error) {
+    log("video-sender-quality-defaulted", { error: errorName(error) });
+  }
+}
+
 /** One peer connection per viewer id, kept for the life of that viewer's attempt. */
 type ViewerPeer = {
   peer: RTCPeerConnection;
@@ -157,6 +248,7 @@ export default function OwnerCameraPublisher({
 
       try {
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+        await tuneVideoSender(peer, stream, (event, data) => log(event, { viewer: shortId(viewerId), ...data }));
         peer.addEventListener("icecandidate", (event) => {
           if (peersRef.current.get(viewerId) !== entry) return;
           if (!event.candidate) {
@@ -394,13 +486,7 @@ export default function OwnerCameraPublisher({
     publishingActiveRef.current = true;
 
     try {
-      const [stream, iceServers] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
-          audio: true,
-        }),
-        loadIceServers(),
-      ]);
+      const [stream, iceServers] = await Promise.all([requestCameraStream(), loadIceServers()]);
       iceServersRef.current = iceServers;
       log("ice-servers", describeIceServers(iceServers));
       if (!publishingActiveRef.current) {
@@ -408,6 +494,13 @@ export default function OwnerCameraPublisher({
         return;
       }
       streamRef.current = stream;
+      const captureSettings = stream.getVideoTracks()[0]?.getSettings();
+      log("capture-settings", {
+        width: captureSettings?.width ?? null,
+        height: captureSettings?.height ?? null,
+        frameRate: captureSettings?.frameRate ?? null,
+        facingMode: captureSettings?.facingMode ?? null,
+      });
       for (const track of stream.getTracks()) {
         log("local-track", { kind: track.kind, readyState: track.readyState, muted: track.muted });
         for (const event of ["mute", "unmute", "ended"] as const) {
@@ -455,7 +548,7 @@ export default function OwnerCameraPublisher({
       log("publisher-start-failed", { error: error instanceof Error ? error.name : "unknown" });
       stopPublishing();
       setStatus("error");
-      setMessage(error instanceof Error ? error.message : "Unable to open camera.");
+      setMessage(captureErrorMessage(error));
     }
   }, [activatePublisherSession, browserChannel, handleSignal, log, sendSignal, sessionId, stopPublishing]);
 
@@ -501,6 +594,7 @@ export default function OwnerCameraPublisher({
             <video
               ref={videoRef}
               className="h-full min-h-[55dvh] w-full object-contain"
+              style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)" }}
               autoPlay
               muted
               playsInline

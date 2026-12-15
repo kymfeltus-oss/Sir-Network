@@ -1,0 +1,7 @@
+import type { EventCountdownConfig, EventCountdownPhase } from "@/lib/live/countdown-config";
+import type { CountdownParts } from "@/lib/live/event-lobby";
+export const COUNTDOWN_STARTING_SHORTLY_LABEL = "STARTING SHORTLY";
+export function parseCountdownStartMs(iso: string | undefined | null): number | null { if (!iso?.trim()) return null; const ms = new Date(iso).getTime(); return Number.isFinite(ms) ? ms : null; }
+export function isCountdownStartingShortly(countdown: CountdownParts, phase: EventCountdownPhase, broadcastIsLive = false) { return countdown.isComplete && phase === "live" && !broadcastIsLive; }
+export function getCountdownAriaLabel(countdown: CountdownParts, phase: EventCountdownPhase, options: { isLoading?: boolean; hasStartTime?: boolean; broadcastIsLive?: boolean } = {}) { if (options.isLoading) return "Loading event countdown"; if (options.hasStartTime === false) return "Event countdown unavailable"; if (isCountdownStartingShortly(countdown, phase, options.broadcastIsLive)) return COUNTDOWN_STARTING_SHORTLY_LABEL; if (countdown.isComplete) return "Event starting now"; return `${countdown.days} days, ${countdown.hours} hours, ${countdown.minutes} minutes, ${countdown.seconds} seconds until live`; }
+export function shouldShowCountdownTimer(config: EventCountdownConfig, loading: boolean) { return !loading && Boolean(config.id) && parseCountdownStartMs(config.start_time) !== null; }

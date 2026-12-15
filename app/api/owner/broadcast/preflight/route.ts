@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOwner, ownerResponse } from "@/lib/live/auth";
 import { buildPreflight, type GoLiveMode } from "@/lib/live/broadcast";
-import { buildOwnerSnapshot } from "@/lib/live/snapshot";
+import { buildIntegratedOwnerSnapshot } from "@/lib/owner/broadcast-snapshot";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     const mode = parseMode(body.mode);
     const checks = await buildPreflight(mode);
-    return NextResponse.json({ blocked: checks.some((check) => check.status === "fail"), snapshot: await buildOwnerSnapshot(mode) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ blocked: checks.some((check) => check.status === "fail"), snapshot: await buildIntegratedOwnerSnapshot(mode) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Preflight is unavailable." }, { status: 503 });
   }

@@ -1,0 +1,102 @@
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css";
+
+/*
+  SIR. NETWORK original design system.
+  Tokens, type scale and primitives restored from the pre-integration shell
+  (f542b2b: public/index.html + public/sandbox-ui.css). Every active surface is a
+  "district" of the original city: dark #101011 ground, paper type, rose + citron accents.
+  Surface layouts live in CSS Modules; only the shared vocabulary lives here.
+*/
+:root {
+  --ink: #151515;
+  --paper: #f7f6f2;
+  --rose: #ff4168;
+  --citron: #d8fa82;
+  --gold: #d5b57c;
+  --district: #101011;
+  --line: #39393b;
+  --muted: #b6b6b9;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html {
+  min-width: 320px;
+  background: var(--district);
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: calc(76px + env(safe-area-inset-top, 0px));
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--district);
+  color: var(--paper);
+  font: 15px/1.45 Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+button, input, textarea, select { font: inherit; }
+button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+a { color: inherit; }
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+img, video, svg { max-width: 100%; }
+:focus-visible { outline: 3px solid var(--rose); outline-offset: 3px; }
+
+/* Original type primitives */
+.sir-micro { font-size: 10px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+.sir-muted { color: var(--muted); font-size: 13px; }
+.sir-dot { color: var(--rose); }
+
+/* Original .btn family */
+.sir-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--paper);
+  border-radius: 3px;
+  padding: 10px 17px;
+  text-decoration: none;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.sir-btn-lime { background: var(--citron); color: var(--ink); border-color: var(--citron); }
+.sir-btn-rose { background: var(--rose); color: var(--ink); border-color: var(--rose); }
+.sir-btn-ink { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.sir-btn-out { background: transparent; color: inherit; border-color: currentColor; }
+.sir-btn-small { padding: 8px 11px; min-height: 42px; font-size: 13px; }
+.sir-btn:hover:not(:disabled) { filter: brightness(1.06); }
+
+/* Original pill chips */
+.sir-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid #45454a;
+  border-radius: 99px;
+  padding: 8px 15px;
+  background: none;
+  color: var(--paper);
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 12px;
+  text-decoration: none;
+}
+.sir-chip-active { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}
+@media (forced-colors: active) { :focus-visible { outline: 3px solid Highlight; } }

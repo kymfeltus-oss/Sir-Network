@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner, ownerResponse } from "@/lib/live/auth";
-import { buildOwnerSnapshot } from "@/lib/live/snapshot";
+import { buildIntegratedOwnerSnapshot } from "@/lib/owner/broadcast-snapshot";
 import { updateLiveState } from "@/lib/live/state";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
   try {
-    return NextResponse.json({ snapshot: await buildOwnerSnapshot() }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ snapshot: await buildIntegratedOwnerSnapshot() }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Production state is unavailable." }, { status: 503 });
   }

@@ -17,12 +17,15 @@
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs"
   },
   "dependencies": {
+    "@tailwindcss/postcss": "^4.3.0",
     "hls.js": "1.6.16",
+    "lucide-react": "^1.17.0",
     "next": "16.5.1",
     "pg": "8.13.1",
     "postgres": "3.4.5",
     "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "react-dom": "19.2.0",
+    "tailwindcss": "^4.3.0"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

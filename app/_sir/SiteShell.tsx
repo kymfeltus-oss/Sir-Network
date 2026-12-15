@@ -1,0 +1,62 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { SirIcon, type SirIconName } from './icons';
+import type { SirSession } from './session';
+import styles from './SiteShell.module.css';
+
+export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | null;
+
+function accountHref(session: SirSession, returnTo: string) {
+  return session.user ? '/social?view=creator' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+/** The original sticky SIR. NETWORK header: wordmark, network menu, search, account. */
+export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; children?: ReactNode }) {
+  return (
+    <>
+      <a className={styles.skip} href="#main">Skip to content</a>
+      <header className={`${styles.top} ${tone === 'light' ? styles.light : ''} ${flush ? styles.flush : ''}`}>
+        <Link className={styles.logo} href="/" aria-label="SIR. NETWORK home">SIR<span className={styles.dot}>.</span><small>NETWORK</small></Link>
+        {children ? <div className={styles.extra}>{children}</div> : null}
+        <div className={styles.headtools}>
+          <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>
+          <Link className={`${styles.iconbtn} ${styles.search}`} href="/social?view=people" aria-label="Search people" title="Search people"><SirIcon name="search" /></Link>
+          <Link className={styles.account} href={accountHref(session, returnTo)}>{session.user ? `You / ${session.user.handle}` : 'Sign in'}</Link>
+        </div>
+      </header>
+    </>
+  );
+}
+
+const tabs: Array<{ key: Exclude<SiteSection, null>; label: string; icon: SirIconName }> = [
+  { key: 'discover', label: 'Discover', icon: 'discover' },
+  { key: 'live', label: 'Live', icon: 'live' },
+  { key: 'social', label: 'Social', icon: 'social' },
+  { key: 'people', label: 'People', icon: 'search' },
+  { key: 'you', label: 'You', icon: 'you' }
+];
+
+function tabHref(key: Exclude<SiteSection, null>, session: SirSession, returnTo: string) {
+  if (key === 'discover') return '/';
+  if (key === 'live') return '/live';
+  if (key === 'social') return '/social?view=feed';
+  if (key === 'people') return '/social?view=people';
+  return accountHref(session, returnTo);
+}
+
+/** The original five-tab SIR. NETWORK navigation, pointed at the current real routes. */
+export function SiteNav({ active, session, returnTo = '/' }: { active: SiteSection; session: SirSession; returnTo?: string }) {
+  return (
+    <nav className={styles.nav} aria-label="Main navigation">
+      {tabs.map(tab => (
+        <Link key={tab.key} href={tabHref(tab.key, session, returnTo)} aria-current={active === tab.key ? 'page' : undefined}>
+          <SirIcon name={tab.icon} />{tab.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+export function SiteFooter({ className = '' }: { className?: string }) {
+  return <footer className={`${styles.footer} ${className}`}>SIR. NETWORK / CULTURE IN MOTION<br />LIVE · PUBLISH · CONNECT · EARN</footer>;
+}

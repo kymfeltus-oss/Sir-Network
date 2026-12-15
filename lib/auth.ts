@@ -22,6 +22,8 @@ export type UserRow = DbRow & {
 
 export const SESSION_COOKIE = 'sir_session';
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
+const LOCAL_TEST_USER_EMAIL = 'local-test-admin@sir.local';
+const LOCAL_TEST_USER_HANDLE = 'local_test_admin';
 
 export function now() {
   return Math.floor(Date.now() / 1000);
@@ -58,14 +60,43 @@ export function requestSessionToken(request: Request) {
   return parseCookies(request.headers.get('cookie')).get(SESSION_COOKIE) || '';
 }
 
+function localAuthBypassEnabled(request: Request) {
+  if (process.env.SIR_LOCAL_AUTH_BYPASS !== '1' || process.env.VERCEL === '1' || !process.env.SIR_DB) return false;
+  if (process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL) return false;
+  const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().split(':')[0].toLowerCase();
+  return ['localhost', '127.0.0.1', '::1', 'sir-network.internal'].includes(host);
+}
+
+async function localTestUser() {
+  const existing = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
+  if (existing) {
+    await dbRun('UPDATE users SET admin=1,role=?,onboarding_completed=1 WHERE id=?', ['owner', existing.id]);
+    return { ...existing, admin: 1, role: 'owner', onboarding_completed: 1 };
+  }
+  await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role) VALUES(?,?,?,?,?,?,?,?)', [
+    LOCAL_TEST_USER_EMAIL,
+    LOCAL_TEST_USER_HANDLE,
+    'Local Test Admin',
+    hashPassword(crypto.randomBytes(32).toString('base64url')),
+    now(),
+    1,
+    1,
+    'owner'
+  ]);
+  const created = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
+  if (!created) throw new Error('Local test user could not be created.');
+  return created;
+}
+
 export async function currentUser(request: Request) {
   await ensureDatabaseSchema();
   const token = requestSessionToken(request);
-  if (!token) return null;
-  return dbGet<UserRow>(
+  const user = token ? await dbGet<UserRow>(
     'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',
     [hashSession(token), now()]
-  );
+  ) : null;
+  if (user) return user;
+  return localAuthBypassEnabled(request) ? localTestUser() : null;
 }
 
 export function userOutput(user: UserRow | null) {

@@ -1,0 +1,28 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+export type SirUser = { id: number; handle: string; name: string; admin?: boolean; role?: string; avatar_url?: string; private?: boolean };
+export type SirSession = { status: 'loading' | 'signed-in' | 'signed-out'; user: SirUser | null };
+
+/** Reads the real SIR session from GET /api/me ({ user, ... } or 401). */
+export function useSirSession(): SirSession {
+  const [session, setSession] = useState<SirSession>({ status: 'loading', user: null });
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/me', { credentials: 'include', cache: 'no-store' })
+      .then(response => (response.ok ? response.json() : null))
+      .then((body: { user?: SirUser | null } | null) => {
+        if (!cancelled) setSession(body?.user ? { status: 'signed-in', user: body.user } : { status: 'signed-out', user: null });
+      })
+      .catch(() => { if (!cancelled) setSession({ status: 'signed-out', user: null }); });
+    return () => { cancelled = true; };
+  }, []);
+  return session;
+}
+
+/** Client-side hint only; /owner/* is authorized server-side by requireOwner(). */
+export function canProduce(user: SirUser | null) {
+  const role = String(user?.role || '').toLowerCase();
+  return Boolean(user?.admin) || ['admin', 'owner', 'producer'].includes(role);
+}

@@ -3,6 +3,8 @@
 import Hls from "hls.js";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { canProduce, useSirSession } from "../_sir/session";
+import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
@@ -45,7 +47,7 @@ function DirectCameraViewer({ channel }: { channel: string }) {
     void poll();
     return () => { cancelled = true; peer.close(); if (videoRef.current) videoRef.current.srcObject = null; };
   }, [channel, send]);
-  return <div className={styles.playerShell}><video ref={videoRef} className={styles.cameraVideo} autoPlay muted playsInline controls /><div className={styles.stageMessage}>{message}</div></div>;
+  return <div className={styles.playerShell}><video ref={videoRef} className={styles.cameraVideo} autoPlay muted playsInline controls /><div className={styles.stageNote} role="status">{message}</div></div>;
 }
 
 function HlsViewer({ url }: { url: string }) {
@@ -66,7 +68,7 @@ function HlsViewer({ url }: { url: string }) {
     void start();
     return () => { cancelled = true; hls?.destroy(); video.pause(); video.removeAttribute("src"); video.load(); };
   }, [url]);
-  return <div className={styles.playerShell}><video ref={videoRef} className={styles.video} autoPlay muted={!audio} playsInline controls preload="none" /><div className={styles.stageMessage}>{message}</div>{!audio ? <button className={styles.audioButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }}>Enable audio</button> : null}</div>;
+  return <div className={styles.playerShell}><video ref={videoRef} className={styles.video} autoPlay muted={!audio} playsInline controls preload="none" /><div className={styles.stageNote} role="status">{message}</div>{!audio ? <button className={styles.audioButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }}>Enable audio</button> : null}</div>;
 }
 
 function Chat({ live }: { live: boolean }) {
@@ -74,11 +76,12 @@ function Chat({ live }: { live: boolean }) {
   const load = useCallback(async () => { if (!live) return; const response = await fetch("/api/live/chat", { cache: "no-store" }); if (response.ok) { const data = await response.json() as { messages?: { id: number; author: string; body: string }[] }; setMessages(data.messages ?? []); } }, [live]);
   useEffect(() => { void load(); if (!live) return; const id = window.setInterval(() => void load(), 5000); return () => window.clearInterval(id); }, [load, live]);
   const submit = async (event: React.FormEvent) => { event.preventDefault(); setError(""); if (!body.trim()) return; const response = await fetch("/api/live/chat", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) }); if (!response.ok) { setError(await errorText(response, "Chat unavailable")); return; } setBody(""); void load(); };
-  return <section className={`${styles.panel} ${styles.chat}`}><div><span className={styles.eyebrow}>Live conversation</span><h2>Chat</h2></div><div className={styles.chatList}>{messages.length ? messages.map((message) => <div className={styles.message} key={message.id}><strong>{message.author}</strong><p>{message.body}</p></div>) : <p className={styles.muted}>{live ? "No messages yet." : "Chat opens when the broadcast is live."}</p>}</div>{live ? <form className={styles.chatForm} onSubmit={submit}><input className={styles.input} value={body} onChange={(event) => setBody(event.target.value)} maxLength={500} placeholder="Sign in to join the conversation" /><button className={styles.button} type="submit">Send</button>{error ? <p className={styles.muted}>{error}</p> : null}</form> : null}</section>;
+  return <section className={`${styles.panel} ${styles.chat}`}><div className={styles.chatHead}><div><span className={styles.eyebrow}>SIR. NETWORK LIVE / CHAT</span><h2>Live conversation</h2></div><span className={styles.chatState}>{live ? "OPEN" : "CLOSED"}</span></div><div className={styles.chatList} role="log" aria-live="polite">{messages.length ? messages.map((message) => <div className={styles.message} key={message.id}><strong>{message.author}</strong><p>{message.body}</p></div>) : <p className={styles.muted}>{live ? "No messages yet." : "Chat opens when the broadcast is live."}</p>}</div>{live ? <form className={styles.chatForm} onSubmit={submit}><input className={styles.input} value={body} onChange={(event) => setBody(event.target.value)} maxLength={500} placeholder="Sign in to join the conversation" /><button className="sir-btn sir-btn-lime" type="submit">Send</button>{error ? <p className={styles.muted} role="alert">{error}</p> : null}</form> : null}</section>;
 }
 
 export default function LiveRoom() {
-  const [state, setState] = useState<LiveState | null>(null); const [playbackUrl, setPlaybackUrl] = useState<string | null>(null); const [cameraChannel, setCameraChannel] = useState<string | null>(null); const [loadError, setLoadError] = useState(""); const [owner, setOwner] = useState(false); const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]);
+  const session = useSirSession(); const owner = canProduce(session.user);
+  const [state, setState] = useState<LiveState | null>(null); const [playbackUrl, setPlaybackUrl] = useState<string | null>(null); const [cameraChannel, setCameraChannel] = useState<string | null>(null); const [loadError, setLoadError] = useState(""); const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]);
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" }); if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
@@ -89,7 +92,38 @@ export default function LiveRoom() {
     } catch (error) { setLoadError(error instanceof Error ? error.message : "Live state unavailable."); setState(null); setPlaybackUrl(null); setCameraChannel(null); }
   }, []);
   useEffect(() => { void load(); const id = window.setInterval(() => void load(), 30000); return () => window.clearInterval(id); }, [load]);
-  useEffect(() => { fetch("/api/me", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((data: { user?: { admin?: boolean; role?: string } } | null) => { const role = String(data?.user?.role || "").toLowerCase(); setOwner(Boolean(data?.user?.admin) || ["owner", "producer"].includes(role)); }).catch(() => setOwner(false)); }, []);
   const live = Boolean(state?.isLive);
-  return <div className={styles.page}><header className={styles.header}><Link className={styles.brand} href="/social">SIR<span>.</span> NETWORK</Link><div className={styles.headerLinks}><Link className={styles.link} href="/social">Back to SIR</Link>{owner ? <Link className={styles.ownerLink} href="/owner/cockpit">Production Hub</Link> : null}</div></header><main className={styles.main}><span className={styles.eyebrow}>SIR. NETWORK / LIVE ROOM</span><h1 className={styles.heading}>{state?.title || "The live room."}</h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{live ? "Live broadcast in progress." : "The broadcast is currently offline. This surface will connect when a real production signal is available."}</p><div className={styles.layout}><section className={styles.panel}><div className={styles.meta}><div><span className={styles.liveBadge}><i />{live ? "Live now" : state ? "Offline" : "Unavailable"}</span><h2>{live ? "Watch live." : "Waiting for the live signal."}</h2><p className={styles.muted}>{loadError || (state ? `${state.playbackStatus || "offline"} · source ${state.source || "offline"}` : "Connecting to the SIR live service…")}</p></div>{live ? <span className={styles.muted}>Real-time state</span> : null}</div>{cameraChannel ? <DirectCameraViewer channel={cameraChannel} /> : playbackUrl ? <HlsViewer url={playbackUrl} /> : <div className={styles.playerShell}><div className={styles.stageMessage}>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</div></div>}{graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}<div className={styles.statusLine}><span className={styles.muted}>Status polling: immediate + 30 seconds.</span></div></section><Chat live={live} /></div><p className={styles.footer}>Live playback, camera, chat, and production state are supplied by the configured provider and SIR database. No sample or simulated stream is used.</p></main></div>;
+  const playing = live && Boolean(cameraChannel || playbackUrl);
+  const statusLabel = live ? "ON AIR" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
+  return <div className={styles.page}>
+    <SiteHeader session={session} returnTo="/live" />
+    <main className={styles.wrap} id="main" tabIndex={-1}>
+      <section id="live" className={`${styles.shell} ${playing ? styles.framed : ""}`} aria-labelledby="live-title">
+        <div className={styles.liveHeader}>
+          <div><span className={styles.eyebrow}>SIR. NETWORK / THE LIVE ROOM</span><h1 className={styles.heading} id="live-title">{state?.title || "The live room"}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{live ? "Live broadcast in progress." : "The broadcast is offline right now. The stage connects automatically when the live signal starts."}</p></div>
+          <span className={`${styles.status} ${live ? styles.onAir : ""}`}>{statusLabel}</span>
+        </div>
+        <div className={styles.layout}>
+          <section className={styles.panel}>
+            <div className={styles.meta}><div><span className={styles.liveBadge}><i />{live ? "Live now" : state ? "Offline" : "Unavailable"}</span><h2>{live ? "Watch live." : "Waiting for the live signal."}</h2><p className={styles.muted}>{loadError || (state ? `${state.playbackStatus || "offline"} · source ${state.source || "offline"}` : "Connecting to the SIR live service…")}</p></div>{owner ? <Link className="sir-btn sir-btn-small sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
+            {cameraChannel ? <DirectCameraViewer channel={cameraChannel} /> : playbackUrl ? <HlsViewer url={playbackUrl} /> : <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
+            {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
+            <div className={styles.statusLine}><span className={styles.muted}>Live status refreshes every 30 seconds.</span></div>
+          </section>
+          <Chat live={live} />
+        </div>
+      </section>
+      <section className={styles.banner} aria-label="The Live District">
+        <div className={styles.bannerCopy}>
+          <div className={styles.kicker}>SIR. NETWORK / THE LIVE DISTRICT</div>
+          <h2>ON<span className={styles.line}>AIR<span className="sir-dot">.</span></span></h2>
+          <p>Live broadcasts. Original programming. Culture in motion.</p>
+          <div className={styles.row}><Link className="sir-btn sir-btn-lime" href="/social?view=feed">Join the conversation ↗</Link><Link className="sir-btn sir-btn-out" href="/social?view=reels">Watch Reels</Link>{owner ? <Link className="sir-btn sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
+        </div>
+        <div className={styles.bannerArt}><img src="/assets/founder.webp" alt="Sir William G. McCray III in his signature red hat and plaid suit, framed in tilted gold with the SIR. personal wordmark" width={933} height={1400} loading="lazy" /><span className={styles.bannerIndex}>01 / THE LIVE DISTRICT</span></div>
+      </section>
+      <SiteFooter />
+    </main>
+    <SiteNav active="live" session={session} returnTo="/live" />
+  </div>;
 }

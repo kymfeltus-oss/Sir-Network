@@ -1,0 +1,153 @@
+/* Original SIR. NETWORK header, navigation and footer (f542b2b .top / .logo / .headtools / .nav / .footer). */
+.skip {
+  position: fixed;
+  z-index: 1000;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: max(10px, env(safe-area-inset-left, 0px));
+  transform: translateY(-160%);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 9px 13px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 2px solid var(--citron);
+  text-decoration: none;
+  font-weight: 800;
+}
+.skip:focus { transform: none; }
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px), calc((100vw - 1150px) / 2)) 12px max(18px, env(safe-area-inset-left, 0px), calc((100vw - 1150px) / 2));
+  background: var(--district);
+  color: var(--paper);
+  border-bottom: 1px solid #333336;
+  box-shadow: 0 5px 25px #0005;
+}
+.logo { display: block; flex: none; text-decoration: none; line-height: .78; font-size: 43px; font-weight: 950; letter-spacing: -.1em; }
+.logo small { display: block; margin-top: 4px; font-size: 10px; line-height: 1.6; letter-spacing: .27em; color: var(--citron); }
+.dot { display: inline-block; width: .21em; height: .21em; margin-left: .025em; overflow: hidden; border-radius: 50%; background: var(--rose); color: transparent; vertical-align: baseline; }
+.extra { display: flex; flex: 1; justify-content: center; min-width: 0; }
+.headtools { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.iconbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+}
+.iconbtn svg, .nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.menuToggle { font-size: 19px; font-weight: 700; }
+.account {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  max-width: 44vw;
+  overflow: hidden;
+  padding: 8px 11px;
+  border: 1px solid var(--citron);
+  border-radius: 3px;
+  background: var(--citron);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Original paper district (the Creator Production cockpit). */
+.light { background: var(--paper); color: var(--ink); border-bottom-color: #d8d6d0; box-shadow: none; }
+.light .logo small { color: var(--ink); }
+.light .iconbtn { border-color: #d8d6d0; }
+.light .account { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+
+/* Original bottom tab bar; becomes the centered text navigation on wide screens (UES-UI-001 correction). */
+.nav {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  padding: 6px max(12px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+  background: var(--district);
+  color: var(--paper);
+  border-top: 1px solid #333336;
+}
+.nav a {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 160px;
+  min-height: 55px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.nav a[aria-current='page'] { color: var(--paper); }
+.nav a[aria-current='page'] svg { stroke: var(--rose); stroke-width: 2.4; filter: drop-shadow(0 0 5px #ff416860); }
+
+.footer { margin-top: 42px; padding-top: 15px; border-top: 1px solid var(--line); color: #a5a5a8; font-size: 11px; letter-spacing: .04em; }
+
+@media (min-width: 1200px) {
+  .nav {
+    top: 0;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    z-index: 22;
+    gap: 2px;
+    width: auto;
+    padding: 13px 8px 12px;
+    transform: translateX(-50%);
+    background: transparent;
+    border: 0;
+    pointer-events: none;
+  }
+  .nav a { flex: none; flex-direction: row; gap: 7px; max-width: none; min-height: 44px; padding: 9px 13px; font-size: 12px; white-space: nowrap; pointer-events: auto; }
+  .nav a svg { display: none; }
+  .nav a[aria-current='page'] { border-bottom: 3px solid var(--rose); }
+}
+@media (min-width: 1920px) {
+  .top { padding-left: max(26px, env(safe-area-inset-left, 0px), calc((100vw - 1200px) / 2)); padding-right: max(26px, env(safe-area-inset-right, 0px), calc((100vw - 1200px) / 2)); }
+}
+@media (max-width: 700px) {
+  .top { padding: max(9px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 9px max(12px, env(safe-area-inset-left, 0px)); }
+  .logo { font-size: 38px; }
+  .headtools { gap: 6px; }
+  .account { padding: 8px 11px; font-size: 12px; }
+  .nav a { font-size: 10px; min-height: 50px; }
+}
+/* Headers that carry their own section navigation (Production) move it to a scrolling second row. */
+@media (max-width: 1100px) {
+  .top:has(.extra) { flex-wrap: wrap; row-gap: 6px; }
+  .extra { order: 3; flex-basis: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+}
+
+/* Beside the Social rail the original header used plain gutters (body.social-district .top{padding:10px 20px}). */
+@media (min-width: 768px) {
+  .top.flush { padding: max(10px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 10px 20px; }
+}
+@media (max-width: 374px) {
+  .logo { font-size: 34px; }
+  .headtools { gap: 4px; }
+  .search { display: none; }
+}

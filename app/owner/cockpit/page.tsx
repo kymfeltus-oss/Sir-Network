@@ -1,5 +1,5 @@
-import OwnerHub from "../OwnerHub";
+import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
 
 export const dynamic = "force-dynamic";
 
-export default function CockpitPage() { return <OwnerHub />; }
+export default function CockpitPage() { return <ProductionCockpitClient />; }

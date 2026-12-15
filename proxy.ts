@@ -3,6 +3,30 @@ import type { NextRequest } from 'next/server';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// React's development build uses eval() for debugging (e.g. reconstructing server error stacks), so
+// 'unsafe-eval' is added to script-src only outside production. NODE_ENV is fixed at build time:
+// `next build` / `next start` compile this file with NODE_ENV=production, so the production policy never
+// contains 'unsafe-eval'.
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+function contentSecurityPolicy(production: boolean) {
+  const scriptSrc = ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', ...(production ? [] : ["'unsafe-eval'"])];
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc.join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https:",
+    "media-src 'self' https: blob:",
+    "connect-src 'self' https://stream.mux.com https://*.mux.com",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'"
+  ].join('; ');
+}
+
+const CONTENT_SECURITY_POLICY = contentSecurityPolicy(IS_PRODUCTION);
+
 export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   const path = request.nextUrl.pathname;
@@ -10,7 +34,7 @@ export function proxy(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https: blob:; connect-src 'self' https://stream.mux.com https://*.mux.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
+  response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
 
   if (path.startsWith('/api/')) {
     response.headers.set('Cache-Control', 'no-store');

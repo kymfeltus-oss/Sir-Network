@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOwner, ownerResponse } from "@/lib/live/auth";
 import { activatePublisherSession, clearPublisherSession, createPublisherSession } from "@/lib/live/broadcast";
+import { resolvePublisherBrowserChannel } from "@/lib/owner-channel";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
   try {
     const result = await createPublisherSession(auth.user.email);
     if (!result.session) return NextResponse.json({ error: result.error }, { status: 409 });
-    return NextResponse.json({ session: result.session }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ session: result.session ? { ...result.session, browserChannel: resolvePublisherBrowserChannel(result.session.channel) } : null }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Publisher session is unavailable." }, { status: 503 });
   }

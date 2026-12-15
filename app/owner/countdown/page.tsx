@@ -1,5 +1,5 @@
-import CountdownClient from "../CountdownClient";
+import OwnerCountdownControlClient from "@/components/owner/OwnerCountdownControlClient";
 
 export const dynamic = "force-dynamic";
 
-export default function CountdownPage() { return <CountdownClient />; }
+export default function CountdownPage() { return <OwnerCountdownControlClient />; }

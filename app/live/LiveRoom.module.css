@@ -1,1 +1,87 @@
-.page{min-height:100vh;background:#0d0d0d;color:#f7f6f2;font-family:Arial,Helvetica,sans-serif}.header{display:flex;align-items:center;justify-content:space-between;padding:18px clamp(18px,5vw,72px);border-bottom:1px solid #343434}.brand{font-weight:900;letter-spacing:.14em;text-decoration:none}.brand span{color:#ff4168}.headerLinks{display:flex;gap:10px;align-items:center}.link,.button{border:1px solid #555;background:transparent;color:inherit;padding:10px 14px;text-decoration:none;font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.button{cursor:pointer}.main{width:min(1180px,calc(100% - 32px));margin:auto;padding:clamp(28px,6vw,76px) 0 90px}.eyebrow{color:#d8fa82;font-size:11px;font-weight:800;letter-spacing:.2em;text-transform:uppercase}.heading{font-size:clamp(42px,8vw,92px);line-height:.9;letter-spacing:-.08em;margin:14px 0 20px;max-width:720px}.copy{max-width:620px;color:#b7b5b0;line-height:1.6}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.7fr);gap:18px;margin-top:34px}.panel{background:#171717;border:1px solid #3b3b3b;padding:18px}.playerShell{position:relative;aspect-ratio:16/9;background:#050505;border:1px solid #3b3b3b;overflow:hidden}.video{width:100%;height:100%;display:block;object-fit:contain;background:#000}.stageMessage{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#bcbcbc;font-size:12px;letter-spacing:.12em;text-transform:uppercase}.audioButton{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#d8fa82;border:0;padding:11px 16px;font-weight:800;cursor:pointer}.liveBadge{display:inline-flex;align-items:center;gap:8px;color:#ff9ab0;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.liveBadge i{width:8px;height:8px;border-radius:50%;background:#ff4168}.meta{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:15px}.meta h2{margin:7px 0;font-size:25px}.muted{color:#989692;font-size:13px;line-height:1.5}.chat{display:flex;flex-direction:column;min-height:100%;max-height:500px}.chatList{flex:1;overflow:auto;display:grid;align-content:start;gap:10px;margin:15px 0;padding-right:4px}.message{border-bottom:1px solid #303030;padding-bottom:8px}.message strong{color:#d8fa82;font-size:12px}.message p{margin:3px 0 0;line-height:1.4;overflow-wrap:anywhere}.chatForm{display:flex;gap:7px}.input{min-width:0;flex:1;background:#0d0d0d;border:1px solid #4b4b4b;color:#fff;padding:11px}.notice{border-left:3px solid #ff4168;padding:12px;background:#22151a;color:#e5dadd;font-size:13px;line-height:1.5}.footer{margin-top:28px;color:#777;font-size:11px}.cameraVideo{width:100%;height:100%;object-fit:contain;background:#000}.statusLine{display:flex;gap:10px;align-items:center;margin-top:10px}.ownerLink{color:#d8fa82;text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}@media(max-width:800px){.layout{grid-template-columns:1fr}.main{padding-top:36px}.chat{min-height:300px}.headerLinks .link:first-child{display:none}.heading{font-size:56px}}
+/* THE LIVE DISTRICT — the original SIR. NETWORK watch district (f542b2b body.watch / .watch-banner / #live.mux-live-shell / .mux-live-chat). */
+.page { --line: #343438; --muted: #b2b2b6; min-height: 100vh; background: var(--district); color: var(--paper); }
+.wrap { width: 100%; max-width: 1360px; margin-inline: auto; padding: 22px clamp(16px, 2.15vw, 26px) calc(110px + env(safe-area-inset-bottom, 0px)); }
+.wrap:focus { outline: none; }
+.shell { display: grid; gap: 14px; margin: 0 0 24px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.eyebrow, .kicker { color: var(--citron); font-size: 10px; font-weight: 800; letter-spacing: .19em; text-transform: uppercase; }
+
+/* .watch-title / .mux-live-header */
+.liveHeader { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 8px 0 10px; }
+.heading { margin: 10px 0; font-size: clamp(48px, 8vw, 112px); font-weight: 900; line-height: .83; letter-spacing: -.085em; }
+.copy { max-width: 620px; margin: 6px 0; color: #b9b9bd; }
+.status { display: inline-flex; flex: none; align-items: center; min-height: 32px; padding: 5px 10px; border: 1px solid #555; border-radius: 999px; color: #ddd; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+.status.onAir { background: var(--citron); border-color: var(--citron); color: var(--ink); }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, .7fr); gap: 14px; align-items: start; }
+.panel { min-width: 0; padding: 18px; background: #18181b; border: 1px solid #36363a; }
+.meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+.meta h2 { margin: 7px 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.05em; }
+.liveBadge { display: inline-flex; align-items: center; gap: 8px; color: #ff9ab0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.liveBadge i { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 10px var(--rose); }
+.muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+/* .live-stage */
+.playerShell { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #090909; border: 1px solid #3c3c42; }
+.video, .cameraVideo { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.stageMessage { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--paper); background: radial-gradient(circle at 66% 40%, #ff41687a 0 2%, transparent 18%), radial-gradient(circle at 37% 58%, #d8fa8230 0 1%, transparent 20%), linear-gradient(135deg, #35232c 0%, #17171a 42%, #2a3030 100%); }
+.stageMessage strong { display: block; margin-bottom: 8px; font-size: clamp(24px, 4vw, 48px); letter-spacing: -.06em; }
+.stageMessage span { display: block; color: #c6c6ca; font-size: 13px; }
+.stageNote { position: absolute; top: 10px; left: 10px; z-index: 3; max-width: calc(100% - 20px); padding: 5px 8px; background: #151515e8; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
+.audioButton { position: absolute; bottom: 58px; left: 50%; z-index: 4; min-height: 44px; padding: 11px 16px; transform: translateX(-50%); border: 0; border-radius: 3px; background: var(--citron); color: var(--ink); font-weight: 800; }
+.notice { margin-top: 12px; padding: 12px; border-left: 3px solid var(--rose); background: #29292b; color: var(--paper); font-size: 13px; line-height: 1.5; }
+.statusLine { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+
+/* .mux-live-chat: the original paper chat card */
+.chat { display: grid; gap: 12px; background: var(--paper); border-color: #d8d6d0; color: var(--ink); --muted: #646460; }
+.chatHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.chatHead .eyebrow { color: var(--ink); }
+.chatHead h2 { margin: 3px 0 0; font-size: 22px; letter-spacing: -.04em; }
+.chatState { padding: 7px 10px; border: 1px solid #d8d6d0; font-size: 10px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
+.chatList { display: grid; align-content: start; gap: 8px; min-height: 72px; max-height: 360px; overflow: auto; padding: 10px; background: #fff; border: 1px solid #d8d6d0; }
+.message { display: grid; gap: 3px; padding: 9px; border-bottom: 1px solid #d8d6d0; font-size: 14px; }
+.message strong { color: var(--ink); font-size: 12px; }
+.message p { overflow-wrap: anywhere; line-height: 1.4; }
+.chatForm { display: flex; flex-wrap: wrap; gap: 8px; }
+.input { flex: 1; min-width: 0; min-height: 45px; padding: 12px; border: 1px solid #aba89e; border-radius: 2px; background: #fff; color: var(--ink); font-size: 16px; }
+
+/* .watch-banner — the Live District identity */
+.banner { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 47%); align-items: center; min-height: 340px; margin: 8px 0 20px; overflow: hidden; background: var(--district); border: 1px solid #35353a; }
+.bannerCopy { position: relative; z-index: 2; min-width: 0; padding: clamp(24px, 4.5vw, 64px); }
+.bannerCopy .kicker { margin-bottom: 18px; }
+.bannerCopy .kicker::before { content: ''; display: inline-block; width: 24px; height: 2px; margin-right: 10px; background: var(--citron); vertical-align: middle; }
+.banner h2 { margin: 0 0 20px; font-size: clamp(68px, 9vw, 136px); font-weight: 900; line-height: .82; letter-spacing: -.085em; overflow-wrap: normal; }
+.line { display: block; color: var(--citron); }
+.bannerCopy p { max-width: 34ch; margin: 0 0 24px; color: #e0dfdc; font-size: clamp(14px, 1.5vw, 19px); }
+.bannerArt { position: relative; display: flex; align-self: stretch; align-items: center; justify-content: center; min-width: 0; background: #080808; }
+.bannerArt img { display: block; width: 100%; height: auto; max-height: 510px; object-fit: contain; }
+.bannerIndex { position: absolute; top: 12px; right: 12px; padding: 7px 10px; background: #151515e8; border: 1px solid #ffffff30; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+
+@media (min-width: 1200px) { .wrap { padding-bottom: 60px; } }
+@media (max-width: 800px) {
+  .layout { grid-template-columns: 1fr; }
+  .liveHeader { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 700px) {
+  .wrap { padding: 15px 12px calc(94px + env(safe-area-inset-bottom, 0px)); }
+  .heading { font-size: clamp(44px, 13vw, 72px); }
+  .copy { font-size: 13px; }
+  .panel { padding: 14px; }
+  .meta { flex-direction: column; }
+  .banner { grid-template-columns: 1fr; min-height: 0; margin: 0 0 14px; }
+  .bannerArt { grid-row: 1; }
+  .bannerArt img { max-height: none; aspect-ratio: 1; object-fit: contain; }
+  .bannerCopy { padding: 23px 18px 25px; }
+  .bannerCopy .kicker { margin-bottom: 14px; font-size: 9px; }
+  .banner h2 { margin-bottom: 14px; font-size: clamp(60px, 17vw, 100px); }
+  .bannerCopy p { margin-bottom: 16px; font-size: 14px; }
+  .bannerIndex { font-size: 9px; }
+}
+/* Branded mobile live frame (original sir-live-mobile-frame.png) around the real video while live. */
+@media (max-width: 600px) {
+  .framed .playerShell { display: block; aspect-ratio: 941 / 1672; border: 0; background: #050505; }
+  .framed .playerShell::after { content: ''; position: absolute; inset: 0; z-index: 2; background: url('/assets/sir-live-mobile-frame.png') center / 100% 100% no-repeat; pointer-events: none; }
+  .framed .video, .framed .cameraVideo { position: absolute; top: 9.4%; left: .5%; z-index: 1; width: 99%; height: 85.2%; object-fit: cover; }
+  .framed .stageNote { top: 14%; left: 5%; }
+  .framed .audioButton { bottom: 16%; }
+}

@@ -122,7 +122,7 @@ body.city .launch-card small{max-width:56ch}
   body.city .launch-card a[href="#live/join"]{right:28px;bottom:39px;min-width:138px}
 }
 
-/* Discover invitation: real live/fallback screen overrides. */
+/* Discover invitation: provider-backed live screen overrides. */
 body.city .launch-card.launch-card-live{grid-template-columns:minmax(0,1.02fr) minmax(320px,.98fr);}
 body.city .launch-card.launch-card-live::before,body.city .launch-card.launch-card-live::after{display:none}
 body.city .launch-card.launch-card-live>div{width:100%;min-width:0;max-width:none}

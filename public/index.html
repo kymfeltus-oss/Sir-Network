@@ -587,7 +587,6 @@ render=async function(){const hash=location.hash||'#discover';if(me.user&&me.onb
 (async()=>{try{if(location.protocol==='file:'){await render();return}await refreshMe();await render()}catch(e){main.innerHTML=`<div class="error">${esc(e.message)}. The SIR NETWORK service is temporarily unavailable. Please try again shortly.</div>`}})();
 </script>
 <script src="/static/sandbox-ui.js"></script>
-<script src="/static/production-cockpit.js"></script>
 <script id="ues-ui001-main-runtime">
 (function(){
   'use strict';

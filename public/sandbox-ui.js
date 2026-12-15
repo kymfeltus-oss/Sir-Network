@@ -70,6 +70,7 @@
 /* Society Live broadcast chat: real persisted messages, gated by the active broadcast entitlement. */
 (function(){
   'use strict';
+  if(window.__sirIntegratedLive)return;
   var timer=null;
   function liveRoute(){return /^#live(?:\/|$)/i.test(location.hash||'')}
   function ensureChat(shell){
@@ -91,7 +92,7 @@
   window.addEventListener('hashchange',function(){setTimeout(mount,0)});var main=document.getElementById('main');if(main)new MutationObserver(function(){setTimeout(mount,0)}).observe(main,{childList:true,subtree:true});setTimeout(mount,0);
 })();
 
-/* Discover invitation: live Mux stream with a random admin-library fallback. */
+/* Discover invitation: provider-backed Live status only. */
 (function(){
   'use strict';
   let poll=null,hls=null;
@@ -124,16 +125,14 @@
   async function hydrate(screen){
     try{
       const payload=await api('live/spotlight');if(!screen.isConnected)return;
-      const currentMode=screen.dataset.launchMode||'',currentId=screen.dataset.launchRecordId||'';
-      if(payload.mode==='fallback'&&currentMode==='fallback'&&currentId&&String(payload.record_id)!==currentId)return;
-      screen.dataset.launchMode=payload.mode;screen.dataset.launchRecordId=payload.record_id||'';
-      const live=payload.mode==='live',fallback=payload.mode==='fallback';
-      text(screen,'[data-launch-live-status]',live?'ON AIR':fallback?'PLAYING FROM LIBRARY':'STANDBY');
-      text(screen,'[data-launch-live-mode]',live?'LIVE NOW':fallback?'ADMIN VIDEO LIBRARY':'LIVE SCREEN');
+      screen.dataset.launchMode=payload.mode;
+      const live=payload.mode==='live',unavailable=payload.mode==='unavailable';
+      text(screen,'[data-launch-live-status]',live?'ON AIR':unavailable?'UNAVAILABLE':'STANDBY');
+      text(screen,'[data-launch-live-mode]',live?'LIVE NOW':'LIVE SCREEN');
       text(screen,'[data-launch-live-title]',payload.title||'The live room is standing by.');
-      text(screen,'[data-launch-live-owner]',fallback?(payload.owner_name||'Admin video library'):'SIR. NETWORK');
+      text(screen,'[data-launch-live-owner]','SIR. NETWORK');
       screen.querySelector('[data-launch-live-mode]')?.classList.toggle('on-air',live);
-      const placeholder=screen.querySelector('[data-launch-live-placeholder]');if(placeholder){placeholder.hidden=!!payload.playback_url;const copy=placeholder.querySelector('span');if(copy)copy.textContent=live?'The live broadcast is connecting…':fallback?'The featured video is loading…':'No admin video is available yet.';}
+      const placeholder=screen.querySelector('[data-launch-live-placeholder]');if(placeholder){placeholder.hidden=!!payload.playback_url;const copy=placeholder.querySelector('span');if(copy)copy.textContent=live?'The live broadcast is connecting…':unavailable?'Live state is unavailable right now.':'No provider-backed live video is active.';}
       await play(screen,payload);
     }catch(error){if(screen.isConnected){text(screen,'[data-launch-live-status]','STANDBY');const p=screen.querySelector('[data-launch-live-placeholder]');if(p)p.hidden=false;const copy=p?.querySelector('span');if(copy)copy.textContent=error.message||'Live video is unavailable right now.';}}
   }
@@ -159,6 +158,7 @@
 /* Society Live: server-gated Mux playback for the existing live district. */
 (function(){
   'use strict';
+  if(window.__sirIntegratedLive)return;
   let hls=null,poll=null,scriptPromise=null;
   const style=document.createElement('style');
   style.textContent=`#live.mux-live-shell{margin:0 0 24px}.mux-live-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.mux-live-header h2{margin:0;letter-spacing:-.05em}.mux-live-status{display:inline-flex;align-items:center;min-height:32px;padding:5px 10px;border:1px solid #555;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em}.mux-live-status.on-air{background:#e9ff9d;color:#111;border-color:#e9ff9d}.mux-live-status.standby{color:#ddd}.live-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#090909;border:1px solid #3c3c42;display:grid;place-items:center}.live-stage video{display:block;width:100%;height:100%;object-fit:contain;background:#000}.mux-live-placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;background:radial-gradient(circle at 50% 35%,#333 0,#111 58%,#080808 100%);color:#f7f6f2}.mux-live-placeholder[hidden],.mux-live-gate[hidden]{display:none}.mux-live-placeholder>div,.mux-live-gate>div{max-width:560px}.mux-live-placeholder h3,.mux-live-gate h3{margin:0 0 8px;font-size:clamp(24px,4vw,48px);letter-spacing:-.06em}.mux-live-placeholder p,.mux-live-gate p{margin:0 0 14px;color:#c6c6ca}.mux-live-gate{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;background:rgba(14,14,16,.76);backdrop-filter:blur(14px);color:#fff}.mux-live-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}.mux-live-actions a,.mux-live-actions button{min-width:44px;min-height:44px}.mux-live-note{margin-top:8px;font-size:12px;color:#aaa}@media(max-width:700px){.mux-live-header{align-items:flex-start;flex-direction:column}.live-stage{min-height:0}.mux-live-placeholder,.mux-live-gate{padding:14px}.mux-live-placeholder h3,.mux-live-gate h3{font-size:30px}}@media(prefers-reduced-motion:reduce){.mux-live-shell *{scroll-behavior:auto!important;transition:none!important}}`;

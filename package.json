@@ -9,11 +9,13 @@
     "lint": "eslint .",
     "test:live-polling": "node scripts/test-live-polling.mjs",
     "test:visible-people": "node scripts/test-visible-people.mjs",
+    "test:live-postgres": "node scripts/test-live-postgres.mjs",
     "test:sprint2": "node scripts/test-sprint2.mjs",
     "db:migrate": "node scripts/migrate-postgres.mjs",
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs"
   },
   "dependencies": {
+    "hls.js": "1.6.16",
     "next": "16.5.1",
     "pg": "8.13.1",
     "postgres": "3.4.5",

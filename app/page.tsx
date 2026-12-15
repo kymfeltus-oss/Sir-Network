@@ -22,6 +22,7 @@ export default function Page() {
   const legacy = legacyHtml();
   return (
     <>
+      <Script src="/live-entry.js" strategy="beforeInteractive" />
       <link rel="icon" href={legacy.favicon.replace('/static/', '/')} type="image/svg+xml" />
       {legacy.stylesheets.map(link => <link key={link} rel="stylesheet" href={link.replace('/static/', '/')} />)}
       {legacy.styles.map((style, index) => <style key={index} dangerouslySetInnerHTML={{ __html: style }} />)}

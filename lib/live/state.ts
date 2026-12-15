@@ -1,4 +1,4 @@
-import { dbGet, dbRun, ensureDatabaseSchema, type DbRow } from "@/lib/db";
+import { dbGet, dbRun, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
 import { LIVE_STREAM_STATE_ID, type ActiveFeedSource, type BroadcastCurrentState, type LiveStreamState, type PlaybackStatus, type PublishMode, type PublishStatus } from "@/lib/live/types";
 
 type StateRow = DbRow & { audio_master_presets?: unknown };
@@ -102,7 +102,8 @@ export async function updateLiveState(patch: Record<string, unknown>): Promise<L
   const entries = Object.entries(patch).filter(([key]) => mutableColumns.has(key));
   if (entries.length === 0) return ensureLiveState();
   const normalized = entries.map(([key, value]) => {
-    if (["is_live", "gates_locked"].includes(key)) return [key, value ? 1 : 0] as const;
+    // Postgres stores these as BOOLEAN and postgres.js serializes anything but `true` as false; SQLite stores 0/1.
+    if (["is_live", "gates_locked"].includes(key)) return [key, hasConfiguredProductionDatabase() ? Boolean(value) : value ? 1 : 0] as const;
     if (key === "audio_master_presets" && value && typeof value === "object") return [key, JSON.stringify(value)] as const;
     return [key, value] as const;
   });

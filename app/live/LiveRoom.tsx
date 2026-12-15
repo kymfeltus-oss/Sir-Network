@@ -3,6 +3,7 @@
 import Hls from "hls.js";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createDirectCameraClientId, createDirectCameraPeer } from "@/lib/live/direct-camera";
 import { canProduce, useSirSession } from "../_sir/session";
 import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
@@ -12,40 +13,72 @@ type Signal = { id: string; senderId: string; targetId: string | null; payload: 
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
+type CameraAttempt = { peer: RTCPeerConnection; viewerId: string; publisherId: string | null; pendingIce: RTCIceCandidateInit[] };
+
+/* Watches the owner's phone camera over WebRTC. Uses the shared peer setup (STUN plus the TURN relay
+   when NEXT_PUBLIC_TURN_* is configured), addresses ICE candidates to the actual publisher id so the
+   publisher accepts them, and starts a fresh attempt when a connection fails or never comes up. */
 function DirectCameraViewer({ channel }: { channel: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const clientIdRef = useRef(`viewer-${crypto.randomUUID()}`);
   const cursorRef = useRef(0);
   const [message, setMessage] = useState("Connecting to the camera publisher…");
-  const send = useCallback(async (payload: Record<string, unknown>, targetId?: string) => { await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, senderId: clientIdRef.current, targetId: targetId ?? null, payload }) }); }, [channel]);
+  const send = useCallback(async (senderId: string, payload: Record<string, unknown>, targetId?: string | null) => { await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, senderId, targetId: targetId ?? null, payload }) }); }, [channel]);
   useEffect(() => {
     let cancelled = false;
-    const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-    peer.ontrack = (event) => { if (videoRef.current && event.streams[0]) { videoRef.current.srcObject = event.streams[0]; void videoRef.current.play().catch(() => undefined); setMessage("Camera feed connected."); } };
-    peer.onicecandidate = (event) => { if (event.candidate) void send({ type: "ice", targetId: "publisher", senderId: clientIdRef.current, candidate: event.candidate.toJSON() }); };
-    void send({ type: "viewer-ready", viewerId: clientIdRef.current });
+    let attempt: CameraAttempt | null = null;
+    let retryTimer: number | undefined;
+    let pollTimer: number | undefined;
+    const clearRetry = () => { if (retryTimer !== undefined) { window.clearTimeout(retryTimer); retryTimer = undefined; } };
+    const retryIn = (delay: number, note: string) => { clearRetry(); retryTimer = window.setTimeout(() => { retryTimer = undefined; if (!cancelled) { setMessage(note); connect(); } }, delay); };
+    const connect = () => {
+      attempt?.peer.close();
+      const current: CameraAttempt = { peer: createDirectCameraPeer(), viewerId: createDirectCameraClientId("viewer"), publisherId: null, pendingIce: [] };
+      attempt = current;
+      const { peer, viewerId } = current;
+      peer.ontrack = (event) => { if (attempt === current && videoRef.current && event.streams[0]) { videoRef.current.srcObject = event.streams[0]; void videoRef.current.play().catch(() => undefined); } };
+      peer.onicecandidate = (event) => { if (attempt === current && event.candidate && current.publisherId) void send(viewerId, { type: "ice", targetId: current.publisherId, senderId: viewerId, candidate: event.candidate.toJSON() }, current.publisherId).catch(() => undefined); };
+      const onState = () => {
+        if (cancelled || attempt !== current) return;
+        const state: string = peer.connectionState || peer.iceConnectionState;
+        if (state === "connected" || state === "completed") { clearRetry(); setMessage("Camera feed connected."); }
+        else if (state === "failed") retryIn(2000, "Connection lost. Reconnecting to the camera…");
+        else if (state === "disconnected") retryIn(5000, "Connection lost. Reconnecting to the camera…");
+      };
+      peer.onconnectionstatechange = onState; peer.oniceconnectionstatechange = onState;
+      void send(viewerId, { type: "viewer-ready", viewerId }).catch(() => undefined);
+      retryIn(20000, "Still connecting. Trying the camera again…");
+    };
     const poll = async () => {
       if (cancelled) return;
-      try {
-        const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(clientIdRef.current)}&after=${cursorRef.current}`, { cache: "no-store" });
-        if (response.ok) {
-          const body = await response.json() as { signals?: Signal[] };
-          for (const signal of body.signals ?? []) {
-            cursorRef.current = Math.max(cursorRef.current, signal.created);
-            const payload = signal.payload;
-            if (payload.type === "offer" && payload.sdp && peer.signalingState === "stable") {
-              await peer.setRemoteDescription(payload.sdp as RTCSessionDescriptionInit);
-              const answer = await peer.createAnswer(); await peer.setLocalDescription(answer);
-              await send({ type: "answer", viewerId: clientIdRef.current, publisherId: payload.publisherId, sdp: answer }, signal.senderId);
-            } else if (payload.type === "ice" && payload.candidate) await peer.addIceCandidate(payload.candidate as RTCIceCandidateInit).catch(() => undefined);
-            else if (payload.type === "publisher-offline") setMessage("The camera publisher is offline.");
+      const current = attempt;
+      if (current) {
+        try {
+          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursorRef.current}`, { cache: "no-store" });
+          if (response.ok) {
+            const body = await response.json() as { signals?: Signal[] };
+            for (const signal of body.signals ?? []) {
+              if (cancelled || attempt !== current) break;
+              cursorRef.current = Math.max(cursorRef.current, signal.created);
+              const payload = signal.payload; const peer = current.peer;
+              if (payload.type === "offer" && payload.sdp && payload.viewerId === current.viewerId && peer.signalingState === "stable") {
+                current.publisherId = String(payload.publisherId || signal.senderId);
+                await peer.setRemoteDescription(payload.sdp as RTCSessionDescriptionInit);
+                for (const candidate of current.pendingIce.splice(0)) await peer.addIceCandidate(candidate).catch(() => undefined);
+                const answer = await peer.createAnswer(); await peer.setLocalDescription(answer);
+                await send(current.viewerId, { type: "answer", viewerId: current.viewerId, publisherId: current.publisherId, sdp: answer }, signal.senderId);
+              } else if (payload.type === "ice" && payload.candidate && payload.targetId === current.viewerId) {
+                if (peer.remoteDescription) await peer.addIceCandidate(payload.candidate as RTCIceCandidateInit).catch(() => undefined);
+                else current.pendingIce.push(payload.candidate as RTCIceCandidateInit);
+              } else if (payload.type === "publisher-offline") setMessage("The camera publisher is offline.");
+            }
           }
-        }
-      } catch { if (!cancelled) setMessage("Camera signaling is unavailable. Retrying…"); }
-      if (!cancelled) window.setTimeout(() => void poll(), 1000);
+        } catch { if (!cancelled) setMessage("Camera signaling is unavailable. Retrying…"); }
+      }
+      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), 1000);
     };
+    connect();
     void poll();
-    return () => { cancelled = true; peer.close(); if (videoRef.current) videoRef.current.srcObject = null; };
+    return () => { cancelled = true; clearRetry(); if (pollTimer !== undefined) window.clearTimeout(pollTimer); attempt?.peer.close(); attempt = null; if (videoRef.current) videoRef.current.srcObject = null; };
   }, [channel, send]);
   return <div className={styles.playerShell}><video ref={videoRef} className={styles.cameraVideo} autoPlay muted playsInline controls /><div className={styles.stageNote} role="status">{message}</div></div>;
 }
@@ -85,10 +118,14 @@ export default function LiveRoom() {
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" }); if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
-      const next = await response.json() as LiveState; setState(next); setLoadError(""); setPlaybackUrl(null); setCameraChannel(null); setGraphics([]);
-      if (next.isLive) { const production = await fetch("/api/live/production", { cache: "no-store" }); if (production.ok) setGraphics(((await production.json()) as { graphics?: { type: string; content_primary: string; content_secondary?: string | null }[] }).graphics ?? []); }
-      if (next.isLive && next.publishMode === "browser_camera") { const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }); if (camera.ok) setCameraChannel((await camera.json() as { channel?: string | null }).channel ?? null); }
-      else if (next.isLive) { const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }); if (manifest.ok) setPlaybackUrl((await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null); }
+      const next = await response.json() as LiveState; setState(next); setLoadError("");
+      // Work out the new playback target first and set it once at the end. Blanking it before the fetches made
+      // React unmount the player on every 30-second refresh, dropping and reconnecting the viewer's video.
+      let nextGraphics: { type: string; content_primary: string; content_secondary?: string | null }[] = []; let nextPlaybackUrl: string | null = null; let nextCameraChannel: string | null = null;
+      if (next.isLive) { const production = await fetch("/api/live/production", { cache: "no-store" }); if (production.ok) nextGraphics = ((await production.json()) as { graphics?: { type: string; content_primary: string; content_secondary?: string | null }[] }).graphics ?? []; }
+      if (next.isLive && next.publishMode === "browser_camera") { const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }); if (camera.ok) nextCameraChannel = (await camera.json() as { channel?: string | null }).channel ?? null; }
+      else if (next.isLive) { const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }); if (manifest.ok) nextPlaybackUrl = (await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null; }
+      setGraphics(nextGraphics); setPlaybackUrl(nextPlaybackUrl); setCameraChannel(nextCameraChannel);
     } catch (error) { setLoadError(error instanceof Error ? error.message : "Live state unavailable."); setState(null); setPlaybackUrl(null); setCameraChannel(null); }
   }, []);
   useEffect(() => { void load(); const id = window.setInterval(() => void load(), 30000); return () => window.clearInterval(id); }, [load]);

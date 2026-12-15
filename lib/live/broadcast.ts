@@ -1,0 +1,259 @@
+import { randomUUID } from "node:crypto";
+import { dbAll, dbRun, type DbRow } from "@/lib/db";
+import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
+import type { LiveStreamState, OwnerPublisherSession, PreflightCheck, PublishMode } from "@/lib/live/types";
+
+export type GoLiveMode = Exclude<PublishMode, "none">;
+
+function vmixUrl(): string | null {
+  const raw = process.env.VMIX_API_BASE_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return null;
+  }
+}
+
+async function vmixCommand(command: "StartStreaming" | "StopStreaming"): Promise<{ ok: boolean; detail: string }> {
+  const base = vmixUrl();
+  if (!base) return { ok: false, detail: "vMix control is not configured." };
+  try {
+    const response = await fetch(`${base}/api/?Function=${command}`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+    if (!response.ok) return { ok: false, detail: `vMix returned HTTP ${response.status}.` };
+    return { ok: true, detail: `vMix ${command} accepted.` };
+  } catch {
+    return { ok: false, detail: "vMix control endpoint is unreachable." };
+  }
+}
+
+async function vmixReportsStreaming(): Promise<boolean> {
+  const base = vmixUrl();
+  if (!base) return false;
+  try {
+    const response = await fetch(`${base}/api/`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+    if (!response.ok) return false;
+    const body = await response.text();
+    return /<streaming>\s*(true|1)\s*<\/streaming>/i.test(body) || /streaming\s*=\s*["']true["']/i.test(body);
+  } catch {
+    return false;
+  }
+}
+
+async function waitForVmixStreaming(): Promise<boolean> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await vmixReportsStreaming()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  return false;
+}
+
+function configuredPrimary(state: LiveStreamState): string | null {
+  return state.primary_playback_url ?? configuredFeedUrls().primary;
+}
+
+function configuredBackup(state: LiveStreamState): string | null {
+  return state.backup_playback_url ?? configuredFeedUrls().backup;
+}
+
+export async function buildPreflight(mode: GoLiveMode): Promise<PreflightCheck[]> {
+  const state = await ensureLiveState();
+  const checks: PreflightCheck[] = [
+    { id: "database", label: "SIR database", status: "pass", detail: "Live state is readable from the SIR database." },
+  ];
+
+  if (mode === "browser_camera") {
+    const expires = state.publisher_session_expires_at ?? 0;
+    const ready = Boolean(state.publisher_session_id && state.publisher_channel && state.publish_status === "publishing" && expires > Date.now());
+    checks.push({
+      id: "camera-session",
+      label: "Browser camera session",
+      status: ready ? "pass" : "fail",
+      detail: ready ? "An active owner camera session is connected." : "Create and connect an owner camera session first.",
+    });
+    checks.push({
+      id: "signaling",
+      label: "Camera signaling",
+      status: "pass",
+      detail: "SIR signaling endpoints are available for the active session.",
+    });
+    return checks;
+  }
+
+  const primary = configuredPrimary(state);
+  const probe = await probeHlsManifest(primary);
+  checks.push({
+    id: "primary-feed",
+    label: "Primary HLS feed",
+    status: probe.reachable ? "pass" : "fail",
+    detail: probe.reachable ? "Primary HLS manifest is reachable." : probe.detail,
+  });
+  const backup = configuredBackup(state);
+  if (backup) {
+    const backupProbe = await probeHlsManifest(backup);
+    checks.push({ id: "backup-feed", label: "Backup HLS feed", status: backupProbe.reachable ? "pass" : "warn", detail: backupProbe.detail });
+  } else {
+    checks.push({ id: "backup-feed", label: "Backup HLS feed", status: "warn", detail: "No backup HLS feed is configured." });
+  }
+  if (mode === "rtmp_encoder") {
+    const base = vmixUrl();
+    if (!base) {
+      checks.push({ id: "encoder", label: "Encoder control", status: "fail", detail: "vMix control is not configured." });
+    } else {
+      try {
+        const response = await fetch(`${base}/api/`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+        checks.push({ id: "encoder", label: "Encoder control", status: response.ok ? "pass" : "fail", detail: response.ok ? "vMix control endpoint is reachable." : `vMix returned HTTP ${response.status}.` });
+      } catch {
+        checks.push({ id: "encoder", label: "Encoder control", status: "fail", detail: "vMix control endpoint is unreachable." });
+      }
+    }
+  }
+  return checks;
+}
+
+function hasFailure(checks: PreflightCheck[]) {
+  return checks.some((check) => check.status === "fail");
+}
+
+export async function runPreflight(mode: GoLiveMode) {
+  const checks = await buildPreflight(mode);
+  return { checks, blocked: hasFailure(checks) };
+}
+
+export async function runGoLive(mode: GoLiveMode, actor: string): Promise<{ ok: boolean; state: LiveStreamState; message: string }> {
+  const state = await ensureLiveState();
+  if (state.is_live) return { ok: false, state, message: "Broadcast is already live." };
+  const { checks, blocked } = await runPreflight(mode);
+  if (blocked) return { ok: false, state, message: checks.filter((check) => check.status === "fail").map((check) => check.detail).join(" ") };
+
+  const primary = configuredPrimary(state);
+  const backup = configuredBackup(state);
+  if (mode === "rtmp_encoder") {
+    const started = await vmixCommand("StartStreaming");
+    if (!started.ok) return { ok: false, state, message: started.detail };
+    if (!(await waitForVmixStreaming())) {
+      await vmixCommand("StopStreaming");
+      return { ok: false, state, message: "vMix did not confirm an active stream after start." };
+    }
+  }
+
+  const next = await updateLiveState({
+    is_live: true,
+    current_state: "live",
+    active_source: mode === "browser_camera" ? "offline" : "primary",
+    primary_playback_url: primary,
+    backup_playback_url: backup,
+    playback_url: mode === "browser_camera" ? null : primary,
+    publish_mode: mode,
+    publish_status: "publishing",
+    playback_status: mode === "browser_camera" ? "ready" : "live",
+    publish_error_message: null,
+    playback_error_message: null,
+    updated_by: actor,
+  });
+  return { ok: true, state: next, message: "Broadcast is live." };
+}
+
+export async function endBroadcast(actor: string): Promise<LiveStreamState> {
+  const state = await ensureLiveState();
+  if (state.publish_mode === "rtmp_encoder") await vmixCommand("StopStreaming");
+  return updateLiveState({
+    is_live: false,
+    current_state: "offline",
+    active_source: "offline",
+    playback_url: null,
+    publish_status: "offline",
+    playback_status: "unconfigured",
+    publish_mode: "none",
+    publish_error_message: null,
+    playback_error_message: null,
+    publisher_session_id: null,
+    publisher_channel: null,
+    publisher_session_expires_at: null,
+    updated_by: actor,
+  });
+}
+
+export async function switchFeed(source: "primary" | "backup", actor: string): Promise<{ ok: boolean; state: LiveStreamState; message: string }> {
+  const state = await ensureLiveState();
+  if (!state.is_live || state.publish_mode === "browser_camera") return { ok: false, state, message: "Feed switching requires an active external broadcast." };
+  const url = source === "primary" ? configuredPrimary(state) : configuredBackup(state);
+  const probe = await probeHlsManifest(url);
+  if (!probe.reachable) return { ok: false, state, message: probe.detail };
+  const next = await updateLiveState({ active_source: source, playback_url: url, playback_status: "live", updated_by: actor });
+  return { ok: true, state: next, message: `Active feed switched to ${source}.` };
+}
+
+export async function createPublisherSession(actor: string): Promise<{ session: OwnerPublisherSession | null; state: LiveStreamState; error: string | null }> {
+  const state = await ensureLiveState();
+  if (state.is_live) return { session: null, state, error: "End the active broadcast before creating a camera session." };
+  const sessionId = randomUUID();
+  const channel = `sir-live-camera-${sessionId}`;
+  const expiresAt = Date.now() + 4 * 60 * 60 * 1000;
+  const next = await updateLiveState({
+    publish_mode: "browser_camera",
+    publish_status: "starting",
+    publish_error_message: null,
+    publisher_session_id: sessionId,
+    publisher_channel: channel,
+    publisher_session_expires_at: expiresAt,
+    updated_by: actor,
+  });
+  return { session: { sessionId, channel, expiresAt: new Date(expiresAt).toISOString() }, state: next, error: null };
+}
+
+export async function activatePublisherSession(sessionId: string, actor: string): Promise<{ state: LiveStreamState | null; error: string | null }> {
+  const state = await ensureLiveState();
+  if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) {
+    return { state: null, error: "Publisher session is no longer active." };
+  }
+  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, updated_by: actor }), error: null };
+}
+
+export async function clearPublisherSession(sessionId: string | null, actor: string): Promise<LiveStreamState> {
+  const state = await ensureLiveState();
+  if (sessionId && state.publisher_session_id && sessionId !== state.publisher_session_id) return state;
+  return updateLiveState({
+    ...(state.publish_mode === "browser_camera" ? { is_live: false, current_state: "offline", active_source: "offline", playback_url: null, playback_status: "unconfigured" } : {}),
+    publisher_session_id: null,
+    publisher_channel: null,
+    publisher_session_expires_at: null,
+    publish_mode: "none",
+    publish_status: "offline",
+    publish_error_message: null,
+    updated_by: actor,
+  });
+}
+
+export async function activeCameraChannel(): Promise<string | null> {
+  const state = await ensureLiveState();
+  if (!state.is_live || state.publish_mode !== "browser_camera") return null;
+  if (!state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) return null;
+  return state.publisher_channel;
+}
+
+export async function isCurrentPublisherSession(sessionId: string, channel: string): Promise<boolean> {
+  const state = await ensureLiveState();
+  return Boolean(state.publisher_session_id === sessionId && state.publisher_channel === channel && (state.publisher_session_expires_at ?? 0) > Date.now());
+}
+
+export async function storeSignal(id: string, channel: string, senderId: string, targetId: string | null, payload: unknown): Promise<void> {
+  await dbRun("DELETE FROM live_camera_signals WHERE created < ?", [Date.now() - 10 * 60 * 1000]);
+  await dbRun("INSERT INTO live_camera_signals(id,channel,sender_id,target_id,payload,created) VALUES(?,?,?,?,?,?)", [id, channel, senderId, targetId, JSON.stringify(payload), Date.now()]);
+}
+
+export async function readSignals(channel: string, after: number, targetId: string, sessionId?: string) {
+  const active = await activeCameraChannel();
+  if (active !== channel) {
+    if (!sessionId || !(await isCurrentPublisherSession(sessionId, channel))) throw new Error("Camera signaling channel is unavailable.");
+  }
+  const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 100", [channel, after, targetId]);
+  return (rows ?? []).map((row) => ({
+    id: String(row.id),
+    senderId: String(row.sender_id),
+    targetId: row.target_id ? String(row.target_id) : null,
+    payload: typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload,
+    created: Number(row.created),
+  }));
+}

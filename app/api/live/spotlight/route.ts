@@ -1,7 +1,23 @@
-import { NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
+import { activePlayback, ensureLiveState } from "@/lib/live/state";
 
-export const runtime = 'nodejs';
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ mode: 'standby', active: false, status: 'STANDBY', title: 'The live room is standing by.', playback_url: '', poster_url: '', record_id: null, owner_name: 'SIR. NETWORK' });
+  try {
+    const state = await ensureLiveState();
+    return NextResponse.json({
+      mode: state.is_live ? "live" : "offline",
+      active: state.is_live,
+      status: state.is_live ? "LIVE" : "OFFLINE",
+      title: state.concert_title,
+      playback_url: activePlayback(state) ?? "",
+      poster_url: "",
+      record_id: null,
+      owner_name: state.headliner_name,
+      publish_mode: state.publish_mode,
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ active: false, mode: "unavailable", status: "UNAVAILABLE", error: "Live state is unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 }

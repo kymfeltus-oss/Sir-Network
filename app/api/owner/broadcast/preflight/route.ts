@@ -1,0 +1,23 @@
+import { NextResponse } from "next/server";
+import { requireOwner, ownerResponse } from "@/lib/live/auth";
+import { buildPreflight, type GoLiveMode } from "@/lib/live/broadcast";
+import { buildOwnerSnapshot } from "@/lib/live/snapshot";
+
+export const dynamic = "force-dynamic";
+
+function parseMode(value: unknown): GoLiveMode {
+  return value === "rtmp_encoder" || value === "browser_camera" ? value : "external_hls";
+}
+
+export async function POST(request: Request) {
+  const auth = await requireOwner(request);
+  if (!auth.ok) return ownerResponse(auth);
+  const body = await request.json().catch(() => ({})) as { mode?: unknown };
+  try {
+    const mode = parseMode(body.mode);
+    const checks = await buildPreflight(mode);
+    return NextResponse.json({ blocked: checks.some((check) => check.status === "fail"), snapshot: await buildOwnerSnapshot(mode) }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ error: "Preflight is unavailable." }, { status: 503 });
+  }
+}

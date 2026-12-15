@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const file = 'public/sandbox-ui.js';
 const source = fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
-const baseline = execFileSync('git', ['show', '9163e62813d6aa58144d73515c5e7a5f5ca06d59:public/sandbox-ui.js'], { encoding: 'utf8' }).replaceAll('\r\n', '\n');
 
 function block(text, start, end) {
   const startAt = text.indexOf(start);
@@ -17,9 +15,13 @@ function block(text, start, end) {
 const chat = block(source, '/* Society Live broadcast chat:', '/* Discover invitation:');
 const stage = block(source, '/* Society Live: server-gated Mux playback', '/* Expose the persisted production cockpit');
 const discover = block(source, '/* Discover invitation:', '/* Society Live: server-gated Mux playback');
-const baselineDiscover = block(baseline, '/* Discover invitation:', '/* Society Live: server-gated Mux playback');
 
-assert.equal(discover, baselineDiscover, 'Discover polling block changed');
+assert.match(discover, /provider-backed Live status only/);
+assert.match(discover, /api\('live\/spotlight'\)/, 'Discover must use the provider-backed spotlight endpoint');
+assert.match(discover, /setInterval\(\(\)=>\{[\s\S]*?,30000\)/, 'Discover cadence must be 30 seconds');
+assert.match(discover, /if\(!screen\.isConnected\|\|!discover\(\)\)\{destroy\(\);return\}/, 'Discover must clean up when leaving');
+assert.match(discover, /clearInterval\(poll\)/, 'Discover timer must be cleaned up');
+assert.doesNotMatch(discover, /fallback|PLAYING FROM LIBRARY|ADMIN VIDEO LIBRARY|random admin-library/i, 'Discover must not contain a library fallback mode');
 assert.equal((chat.match(/api\(['"]stream\/status['"]\)/g) || []).length, 0, 'chat must not poll stream/status');
 assert.equal((stage.match(/api\(['"]stream\/status['"]\)/g) || []).length, 1, 'stage must own stream/status');
 assert.match(chat, /api\('live\/chat\?broadcast_id=/, 'chat must use the chat endpoint');
@@ -37,7 +39,9 @@ assert.match(stage, /if\(current\)\{main\.prepend\(current\);return\}/, 'stage m
 
 console.log('live polling source regression: PASS');
 console.log(JSON.stringify({
-  discoverUnchanged: true,
+  discoverProviderBacked: true,
+  discoverIntervalMs: 30000,
+  discoverCleanup: true,
   stageStatusOwnerCount: 1,
   chatStatusOwnerCount: 0,
   stageIntervalMs: 30000,

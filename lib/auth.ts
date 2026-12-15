@@ -61,8 +61,8 @@ export function requestSessionToken(request: Request) {
 }
 
 function localAuthBypassEnabled(request: Request) {
-  if (process.env.SIR_LOCAL_AUTH_BYPASS !== '1' || process.env.VERCEL === '1' || !process.env.SIR_DB) return false;
-  if (process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL) return false;
+  const configured = String(process.env.DEV_AUTH_BYPASS || process.env.SIR_LOCAL_AUTH_BYPASS || '').toLowerCase();
+  if (!['1', 'true'].includes(configured) || process.env.VERCEL === '1') return false;
   const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().split(':')[0].toLowerCase();
   return ['localhost', '127.0.0.1', '::1', 'sir-network.internal'].includes(host);
 }

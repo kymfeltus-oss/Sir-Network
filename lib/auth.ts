@@ -77,17 +77,15 @@ function localAuthBypassEnabled(request: Request) {
 async function localTestUser() {
   const existing = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (existing) {
-    await dbRun('UPDATE users SET admin=1,role=?,onboarding_completed=1 WHERE id=?', ['owner', existing.id]);
+    await dbRun('UPDATE users SET admin=TRUE,role=?,onboarding_completed=TRUE WHERE id=?', ['owner', existing.id]);
     return { ...existing, admin: 1, role: 'owner', onboarding_completed: 1 };
   }
-  await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role) VALUES(?,?,?,?,?,?,?,?)', [
+  await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role) VALUES(?,?,?,?,?,TRUE,TRUE,?)', [
     LOCAL_TEST_USER_EMAIL,
     LOCAL_TEST_USER_HANDLE,
     'Local Test Admin',
     hashPassword(crypto.randomBytes(32).toString('base64url')),
     now(),
-    1,
-    1,
     'owner'
   ]);
   const created = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);

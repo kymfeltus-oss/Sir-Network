@@ -17,6 +17,7 @@ export type UserRow = DbRow & {
   interests_json: string | string[];
   onboarding_completed: boolean | number;
   role: string;
+  is_private?: boolean | number;
 };
 
 export const SESSION_COOKIE = 'sir_session';
@@ -84,7 +85,8 @@ export function userOutput(user: UserRow | null) {
       ? user.interests_json
       : safeJsonArray(user.interests_json),
     onboarding_completed: Boolean(user.onboarding_completed),
-    role: user.role || 'member'
+    role: user.role || 'member',
+    private: Boolean(user.is_private)
   };
 }
 

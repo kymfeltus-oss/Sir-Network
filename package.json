@@ -10,6 +10,8 @@
     "test:live-polling": "node scripts/test-live-polling.mjs",
     "test:visible-people": "node scripts/test-visible-people.mjs",
     "test:live-postgres": "node scripts/test-live-postgres.mjs",
+    "test:social": "node scripts/test-social-sqlite.mjs",
+    "test:social-postgres": "node scripts/test-social-postgres.mjs",
     "test:sprint2": "node scripts/test-sprint2.mjs",
     "db:migrate": "node scripts/migrate-postgres.mjs",
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs"

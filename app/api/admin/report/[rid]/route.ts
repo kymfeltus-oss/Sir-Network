@@ -22,6 +22,14 @@ export async function POST(
 
     const data = await readJson(request);
     const decision = text(data.decision, 'decision', 20);
+    if (data.report_type === 'message' && ['dismiss', 'remove'].includes(decision)) {
+      const messageReport = await dbGet<{ message_id: number }>('SELECT message_id FROM message_reports WHERE id=?', [reportId]);
+      if (!messageReport) throw new Error('Invalid moderation action.');
+      if (decision === 'remove') await dbRun('UPDATE direct_messages SET removed=TRUE WHERE id=?', [messageReport.message_id]);
+      await dbRun('UPDATE message_reports SET status=? WHERE id=?', [decision, reportId]);
+      await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [access.user.id, `message_moderation.${decision}`, messageReport.message_id, now()]);
+      return NextResponse.json({ ok: true, decision });
+    }
     if (!['dismiss', 'hide'].includes(decision)) {
       throw new Error('Invalid moderation action.');
     }

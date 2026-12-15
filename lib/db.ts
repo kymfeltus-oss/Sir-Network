@@ -48,7 +48,16 @@ CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFEREN
 CREATE TABLE IF NOT EXISTS network_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_rsvps(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS social_details(record_id INTEGER PRIMARY KEY REFERENCES records(id),format TEXT NOT NULL DEFAULT 'text',media TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',options TEXT NOT NULL DEFAULT '[]',expires INTEGER NOT NULL DEFAULT 0,circle_id INTEGER);
+CREATE TABLE IF NOT EXISTS social_media(id TEXT PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,data BLOB NOT NULL,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS social_circles(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,description TEXT NOT NULL,visibility TEXT NOT NULL DEFAULT 'public',created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS social_circle_members(circle_id INTEGER NOT NULL REFERENCES social_circles(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'member',created INTEGER NOT NULL,PRIMARY KEY(circle_id,user_id));
+CREATE TABLE IF NOT EXISTS social_votes(record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,choice INTEGER NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(record_id,user_id));
+CREATE TABLE IF NOT EXISTS message_preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,mode TEXT NOT NULL DEFAULT 'off');
+CREATE TABLE IF NOT EXISTS social_story_views(story_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created INTEGER NOT NULL,PRIMARY KEY(story_id,user_id));
+CREATE TABLE IF NOT EXISTS social_schedule(record_id INTEGER PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,due INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS social_follow_requests(id INTEGER PRIMARY KEY,requester INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,target INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',UNIQUE(requester,target));
 CREATE TABLE IF NOT EXISTS direct_messages(id INTEGER PRIMARY KEY,sender INTEGER NOT NULL REFERENCES users(id),recipient INTEGER NOT NULL REFERENCES users(id),body TEXT NOT NULL,created INTEGER NOT NULL,read_at INTEGER,removed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS message_reports(id INTEGER PRIMARY KEY,message_id INTEGER NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,reporter INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,reason TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'open',UNIQUE(message_id,reporter));
 CREATE TABLE IF NOT EXISTS social_notices(id INTEGER PRIMARY KEY,recipient INTEGER NOT NULL REFERENCES users(id),actor INTEGER NOT NULL REFERENCES users(id),kind TEXT NOT NULL,object_id INTEGER NOT NULL,created INTEGER NOT NULL,read_at INTEGER);
 CREATE TABLE IF NOT EXISTS social_highlights(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS social_highlight_items(highlight_id INTEGER NOT NULL REFERENCES social_highlights(id) ON DELETE CASCADE,story_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,position INTEGER NOT NULL,PRIMARY KEY(highlight_id,story_id));
@@ -80,7 +89,16 @@ CREATE TABLE IF NOT EXISTS ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERE
 CREATE TABLE IF NOT EXISTS network_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS launch_rsvps(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS social_details(record_id BIGINT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,format TEXT NOT NULL DEFAULT 'text',media TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',options JSONB NOT NULL DEFAULT '[]'::jsonb,circle_id BIGINT,expires BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS social_media(id TEXT PRIMARY KEY,owner BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,data BYTEA NOT NULL,created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_circles(id BIGSERIAL PRIMARY KEY,owner BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,description TEXT NOT NULL,visibility TEXT NOT NULL DEFAULT 'public',created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_circle_members(circle_id BIGINT NOT NULL REFERENCES social_circles(id) ON DELETE CASCADE,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'member',created BIGINT NOT NULL,PRIMARY KEY(circle_id,user_id));
+CREATE TABLE IF NOT EXISTS social_votes(record_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,choice INTEGER NOT NULL,created BIGINT NOT NULL,PRIMARY KEY(record_id,user_id));
+CREATE TABLE IF NOT EXISTS message_preferences(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,mode TEXT NOT NULL DEFAULT 'off');
+CREATE TABLE IF NOT EXISTS social_story_views(story_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL,PRIMARY KEY(story_id,user_id));
+CREATE TABLE IF NOT EXISTS social_schedule(record_id BIGINT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,due BIGINT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS social_follow_requests(id BIGSERIAL PRIMARY KEY,requester BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,target BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',UNIQUE(requester,target));
 CREATE TABLE IF NOT EXISTS direct_messages(id BIGSERIAL PRIMARY KEY,sender BIGINT NOT NULL REFERENCES users(id),recipient BIGINT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created BIGINT NOT NULL,read_at BIGINT,removed BOOLEAN NOT NULL DEFAULT FALSE);
+CREATE TABLE IF NOT EXISTS message_reports(id BIGSERIAL PRIMARY KEY,message_id BIGINT NOT NULL REFERENCES direct_messages(id),reporter BIGINT NOT NULL REFERENCES users(id),reason TEXT NOT NULL,created BIGINT NOT NULL,status TEXT NOT NULL DEFAULT 'open',UNIQUE(message_id,reporter));
 CREATE TABLE IF NOT EXISTS social_notices(id BIGSERIAL PRIMARY KEY,recipient BIGINT NOT NULL REFERENCES users(id),actor BIGINT NOT NULL REFERENCES users(id),kind TEXT NOT NULL,object_id BIGINT NOT NULL,created BIGINT NOT NULL,read_at BIGINT);
 CREATE TABLE IF NOT EXISTS social_highlights(id BIGSERIAL PRIMARY KEY,owner BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS social_highlight_items(highlight_id BIGINT NOT NULL REFERENCES social_highlights(id) ON DELETE CASCADE,story_id BIGINT NOT NULL REFERENCES records(id) ON DELETE CASCADE,position INTEGER NOT NULL,PRIMARY KEY(highlight_id,story_id));
@@ -91,6 +109,12 @@ CREATE INDEX IF NOT EXISTS live_camera_signals_channel_created ON live_camera_si
 CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline TEXT NOT NULL,eyebrow TEXT NOT NULL,subtitle TEXT NOT NULL,start_time TIMESTAMPTZ NOT NULL,end_time TIMESTAMPTZ NOT NULL,schedule_timezone TEXT NOT NULL DEFAULT 'America/Chicago',status_label TEXT NOT NULL,cta_label_waiting TEXT NOT NULL,cta_label_live TEXT NOT NULL,helper_text TEXT NOT NULL,outro_headline TEXT NOT NULL DEFAULT 'THANK YOU FOR JOINING',outro_subtitle TEXT NOT NULL DEFAULT 'STAY CONNECTED FOR THE NEXT GATHERING.',outro_status_label TEXT NOT NULL DEFAULT 'EVENT COMPLETE',hero_background_url TEXT NOT NULL DEFAULT '',countdown_frame_url TEXT NOT NULL DEFAULT '',waiting_pill_url TEXT NOT NULL DEFAULT '',button_frame_url TEXT NOT NULL DEFAULT '',is_active BOOLEAN NOT NULL DEFAULT TRUE,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT,is_active_on_stream BOOLEAN NOT NULL DEFAULT FALSE,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE social_circles ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public';
+ALTER TABLE social_circle_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT '';
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS shared_record_id BIGINT;
 `;
 
 // Neon’s Vercel integration prefixes generated variables with the connection
@@ -100,6 +124,20 @@ const usingPostgres = Boolean(databaseUrl);
 let sqlite: DatabaseSync | null = null;
 let pg: ReturnType<typeof postgres> | null = null;
 let schemaReady = false;
+
+function ensureSqliteSocialColumns() {
+  const database = getSqlite();
+  for (const statement of [
+    'ALTER TABLE users ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE social_circles ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'",
+    "ALTER TABLE social_circle_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'",
+    "ALTER TABLE direct_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
+    "ALTER TABLE direct_messages ADD COLUMN media TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE direct_messages ADD COLUMN shared_record_id INTEGER'
+  ]) {
+    try { database.exec(statement); } catch { /* Column already exists. */ }
+  }
+}
 
 type SqlExecutor = {
   unsafe<T extends unknown[] = unknown[]>(statement: string, params?: unknown[]): Promise<T>;
@@ -163,6 +201,7 @@ export async function ensureDatabaseSchema() {
     await getPostgres().unsafe(postgresSchema);
   } else {
     getSqlite();
+    ensureSqliteSocialColumns();
   }
   schemaReady = true;
 }

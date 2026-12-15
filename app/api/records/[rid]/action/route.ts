@@ -3,6 +3,7 @@ import { currentUser, now } from '@/lib/auth';
 import { dbGet, dbRun, dbTransaction } from '@/lib/db';
 import { authRequired, bool, handleError, readJson } from '@/lib/http';
 import { findRecord, PUBLIC_KINDS } from '@/lib/sir';
+import { createNotice } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
@@ -26,6 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ rid: s
       else await dbRun('DELETE FROM actions WHERE user_id=? AND record_id=? AND kind=?', [user.id, recordId, kind]);
       return desired;
     });
+    if (active && ['like', 'repost', 'rsvp'].includes(kind)) await createNotice(Number(record.owner), user.id, kind, recordId);
     return NextResponse.json({ active });
   } catch (error) { return handleError(error); }
 }

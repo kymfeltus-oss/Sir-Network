@@ -150,7 +150,7 @@ export function extraText(key: string) {
 const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
 const recordSelectParams = (uid: number) => [uid, uid, uid, uid, uid];
 
-export async function listRecords(user: UserRow | null, options: { kind?: string; kinds?: string[]; format?: string; excludeFormat?: string; scope?: string; q?: string; channelId?: number; owner?: number; before?: number; limit?: number } = {}) {
+export async function listRecords(user: UserRow | null, options: { kind?: string; kinds?: string[]; format?: string; excludeFormat?: string; scope?: string; q?: string; channelId?: number; owner?: number; state?: string; before?: number; limit?: number } = {}) {
   const uid = user?.id || 0;
   const kind = options.kind || '';
   const scope = options.scope || 'public';
@@ -169,6 +169,10 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
   if (options.format) {
     where.push(`COALESCE(${extraText('format')},'text')=?`);
     params.push(options.format);
+    if (options.format === 'story') {
+      where.push(`(COALESCE((SELECT sd.expires FROM social_details sd WHERE sd.record_id=r.id),0)=0 OR COALESCE((SELECT sd.expires FROM social_details sd WHERE sd.record_id=r.id),0)>?)`);
+      params.push(now());
+    }
   }
   if (options.excludeFormat) {
     where.push(`COALESCE(${extraText('format')},'text')<>?`);
@@ -177,6 +181,10 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
   if (options.owner) {
     where.push('r.owner=?');
     params.push(options.owner);
+  }
+  if (options.state) {
+    where.push('r.state=?');
+    params.push(options.state);
   }
   if (options.channelId) {
     where.push('r.channel_id=?');
@@ -199,6 +207,9 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
     // public, following, saved and reposts only ever list published public kinds (legacy records()).
     where.push(`r.kind IN (${PUBLIC_KINDS.map(() => '?').join(',')}) AND r.state='published'`);
     params.push(...PUBLIC_KINDS);
+    where.push("r.visibility <> 'circle'");
+    where.push('(u.is_private IS NOT TRUE OR r.owner=? OR EXISTS (SELECT 1 FROM follows pf WHERE pf.follower_id=? AND pf.following_id=r.owner))');
+    params.push(uid, uid);
     if (scope === 'following') {
       if (!user) throw new Error('Authentication required');
       where.push('(r.channel_id IN (SELECT channel_id FROM channel_follows WHERE user_id=?) OR r.owner IN (SELECT following_id FROM follows WHERE follower_id=?))');
@@ -283,6 +294,10 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
     // comments/actions/highlights/details then cascade through records.
     await dbRun('DELETE FROM social_notices WHERE object_id=?', [recordId]);
     await dbRun('DELETE FROM social_highlight_items WHERE story_id=?', [recordId]);
+    await dbRun('DELETE FROM social_schedule WHERE record_id=?', [recordId]);
+    await dbRun('DELETE FROM social_story_views WHERE story_id=?', [recordId]);
+    await dbRun('DELETE FROM social_votes WHERE record_id=?', [recordId]);
+    await dbRun('DELETE FROM social_details WHERE record_id=?', [recordId]);
     await dbRun('DELETE FROM records WHERE id=? AND owner=?', [recordId, user.id]);
     await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete', recordId, now()]);
     return { id: recordId, deleted: true, archived: false };
@@ -300,6 +315,12 @@ export async function findRecord(id: number, user: UserRow | null) {
   if (direct.kind === 'collab') return uid && Number(parseExtra(direct.extra).target) === uid ? recordOutput(direct, user) : null;
   if (!PUBLIC_KINDS.includes(direct.kind) || direct.state !== 'published') return null;
   if (uid && await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [uid, direct.owner, direct.owner, uid])) return null;
+  const ownerPrivacy = await dbGet<{ is_private: boolean }>('SELECT is_private FROM users WHERE id=?', [direct.owner]);
+  if (ownerPrivacy?.is_private && (!uid || !await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [uid, direct.owner]))) return null;
+  if (direct.visibility === 'circle') {
+    const detail = await dbGet<{ circle_id: number | null }>('SELECT circle_id FROM social_details WHERE record_id=?', [direct.id]);
+    if (!detail?.circle_id || !uid || !await dbGet('SELECT 1 AS ok FROM social_circle_members WHERE circle_id=? AND user_id=?', [detail.circle_id, uid])) return null;
+  }
   if (direct.visibility === 'members' && !(user && await isEntitled(user.id, direct.channel_id))) return null;
   return recordOutput(direct, user);
 }
@@ -308,8 +329,9 @@ export async function findRecord(id: number, user: UserRow | null) {
 export function socialItem(item: ReturnType<typeof recordOutput>) {
   const extra = item.extra;
   const options = Array.isArray(extra.options) ? extra.options : [];
+  const mediaIds = Array.isArray(extra.media_ids) ? extra.media_ids.map(value => String(value)) : (extra.media ? [String(extra.media)] : []);
   // votes/my_vote keep the legacy shape the poll renderer reads; poll voting is still a deferred route.
-  return { ...item, social: { record_id: item.id, format: extra.format || 'text', media: extra.media || '', source: extra.source || '', options, votes: options.map(() => 0), my_vote: null, viewed: false }, owner_avatar: '' };
+  return { ...item, social: { record_id: item.id, format: extra.format || 'text', media: extra.media || '', media_ids: mediaIds, source: extra.source || '', options, votes: options.map(() => 0), my_vote: null, viewed: false }, owner_avatar: '' };
 }
 
 // Legacy social_account_payload: one account card with follow state and UNION follower counts.
@@ -320,10 +342,12 @@ export async function socialAccountPayload(target: DbRow, viewer: UserRow | null
   const channelId = channel ? Number(channel.id) : null;
   const blocked = Boolean(viewerId && await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [viewerId, targetId, targetId, viewerId]));
   const following = Boolean(viewerId && (await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [viewerId, targetId]) || (channelId && await dbGet('SELECT 1 AS ok FROM channel_follows WHERE user_id=? AND channel_id=?', [viewerId, channelId]))));
+  const followRequestPending = Boolean(viewerId && await dbGet('SELECT 1 AS ok FROM social_follow_requests WHERE requester=? AND target=? AND status=?', [viewerId, targetId, 'pending']));
+  const privateAccount = Boolean(target.is_private);
   const posts = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM records r WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND COALESCE(${extraText('format')},'text')<>'story'`, [targetId]);
   const followers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids', [targetId, targetId]);
   const followingCount = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids', [targetId, targetId]);
-  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: false, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: false, can_view: !blocked, is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId };
+  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId };
 }
 
 export async function launchForUser(user: UserRow | null) {

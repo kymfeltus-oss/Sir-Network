@@ -3,6 +3,7 @@ import { currentUser, now } from '@/lib/auth';
 import { dbAll, dbGet, dbInsert, dbTransaction } from '@/lib/db';
 import { authRequired, handleError, readJson, text } from '@/lib/http';
 import { commentOutput, findRecord, type CommentRow } from '@/lib/sir';
+import { createNotice, notifyMentions } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
@@ -30,6 +31,9 @@ export async function POST(request: Request, context: { params: Promise<{ rid: s
       return dbGet<CommentRow>('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name,u.handle,u.avatar_url FROM comments c JOIN users u ON u.id=c.owner WHERE c.id=?', [id]);
     });
     if (!comment) throw new Error('Comment could not be created.');
+    const record = await findRecord(Number(rid), user);
+    if (record) await createNotice(Number(record.owner), user.id, 'comment', Number(rid));
+    await notifyMentions(body, user, Number(rid));
     return NextResponse.json(commentOutput(comment), { status: 201 });
   } catch (error) { return handleError(error); }
 }

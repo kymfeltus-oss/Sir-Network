@@ -1,0 +1,390 @@
+import crypto from 'node:crypto';
+import { databaseMode, dbAll, dbGet, dbInsert, dbRun, dbTransaction, type DbRow } from './db';
+import { type UserRow, now } from './auth';
+import { ApiError } from './http';
+import { extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type RecordRow } from './sir';
+
+export const SOCIAL_PAGE_LIMIT = 24;
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+const MEDIA_ID = /^[a-zA-Z0-9_-]{20,80}$/;
+
+export type SocialFormat = 'text' | 'photo' | 'video' | 'audio' | 'poll' | 'story' | 'reel';
+export type MessageMode = 'off' | 'following' | 'all';
+
+function boundedLimit(value: unknown, fallback = SOCIAL_PAGE_LIMIT) {
+  const parsed = Number(value || fallback);
+  return Math.min(50, Math.max(1, Number.isFinite(parsed) ? Math.floor(parsed) : fallback));
+}
+
+export function boundedText(value: unknown, max: number, field: string, required = true) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (required && !text) throw new ApiError(`${field} is required.`, 400);
+  if (text.length > max) throw new ApiError(`${field} is too long.`, 400);
+  return text;
+}
+
+export function mediaId(value: unknown) {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!MEDIA_ID.test(id)) throw new ApiError('Invalid media reference.', 400);
+  return id;
+}
+
+export function mediaIdList(value: unknown) {
+  const values = Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : [];
+  return values.slice(0, 10).map(mediaId);
+}
+
+export function optionsList(value: unknown) {
+  if (!Array.isArray(value)) return [] as string[];
+  const options = value.map(item => typeof item === 'string' ? item.trim().slice(0, 120) : '').filter(Boolean).slice(0, 4);
+  if (options.length && (options.length < 2 || new Set(options.map(item => item.toLowerCase())).size !== options.length)) {
+    throw new ApiError('Polls require two to four unique options.', 400);
+  }
+  return options;
+}
+
+export async function isBlocked(viewerId: number, targetId: number) {
+  if (!viewerId || !targetId || viewerId === targetId) return false;
+  return Boolean(await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [viewerId, targetId, targetId, viewerId]));
+}
+
+export async function setBlocked(user: UserRow, targetId: number, active: boolean) {
+  if (!Number.isSafeInteger(targetId) || targetId < 1 || targetId === user.id) throw new ApiError('Account unavailable.', 400);
+  const target = await dbGet('SELECT id FROM users WHERE id=?', [targetId]);
+  if (!target) throw new ApiError('Account unavailable.', 404);
+  await dbTransaction(async () => {
+    if (active) {
+      await dbRun('INSERT INTO blocks(user_id,blocked_id) VALUES(?,?) ON CONFLICT DO NOTHING', [user.id, targetId]);
+      await dbRun('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [user.id, targetId, targetId, user.id]);
+      await dbRun('DELETE FROM social_follow_requests WHERE (requester=? AND target=?) OR (requester=? AND target=?)', [user.id, targetId, targetId, user.id]);
+    } else {
+      await dbRun('DELETE FROM blocks WHERE user_id=? AND blocked_id=?', [user.id, targetId]);
+    }
+  });
+  return { blocked: active };
+}
+
+export async function accountCard(target: DbRow, viewer: UserRow | null) {
+  const { socialAccountPayload } = await import('./sir');
+  const card = await socialAccountPayload(target, viewer);
+  const privateAccount = Boolean(target.is_private);
+  const request = viewer && Number(viewer.id) !== Number(target.id)
+    ? await dbGet('SELECT 1 AS ok FROM social_follow_requests WHERE requester=? AND target=? AND status=?', [viewer.id, target.id, 'pending'])
+    : null;
+  return { ...card, private: privateAccount, follow_request_pending: Boolean(request) };
+}
+
+export async function searchAccounts(viewer: UserRow | null, query: string, before = 0, limit = SOCIAL_PAGE_LIMIT) {
+  const uid = Number(viewer?.id || 0);
+  const pageLimit = boundedLimit(limit);
+  const where = [
+    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id))'
+  ];
+  const params: unknown[] = [uid, uid];
+  const q = query.trim().slice(0, 100);
+  if (q) {
+    const like = `%${q}%`;
+    where.push('(LOWER(u.handle) LIKE LOWER(?) OR LOWER(u.name) LIKE LOWER(?))');
+    params.push(like, like);
+  }
+  if (before) {
+    where.push('u.id<?');
+    params.push(before);
+  }
+  params.push(pageLimit + 1);
+  const rows = await dbAll<DbRow>(`SELECT u.* FROM users u WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT ?`, params);
+  const visible = rows.slice(0, pageLimit);
+  const items = await Promise.all(visible.map(row => accountCard(row, viewer)));
+  return { items, next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit, limit: pageLimit };
+}
+
+export async function createNotice(recipient: number, actor: number, kind: string, objectId: number) {
+  if (!recipient || !actor || recipient === actor || !objectId) return;
+  if (await isBlocked(recipient, actor)) return;
+  await dbRun('INSERT INTO social_notices(recipient,actor,kind,object_id,created) VALUES(?,?,?,?,?)', [recipient, actor, kind, objectId, now()]);
+}
+
+export async function notifyMentions(body: string, actor: UserRow, objectId: number) {
+  const handles = [...body.matchAll(/(^|\s)@([a-zA-Z0-9_.-]{1,64})\b/g)].map(match => match[2].toLowerCase());
+  if (!handles.length) return;
+  const unique = [...new Set(handles)];
+  for (const handle of unique) {
+    const target = await dbGet<{ id: number }>('SELECT id FROM users WHERE LOWER(handle)=LOWER(?)', [handle]);
+    if (target) await createNotice(Number(target.id), actor.id, 'mention', objectId);
+  }
+}
+
+export async function listNotices(user: UserRow, unreadOnly = false, before = 0, limit = 30) {
+  const pageLimit = boundedLimit(limit, 30);
+  const where = ['n.recipient=?'];
+  const params: unknown[] = [user.id];
+  if (unreadOnly) where.push('n.read_at IS NULL');
+  if (before) { where.push('n.id<?'); params.push(before); }
+  params.push(pageLimit + 1);
+  const rows = await dbAll<DbRow>(`SELECT n.id,n.kind,n.object_id,n.created,n.read_at,u.id AS actor_id,u.handle AS actor_handle,u.name AS actor_name,u.avatar_url AS actor_avatar FROM social_notices n JOIN users u ON u.id=n.actor WHERE ${where.join(' AND ')} ORDER BY n.id DESC LIMIT ?`, params);
+  const items = rows.slice(0, pageLimit).map(row => ({
+    id: Number(row.id), kind: String(row.kind), object_id: Number(row.object_id), created: Number(row.created), read: row.read_at != null,
+    actor: { id: Number(row.actor_id), handle: String(row.actor_handle || ''), name: String(row.actor_name || ''), avatar: String(row.actor_avatar || '') }
+  }));
+  return { items, unread: Number((await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL', [user.id]))?.count || 0), next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit };
+}
+
+export async function markNoticesRead(user: UserRow, ids: number[] = []) {
+  if (!ids.length) {
+    await dbRun('UPDATE social_notices SET read_at=? WHERE recipient=? AND read_at IS NULL', [now(), user.id]);
+    return;
+  }
+  for (const id of ids.slice(0, 100)) await dbRun('UPDATE social_notices SET read_at=? WHERE id=? AND recipient=?', [now(), id, user.id]);
+}
+
+export async function canMessage(sender: UserRow, recipientId: number) {
+  if (sender.id === recipientId) throw new ApiError('You cannot message yourself.', 400);
+  if (await isBlocked(sender.id, recipientId)) throw new ApiError('Messaging is unavailable for this account.', 403);
+  const recipient = await dbGet<DbRow>('SELECT id FROM users WHERE id=?', [recipientId]);
+  if (!recipient) throw new ApiError('Account unavailable.', 404);
+  const preference = await dbGet<{ mode: MessageMode }>('SELECT mode FROM message_preferences WHERE user_id=?', [recipientId]);
+  const mode = preference?.mode || 'off';
+  if (mode === 'all') return;
+  if (mode === 'following' && await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [recipientId, sender.id])) return;
+  throw new ApiError('This account is not accepting messages from you.', 403);
+}
+
+export async function listConversations(user: UserRow) {
+  const rows = await dbAll<DbRow>(`SELECT other_id, MAX(id) AS last_id FROM (
+    SELECT recipient AS other_id,id FROM direct_messages WHERE sender=? AND removed=FALSE
+    UNION ALL SELECT sender AS other_id,id FROM direct_messages WHERE recipient=? AND removed=FALSE
+  ) messages GROUP BY other_id ORDER BY last_id DESC`, [user.id, user.id]);
+  return Promise.all(rows.map(async row => {
+    const other = await dbGet<DbRow>('SELECT id,handle,name,avatar_url FROM users WHERE id=?', [row.other_id]);
+    const last = await dbGet<DbRow>('SELECT id,sender,recipient,body,created,read_at,kind,media,shared_record_id FROM direct_messages WHERE id=?', [row.last_id]);
+    const unread = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM direct_messages WHERE sender=? AND recipient=? AND read_at IS NULL AND removed=FALSE', [row.other_id, user.id]);
+    return { person: other ? { id: Number(other.id), handle: String(other.handle), name: String(other.name), avatar: String(other.avatar_url || '') } : null, last: last ? messageOutput(last) : null, unread: Number(unread?.count || 0) };
+  }));
+}
+
+export function messageOutput(row: DbRow) {
+  return { id: Number(row.id), sender: Number(row.sender), recipient: Number(row.recipient), body: String(row.body || ''), created: Number(row.created), read_at: row.read_at == null ? null : Number(row.read_at), kind: String(row.kind || 'text'), media: String(row.media || ''), shared_record_id: row.shared_record_id == null ? null : Number(row.shared_record_id) };
+}
+
+export async function listThread(user: UserRow, peerId: number, before = 0, limit = 50) {
+  if (await isBlocked(user.id, peerId)) throw new ApiError('Conversation unavailable.', 404);
+  const pageLimit = boundedLimit(limit, 50);
+  const where = ['removed=FALSE', '((sender=? AND recipient=?) OR (sender=? AND recipient=?))'];
+  const params: unknown[] = [user.id, peerId, peerId, user.id];
+  if (before) { where.push('id<?'); params.push(before); }
+  params.push(pageLimit + 1);
+  const rows = await dbAll<DbRow>(`SELECT id,sender,recipient,body,created,read_at,kind,media,shared_record_id FROM direct_messages WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`, params);
+  return { items: rows.slice(0, pageLimit).reverse().map(messageOutput), has_more: rows.length > pageLimit, next: rows.length > pageLimit ? Number(rows[pageLimit - 1]?.id || 0) : null };
+}
+
+export async function sendMessage(user: UserRow, recipientId: number, body: string, input: { kind?: string; media?: string; sharedRecordId?: number } = {}) {
+  await canMessage(user, recipientId);
+  const message = boundedText(body, 4000, 'Message', false);
+  const kind = ['text', 'media', 'share'].includes(input.kind || '') ? input.kind : 'text';
+  const media = input.media ? mediaId(input.media) : '';
+  let sharedRecordId = input.sharedRecordId || null;
+  if (sharedRecordId) {
+    const visible = await findRecord(sharedRecordId, user);
+    if (!visible) throw new ApiError('Shared content unavailable.', 404);
+  }
+  if (!message && !media && !sharedRecordId) throw new ApiError('Message content is required.', 400);
+  const id = await dbInsert('INSERT INTO direct_messages(sender,recipient,body,created,kind,media,shared_record_id) VALUES(?,?,?,?,?,?,?)', [user.id, recipientId, message, now(), kind, media, sharedRecordId]);
+  await createNotice(recipientId, user.id, 'message', id);
+  return id;
+}
+
+export async function markThreadRead(user: UserRow, peerId: number) {
+  await dbRun('UPDATE direct_messages SET read_at=? WHERE sender=? AND recipient=? AND read_at IS NULL', [now(), peerId, user.id]);
+}
+
+export async function reportMessage(user: UserRow, messageId: number, reason: string) {
+  const message = await dbGet<DbRow>('SELECT id,sender,recipient FROM direct_messages WHERE id=? AND (sender=? OR recipient=?)', [messageId, user.id, user.id]);
+  if (!message) throw new ApiError('Message unavailable.', 404);
+  await dbRun('INSERT INTO message_reports(message_id,reporter,reason,created) VALUES(?,?,?,?)', [messageId, user.id, boundedText(reason, 500, 'Reason'), now()]);
+  return { reported: true };
+}
+
+export async function createMedia(user: UserRow, file: File) {
+  if (!file || !file.size) throw new ApiError('A file is required.', 400);
+  if (file.size > MAX_MEDIA_BYTES) throw new ApiError('Media exceeds the 25 MB limit.', 413);
+  if (!/^image\/(png|jpe?g|gif|webp)|^video\/(mp4|webm|quicktime)|^audio\/(mpeg|mp4|wav|webm|ogg)$/.test(file.type)) throw new ApiError('Unsupported media type.', 415);
+  const id = crypto.randomBytes(18).toString('base64url');
+  const data = Buffer.from(await file.arrayBuffer());
+  await dbRun('INSERT INTO social_media(id,owner,name,mime,bytes,data,created) VALUES(?,?,?,?,?,?,?)', [id, user.id, file.name.slice(0, 180), file.type, data.length, data, now()]);
+  return { id, name: file.name.slice(0, 180), mime: file.type, bytes: data.length, url: `/api/social/media/${id}` };
+}
+
+export async function mediaForUser(id: string, viewer: UserRow | null) {
+  const row = await dbGet<DbRow>('SELECT id,owner,name,mime,bytes,data FROM social_media WHERE id=?', [id]);
+  if (!row) throw new ApiError('Media unavailable.', 404);
+  const publicUse = databaseMode() === 'postgres'
+    ? await dbGet('SELECT 1 AS ok FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND r.visibility=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->\'media_ids\')=\'array\' THEN r.extra->\'media_ids\' ELSE \'[]\'::jsonb END) media(value) WHERE media.value=?))', ['published', 'public', id, id])
+    : await dbGet('SELECT 1 AS ok FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND r.visibility=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,\'$.media_ids\'))=\'array\' THEN json_extract(r.extra,\'$.media_ids\') ELSE \'[]\' END) WHERE value=?))', ['published', 'public', id, id]);
+  if ((!viewer || Number(row.owner) !== viewer.id) && !publicUse) throw new ApiError('Media unavailable.', 404);
+  return row;
+}
+
+export async function deleteMedia(user: UserRow, id: string) {
+  const row = await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]);
+  if (!row) throw new ApiError('Media unavailable.', 404);
+  if (Number(row.owner) !== user.id) throw new ApiError('Only the owner may delete this media.', 403);
+  await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+  return { deleted: true };
+}
+
+export async function createSocialRecord(user: UserRow, input: { title?: unknown; body?: unknown; format?: unknown; visibility?: unknown; state?: unknown; media?: unknown; source?: unknown; options?: unknown; circleId?: unknown; due?: unknown }) {
+  const format = String(input.format || 'text') as SocialFormat;
+  if (!['text', 'photo', 'video', 'audio', 'poll', 'story', 'reel'].includes(format)) throw new ApiError('Unsupported social format.', 400);
+  const body = boundedText(input.body, 20_000, 'Body', false);
+  const title = boundedText(input.title, 160, 'Title', false);
+  const visibility = ['public', 'members', 'circle'].includes(String(input.visibility || 'public')) ? String(input.visibility || 'public') : '';
+  if (!visibility) throw new ApiError('Invalid visibility.', 400);
+  let state = ['draft', 'published'].includes(String(input.state || 'published')) ? String(input.state || 'published') : '';
+  if (!state) throw new ApiError('Invalid state.', 400);
+  const media = mediaIdList(input.media);
+  for (const id of media) {
+    const owned = await dbGet('SELECT 1 AS ok FROM social_media WHERE id=? AND owner=?', [id, user.id]);
+    if (!owned) throw new ApiError('Media is not owned by this account.', 403);
+  }
+  if (['photo', 'video', 'audio', 'story', 'reel'].includes(format) && !media.length) throw new ApiError('Upload media before publishing this format.', 400);
+  const options = optionsList(input.options);
+  if (format === 'poll' && options.length < 2) throw new ApiError('Polls require two to four options.', 400);
+  if (format === 'story' && (visibility !== 'public' || state !== 'published')) throw new ApiError('Stories publish publicly and immediately.', 400);
+  let circleId = input.circleId ? Number(input.circleId) : null;
+  if (visibility === 'circle') {
+    if (!circleId || !(await dbGet('SELECT 1 AS ok FROM social_circle_members WHERE circle_id=? AND user_id=?', [circleId, user.id]))) throw new ApiError('Join the circle before publishing to it.', 403);
+  } else circleId = null;
+  if (input.due != null) {
+    const due = Number(input.due);
+    if (!Number.isSafeInteger(due) || due < now() + 60 || due > now() + 31 * 86400) throw new ApiError('Schedule time must be between one minute and 31 days from now.', 400);
+    state = 'draft';
+  }
+  const created = now();
+  const extra = { format, media: media[0] || '', media_ids: media, source: typeof input.source === 'string' ? input.source.slice(0, 500) : '', options };
+  const id = await dbInsert('INSERT INTO records(kind,owner,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', ['post', user.id, title, body, JSON.stringify(extra), visibility, state, created, created]);
+  await dbRun('INSERT INTO social_details(record_id,format,media,source,options,expires,circle_id) VALUES(?,?,?,?,?,?,?)', [id, format, media[0] || '', extra.source, JSON.stringify(options), format === 'story' ? created + 86400 : 0, circleId]);
+  if (input.due != null) await dbRun('INSERT INTO social_schedule(record_id,due,status,created) VALUES(?,?,?,?)', [id, Number(input.due), 'pending', created]);
+  await notifyMentions(body, user, id);
+  return { id, state, scheduled: input.due != null };
+}
+
+export async function publishDueSchedules() {
+  const due = await dbAll<{ record_id: number }>('SELECT record_id FROM social_schedule WHERE status=? AND due<=?', ['pending', now()]);
+  for (const row of due) {
+    await dbTransaction(async () => {
+      await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND state=?', ['published', now(), row.record_id, 'draft']);
+      await dbRun('UPDATE social_schedule SET status=? WHERE record_id=? AND status=?', ['published', row.record_id, 'pending']);
+    });
+  }
+  return due.length;
+}
+
+export async function socialRecord(user: UserRow | null, id: number) {
+  const item = await findRecord(id, user);
+  return item ? socialItemWithPoll(user, item) : null;
+}
+
+export async function socialItemWithPoll(user: UserRow | null, item: ReturnType<typeof recordOutput>) {
+  const output = socialItem(item);
+  if (output.social.format !== 'poll') return output;
+  const poll = await pollPayload(user, Number(item.id), Array.isArray(output.social.options) ? output.social.options : []);
+  return { ...output, social: { ...output.social, votes: poll.votes, my_vote: poll.my_vote } };
+}
+
+export async function listCircleRecords(user: UserRow, circleId: number, before = 0, limit = SOCIAL_PAGE_LIMIT) {
+  const membership = await dbGet('SELECT 1 AS ok FROM social_circle_members WHERE circle_id=? AND user_id=?', [circleId, user.id]);
+  if (!membership) throw new ApiError('Join the circle to view its feed.', 403);
+  const pageLimit = boundedLimit(limit);
+  const where = ['d.circle_id=?', 'r.state=?', 'r.kind=?'];
+  const params: unknown[] = [circleId, 'published', 'post'];
+  if (before) { where.push('r.id<?'); params.push(before); }
+  params.push(pageLimit + 1);
+  const ids = await dbAll<{ id: number }>(`SELECT r.id FROM records r JOIN social_details d ON d.record_id=r.id WHERE ${where.join(' AND ')} ORDER BY r.id DESC LIMIT ?`, params);
+  const items = (await Promise.all(ids.slice(0, pageLimit).map(row => socialRecord(user, Number(row.id))))).filter(Boolean);
+  return { items, next: ids.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: ids.length > pageLimit, limit: pageLimit };
+}
+
+export async function voteOnPoll(user: UserRow, recordId: number, choice: number) {
+  const item = await findRecord(recordId, user);
+  if (!item || item.extra?.format !== 'poll') throw new ApiError('Poll unavailable.', 404);
+  const options = optionsList(item.extra?.options);
+  if (!Number.isInteger(choice) || choice < 0 || choice >= options.length) throw new ApiError('Invalid poll choice.', 400);
+  await dbRun('INSERT INTO social_votes(record_id,user_id,choice,created) VALUES(?,?,?,?) ON CONFLICT(record_id,user_id) DO UPDATE SET choice=excluded.choice,created=excluded.created', [recordId, user.id, choice, now()]);
+  return pollPayload(user, recordId, options);
+}
+
+export async function pollPayload(user: UserRow | null, recordId: number, options: string[]) {
+  const votes = await dbAll<{ choice: number; count: number }>('SELECT choice,COUNT(*) AS count FROM social_votes WHERE record_id=? GROUP BY choice', [recordId]);
+  const own = user ? await dbGet<{ choice: number }>('SELECT choice FROM social_votes WHERE record_id=? AND user_id=?', [recordId, user.id]) : null;
+  return { options, votes: options.map((_, index) => Number(votes.find(vote => Number(vote.choice) === index)?.count || 0)), my_vote: own ? Number(own.choice) : null };
+}
+
+export async function createCircle(user: UserRow, name: string, description: string, visibility: string) {
+  if (!['public', 'private'].includes(visibility)) throw new ApiError('Invalid circle visibility.', 400);
+  const id = await dbInsert('INSERT INTO social_circles(owner,name,description,visibility,created) VALUES(?,?,?,?,?)', [user.id, boundedText(name, 100, 'Name'), boundedText(description, 500, 'Description', false), visibility, now()]);
+  await dbRun('INSERT INTO social_circle_members(circle_id,user_id,role,created) VALUES(?,?,?,?)', [id, user.id, 'owner', now()]);
+  return id;
+}
+
+export async function listCircles(user: UserRow) {
+  const rows = await dbAll<DbRow>(`SELECT c.id,c.owner,c.name,c.description,c.visibility,c.created,(SELECT COUNT(*) FROM social_circle_members m WHERE m.circle_id=c.id) AS members,EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?) AS joined FROM social_circles c WHERE c.visibility='public' OR c.owner=? OR EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?) ORDER BY c.id DESC`, [user.id, user.id, user.id]);
+  return rows.map(row => ({ id: Number(row.id), owner: Number(row.owner), name: String(row.name), description: String(row.description), visibility: String(row.visibility), members: Number(row.members), joined: Boolean(row.joined), created: Number(row.created) }));
+}
+
+export async function joinCircle(user: UserRow, circleId: number) {
+  const circle = await dbGet<DbRow>('SELECT id,owner,visibility FROM social_circles WHERE id=?', [circleId]);
+  if (!circle) throw new ApiError('Circle unavailable.', 404);
+  if (String(circle.visibility) !== 'public' && Number(circle.owner) !== user.id) throw new ApiError('This circle is private.', 403);
+  await dbRun('INSERT INTO social_circle_members(circle_id,user_id,role,created) VALUES(?,?,?,?) ON CONFLICT(circle_id,user_id) DO NOTHING', [circleId, user.id, 'member', now()]);
+  return { joined: true };
+}
+
+export async function createHighlight(user: UserRow, title: string, storyIds: number[]) {
+  const stories = storyIds.slice(0, 30);
+  for (const storyId of stories) {
+    const story = await dbGet('SELECT 1 AS ok FROM records WHERE id=? AND owner=? AND kind=? AND state<>?', [storyId, user.id, 'post', 'archived']);
+    if (!story) throw new ApiError('Highlight story unavailable.', 404);
+  }
+  const id = await dbInsert('INSERT INTO social_highlights(owner,title,created) VALUES(?,?,?)', [user.id, boundedText(title, 100, 'Title'), now()]);
+  for (const [position, storyId] of stories.entries()) await dbRun('INSERT INTO social_highlight_items(highlight_id,story_id,position) VALUES(?,?,?)', [id, storyId, position]);
+  return id;
+}
+
+export async function listHighlights(ownerId: number, viewer: UserRow | null) {
+  if (await isBlocked(Number(viewer?.id || 0), ownerId)) return [];
+  const owner = await dbGet<{ is_private: boolean }>('SELECT is_private FROM users WHERE id=?', [ownerId]);
+  if (!owner) return [];
+  if (owner.is_private && Number(viewer?.id || 0) !== ownerId && !await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [viewer?.id || 0, ownerId])) return [];
+  const rows = await dbAll<DbRow>('SELECT h.id,h.title,h.created,COUNT(i.story_id) AS items FROM social_highlights h LEFT JOIN social_highlight_items i ON i.highlight_id=h.id WHERE h.owner=? GROUP BY h.id ORDER BY h.id DESC', [ownerId]);
+  return rows.map(row => ({ id: Number(row.id), title: String(row.title), created: Number(row.created), items: Number(row.items) }));
+}
+
+export async function leaveCircle(user: UserRow, circleId: number) {
+  const circle = await dbGet<{ owner: number }>('SELECT owner FROM social_circles WHERE id=?', [circleId]);
+  if (!circle) throw new ApiError('Circle unavailable.', 404);
+  if (Number(circle.owner) === user.id) throw new ApiError('Circle owners cannot leave their own circle.', 400);
+  await dbRun('DELETE FROM social_circle_members WHERE circle_id=? AND user_id=?', [circleId, user.id]);
+  return { left: true };
+}
+
+export async function setMessageMode(user: UserRow, mode: MessageMode) {
+  if (!['off', 'following', 'all'].includes(mode)) throw new ApiError('Invalid message preference.', 400);
+  await dbRun('INSERT INTO message_preferences(user_id,mode) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode', [user.id, mode]);
+  return { mode };
+}
+
+export async function analytics(user: UserRow) {
+  const [posts, likes, comments, followers, views] = await Promise.all([
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM records WHERE owner=? AND kind=? AND state<>?', [user.id, 'post', 'archived']),
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind=?', [user.id, 'like']),
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM comments c JOIN records r ON r.id=c.record_id WHERE r.owner=? AND c.hidden=FALSE', [user.id]),
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM follows WHERE following_id=?', [user.id]),
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_story_views v JOIN records r ON r.id=v.story_id WHERE r.owner=?', [user.id])
+  ]);
+  return { posts: Number(posts?.count || 0), likes: Number(likes?.count || 0), comments: Number(comments?.count || 0), followers: Number(followers?.count || 0), story_views: Number(views?.count || 0) };
+}
+
+export async function storyArchive(user: UserRow) {
+  const rows = await dbAll<RecordRow>(`SELECT r.*,u.name AS owner_name,u.handle AS owner_handle FROM records r JOIN users u ON u.id=r.owner WHERE r.owner=? AND r.kind='post' AND r.state='archived' AND COALESCE(${extraText('format')},'text')='story' ORDER BY r.created DESC`, [user.id]);
+  return rows.map(row => recordOutput(row, user));
+}

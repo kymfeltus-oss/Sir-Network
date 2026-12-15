@@ -77,11 +77,12 @@
   .bannerCopy p { margin-bottom: 16px; font-size: 14px; }
   .bannerIndex { font-size: 9px; }
 }
-/* Branded mobile live frame (original sir-live-mobile-frame.png) around the real video while live. */
+/* Branded mobile live frame around the real video while live. The video box sits a few frame pixels
+   under the frame's opening (measured on the 941x1672 artwork) so no edge shows. */
 @media (max-width: 600px) {
-  .framed .playerShell { display: block; aspect-ratio: 941 / 1672; border: 0; background: #050505; }
-  .framed .playerShell::after { content: ''; position: absolute; inset: 0; z-index: 2; background: url('/assets/sir-live-mobile-frame.png') center / 100% 100% no-repeat; pointer-events: none; }
-  .framed .video, .framed .cameraVideo { position: absolute; top: 9.4%; left: .5%; z-index: 1; width: 99%; height: 85.2%; object-fit: cover; }
-  .framed .stageNote { top: 14%; left: 5%; }
+  .framed .playerShell { display: block; aspect-ratio: 941 / 1672; border: 0; background: transparent; }
+  .framed .playerShell::after { content: ''; position: absolute; inset: 0; z-index: 2; background: url('/assets/sir-live-birthday-frame-mobile.webp') center / 100% 100% no-repeat; pointer-events: none; }
+  .framed .video, .framed .cameraVideo { position: absolute; top: 20.45%; left: 4.36%; z-index: 1; width: 91.29%; height: 76.02%; border-radius: 4.6% / 3.1%; object-fit: cover; }
+  .framed .stageNote { top: 23.5%; left: 7%; max-width: 86%; }
   .framed .audioButton { bottom: 16%; }
 }

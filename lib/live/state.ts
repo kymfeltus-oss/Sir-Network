@@ -147,6 +147,38 @@ export function validPlaybackUrl(value: string | null): value is string {
   }
 }
 
+/** Mux (and similar providers) answer failed playback requests with `{"error":{"messages":["..."]}}`. */
+function providerErrorMessage(body: string): string | null {
+  try {
+    const messages = (JSON.parse(body) as { error?: { messages?: unknown } })?.error?.messages;
+    if (!Array.isArray(messages)) return null;
+    const first = messages.find((message): message is string => typeof message === "string" && message.trim().length > 0);
+    return first ? first.trim().slice(0, 160) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isMuxHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "mux.com" || host.endsWith(".mux.com");
+  } catch {
+    return false;
+  }
+}
+
+function describeHlsFailure(url: string, status: number, body: string): string {
+  const providerMessage = providerErrorMessage(body);
+  // Mux returns 412 "Live stream not active" for a valid playback ID whose live stream is receiving no video.
+  if (status === 412 && isMuxHost(url) && (!providerMessage || /not active/i.test(providerMessage))) {
+    return "Mux live stream is idle: no video is reaching it yet. Start streaming from vMix or OBS with this live stream's stream key, then run preflight again.";
+  }
+  return providerMessage
+    ? `HLS endpoint returned HTTP ${status} (${providerMessage.replace(/\.+$/, "")}).`
+    : `HLS endpoint returned HTTP ${status}.`;
+}
+
 export async function probeHlsManifest(url: string | null): Promise<{ reachable: boolean; detail: string }> {
   if (!validPlaybackUrl(url)) return { reachable: false, detail: "No valid HLS playback URL is configured." };
   try {
@@ -157,7 +189,7 @@ export async function probeHlsManifest(url: string | null): Promise<{ reachable:
       signal: AbortSignal.timeout(7_000),
     });
     const body = await response.text();
-    if (!response.ok) return { reachable: false, detail: `HLS endpoint returned HTTP ${response.status}.` };
+    if (!response.ok) return { reachable: false, detail: describeHlsFailure(url, response.status, body) };
     if (!body.includes("#EXTM3U")) return { reachable: false, detail: "HLS endpoint did not return an M3U8 manifest." };
     return { reachable: true, detail: "HLS manifest reachable." };
   } catch {

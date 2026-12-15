@@ -16,7 +16,13 @@ export async function POST(request: Request) {
   try {
     const mode = parseMode(body.mode);
     const checks = await buildPreflight(mode);
-    return NextResponse.json({ blocked: checks.some((check) => check.status === "fail"), snapshot: await buildIntegratedOwnerSnapshot(mode) }, { headers: { "Cache-Control": "no-store" } });
+    const failures = checks.filter((check) => check.status === "fail");
+    const blocked = failures.length > 0;
+    return NextResponse.json({
+      blocked,
+      message: blocked ? failures.map((check) => check.detail).join(" ") : "Preflight passed.",
+      snapshot: await buildIntegratedOwnerSnapshot(mode),
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Preflight is unavailable." }, { status: 503 });
   }

@@ -36,7 +36,8 @@ export async function fetchVmixSnapshot(): Promise<VmixSnapshot> {
       inputCount: null,
       masterMeterF1: null,
       masterMeterF2: null,
-      message: "Set VMIX_API_BASE_URL (e.g. http://127.0.0.1:8088/api) on the machine that can reach vMix.",
+      message:
+        "vMix control is optional: going live with external HLS does not need it. To control vMix from this cockpit, set VMIX_API_BASE_URL to a vMix Web API address this server can reach (127.0.0.1 only works when the site runs on the vMix PC).",
       fetchedAt,
     };
   }

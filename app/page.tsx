@@ -1,36 +1,46 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import Script from 'next/script';
+'use client';
 
-function legacyHtml() {
-  const file = fs.readFileSync(path.join(process.cwd(), 'public', 'index.html'), 'utf8');
-  const head = file.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] || '';
-  const body = file.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || '';
-  const styles = [...head.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(match => match[1]);
-  const stylesheets = [...head.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+)["'][^>]*>/gi)].map(match => match[1]);
-  const favicon = head.match(/<link[^>]+rel=["']icon["'][^>]+href=["']([^"']+)["'][^>]*>/i)?.[1] || '/favicon.svg';
-  const scripts: Array<{ src?: string; content?: string }> = [];
-  for (const match of body.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    const src = match[1].match(/src=["']([^"']+)["']/i)?.[1];
-    scripts.push(src ? { src } : { content: match[2] });
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import styles from './EntryShell.module.css';
+
+const socialViews = new Set([
+  'feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels',
+  'circles', 'drafts', 'schedule', 'polls', 'creator'
+]);
+
+function routeForHash(hash: string) {
+  const value = hash.replace(/^#/, '').toLowerCase();
+  if (value === 'live' || value === 'live/join') return value === 'live/join' ? '/live/join' : '/live';
+  if (value === 'studio' || value === 'admin/production') return '/owner/cockpit';
+  if (value === 'login' || value === 'account') return '/account?mode=login';
+  if (value === 'register') return '/account?mode=register';
+  if (value === 'you') return '/account?mode=login';
+  if (value.startsWith('social')) {
+    const view = value.split(/[\/?~]/)[1] || 'feed';
+    return `/social?view=${encodeURIComponent(socialViews.has(view) ? view : 'feed')}`;
   }
-  const markup = body.replace(/<script(?:\s[^>]*)?>[\s\S]*?<\/script>/gi, '');
-  return { styles, stylesheets, favicon, scripts, markup };
+  return '/social?view=feed';
 }
 
-export default function Page() {
-  const legacy = legacyHtml();
+export default function RootEntry() {
+  const router = useRouter();
+
+  useEffect(() => {
+    router.replace(routeForHash(window.location.hash));
+  }, [router]);
+
   return (
-    <>
-      <Script src="/live-entry.js" strategy="beforeInteractive" />
-      <Script src="/social-entry.js" strategy="beforeInteractive" />
-      <link rel="icon" href={legacy.favicon.replace('/static/', '/')} type="image/svg+xml" />
-      {legacy.stylesheets.map(link => <link key={link} rel="stylesheet" href={link.replace('/static/', '/')} />)}
-      {legacy.styles.map((style, index) => <style key={index} dangerouslySetInnerHTML={{ __html: style }} />)}
-      <div dangerouslySetInnerHTML={{ __html: legacy.markup }} />
-      {legacy.scripts.map((script, index) => script.src
-        ? <Script key={`script-${index}`} id={`sir-script-${index}`} src={script.src.replace('/static/', '/')} strategy="afterInteractive" />
-        : <Script key={`script-${index}`} id={`sir-script-${index}`} strategy="afterInteractive" dangerouslySetInnerHTML={{ __html: script.content || '' }} />)}
-    </>
+    <main className={styles.shell}>
+      <span className={styles.eyebrow}>SIR. NETWORK / REAL ENTRY</span>
+      <h1>SIR<span>.</span><br />NETWORK</h1>
+      <p>Culture, conversations, creators, and live programming through the active SIR. NETWORK product.</p>
+      <nav className={styles.actions} aria-label="SIR Network destinations">
+        <a className={styles.primary} href="/social">Open Social</a>
+        <a className={styles.secondary} href="/live">Open Live</a>
+        <a className={styles.secondary} href="/account?mode=login">Sign in</a>
+      </nav>
+      <p className={styles.note}>Social and Live use the current server-backed routes. Account access uses the SIR session API.</p>
+    </main>
   );
 }

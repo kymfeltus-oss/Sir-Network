@@ -8,6 +8,6 @@ export default async function OwnerLayout({ children }: Readonly<{ children: Rea
   const incoming = await headers();
   const request = new Request("http://sir-network.internal/owner", { headers: incoming });
   const auth = await requireOwner(request);
-  if (!auth.ok) redirect("/#you");
+  if (!auth.ok) redirect("/account?mode=login&returnTo=%2Fowner%2Fcockpit");
   return children;
 }

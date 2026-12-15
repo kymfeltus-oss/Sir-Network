@@ -1,0 +1,21 @@
+.page { min-height: 100vh; background: #f7f6f2; color: #151515; padding: 18px clamp(16px, 4vw, 52px) 60px; }
+.header { max-width: 1180px; margin: 0 auto 44px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.header a { color: inherit; text-underline-offset: 4px; }
+.brand { font-size: 34px; line-height: .8; font-weight: 950; letter-spacing: -.1em; text-decoration: none; }
+.brand span { color: #ff4168; }
+.card { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, .8fr); background: #151515; color: #f7f6f2; border-top: 6px solid #ff4168; }
+.copy, .form { padding: clamp(24px, 6vw, 72px); }
+.copy { display: grid; align-content: center; gap: 18px; }
+.copy h1 { margin: 0; max-width: 8ch; font-size: clamp(52px, 8vw, 110px); line-height: .85; letter-spacing: -.09em; }
+.copy p { max-width: 38ch; color: #d0d0d2; font-size: 17px; }
+.eyebrow { color: #d8fa82; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.form { display: grid; align-content: center; gap: 14px; background: #f7f6f2; color: #151515; }
+.form label { display: grid; gap: 6px; font-size: 13px; font-weight: 800; }
+.form input { min-height: 46px; width: 100%; padding: 10px 12px; border: 1px solid #999; background: #fff; color: #151515; font: inherit; }
+.form button { min-height: 46px; border: 1px solid #151515; padding: 10px 14px; font: inherit; font-weight: 800; cursor: pointer; }
+.primary { background: #d8fa82; color: #151515; }
+.secondary { background: transparent; color: inherit; }
+.error { margin: 0; padding: 10px 12px; border-left: 4px solid #ff4168; background: #f9e2e6; color: #7d1530; font-size: 13px; }
+.form button:focus-visible, .form input:focus-visible, .header a:focus-visible { outline: 3px solid #ff4168; outline-offset: 3px; }
+.form button:disabled { cursor: wait; opacity: .6; }
+@media (max-width: 760px) { .header { margin-bottom: 26px; } .card { grid-template-columns: 1fr; } .copy, .form { padding: 26px 20px; } .copy h1 { max-width: none; } }

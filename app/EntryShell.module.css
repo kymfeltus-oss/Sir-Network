@@ -1,0 +1,25 @@
+.shell {
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  gap: 24px;
+  padding: clamp(28px, 8vw, 96px);
+  background: #151515;
+  color: #f7f6f2;
+}
+
+.shell h1 {
+  margin: 0;
+  font-size: clamp(64px, 13vw, 180px);
+  line-height: .8;
+  letter-spacing: -.1em;
+}
+
+.shell h1 span { color: #ff4168; }
+.shell p { max-width: 52ch; font-size: clamp(17px, 2vw, 22px); color: #d0d0d2; }
+.eyebrow { color: #d8fa82; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions a { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; padding: 11px 18px; border: 1px solid #f7f6f2; color: #f7f6f2; text-decoration: none; font-weight: 800; }
+.actions a.primary { background: #d8fa82; border-color: #d8fa82; color: #151515; }
+.actions a:focus-visible { outline: 3px solid #ff4168; outline-offset: 3px; }
+.note { font-size: 13px !important; color: #aaa !important; }

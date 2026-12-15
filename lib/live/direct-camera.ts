@@ -148,6 +148,12 @@ export function instrumentPeer(peer: RTCPeerConnection, log: RtcLog) {
   }
   peer.addEventListener("icecandidateerror", (event) => {
     const error = event as RTCPeerConnectionIceErrorEvent;
-    log("icecandidateerror", { errorCode: error.errorCode, errorText: error.errorText, url: error.url });
+    // Server kind and transport only: the URL itself can be a raw IP address.
+    const url = error.url ?? "";
+    log("icecandidateerror", {
+      errorCode: error.errorCode,
+      server: /^turns?:/i.test(url) ? "turn" : /^stuns?:/i.test(url) ? "stun" : "unknown",
+      protocol: /transport=(udp|tcp)/i.exec(url)?.[1]?.toLowerCase() ?? (/^turns:/i.test(url) ? "tls" : "udp"),
+    });
   });
 }

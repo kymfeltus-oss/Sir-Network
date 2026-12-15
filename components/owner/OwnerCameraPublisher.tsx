@@ -521,7 +521,7 @@ export default function OwnerCameraPublisher({
       }
 
       sendSignal({ type: "publisher-online", publisherId: publisherIdRef.current });
-      log("publisher-online", { session: shortId(sessionId) });
+      log("publisher-online");
       void activatePublisherSession().catch((error) => {
         stopPublishing();
         setStatus("error");

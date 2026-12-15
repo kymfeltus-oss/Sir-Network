@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbRun, type DbRow } from "@/lib/db";
+import { DIAGNOSTICS_TARGET } from "@/lib/live/direct-camera";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
 import type { LiveStreamState, OwnerPublisherSession, PreflightCheck, PublishMode } from "@/lib/live/types";
 import { resolveVmixApiBaseUrl } from "@/lib/owner/vmix/config";
@@ -255,11 +256,13 @@ export async function storeSignal(id: string, channel: string, senderId: string,
 }
 
 export async function readSignals(channel: string, after: number, targetId: string, sessionId?: string) {
+  // WebRTC diagnostics are written for server-side reading only (scripts/read-camera-diagnostics.mjs).
+  if (targetId === DIAGNOSTICS_TARGET) throw new Error("Camera signaling channel is unavailable.");
   const active = await activeCameraChannel();
   if (active !== channel) {
     if (!sessionId || !(await isCurrentPublisherSession(sessionId, channel))) throw new Error("Camera signaling channel is unavailable.");
   }
-  const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 100", [channel, after, targetId]);
+  const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 500", [channel, after, targetId]);
   return (rows ?? []).map((row) => ({
     id: String(row.id),
     senderId: String(row.sender_id),

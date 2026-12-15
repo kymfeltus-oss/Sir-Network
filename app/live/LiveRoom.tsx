@@ -9,7 +9,6 @@ import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
-type Signal = { id: string; senderId: string; targetId: string | null; payload: Record<string, any>; created: number };
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
@@ -21,17 +20,25 @@ const VIEWER_PHASE_TEXT: Record<ViewerPhase, string> = {
   reconnecting: "Reconnecting…",
   unavailable: "Camera unavailable. Retrying…",
 };
+/* Same grace as the camera page: a dropped ("disconnected") connection often recovers on its own, so wait before rebuilding it. */
+const VIEWER_DISCONNECT_GRACE_MS = 15_000;
+/* At most one early live-status recheck per window while the signaling channel refuses this viewer. */
+const CHANNEL_RECHECK_MS = 10_000;
 type QueuedIce = { candidate: RTCIceCandidateInit; offerId?: string };
 type CameraAttempt = { number: number; peer: RTCPeerConnection; viewerId: string; publisherId: string | null; offerId: string | null; pendingIce: QueuedIce[]; localIce: RTCIceCandidateInit[]; gotTrack: boolean; fallbackStream: MediaStream | null };
 
 /* Watches the owner's camera over WebRTC. One peer connection per attempt, created inside this effect only, so
    status polling and re-renders never rebuild it. "Camera feed connected" is shown only once the peer is
    connected, a remote track has arrived and the video element is actually playing frames. */
-function DirectCameraViewer({ channel }: { channel: string }) {
+function DirectCameraViewer({ channel, onChannelUnavailable }: { channel: string; onChannelUnavailable?: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [phase, setPhase] = useState<ViewerPhase>("connecting");
+  // Kept in a ref so a new callback never re-runs the connection effect below (that would rebuild the peer).
+  const onChannelUnavailableRef = useRef(onChannelUnavailable);
+  useEffect(() => { onChannelUnavailableRef.current = onChannelUnavailable; }, [onChannelUnavailable]);
   useEffect(() => {
     let cancelled = false;
+    let lastChannelRecheck = 0;
     let attempt: CameraAttempt | null = null;
     let attempts = 0;
     let failures = 0;
@@ -124,7 +131,7 @@ function DirectCameraViewer({ channel }: { channel: string }) {
         const iceState = peer.iceConnectionState;
         if (connectionState === "connected" || iceState === "connected" || iceState === "completed") { clearRetry(); evaluate("peer-connected"); if (!mediaConnected) { show("negotiating"); scheduleRetry(25000, "connected-without-media"); } }
         else if (connectionState === "failed" || iceState === "failed") { mediaConnected = false; show(failures >= 2 ? "unavailable" : "reconnecting"); scheduleRetry(Math.min(2000 * (failures + 1), 10000), "peer-failed"); }
-        else if (connectionState === "disconnected" || iceState === "disconnected") { mediaConnected = false; show("reconnecting"); scheduleRetry(8000, "peer-disconnected"); }
+        else if (connectionState === "disconnected" || iceState === "disconnected") { mediaConnected = false; show("reconnecting"); scheduleRetry(VIEWER_DISCONNECT_GRACE_MS, "peer-disconnected"); }
       };
       peer.addEventListener("connectionstatechange", onState);
       peer.addEventListener("iceconnectionstatechange", onState);
@@ -177,6 +184,9 @@ function DirectCameraViewer({ channel }: { channel: string }) {
         try {
           const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { cache: "no-store" });
           if (response.status !== lastPollStatus) { lastPollStatus = response.status; log("signal-poll-status", { status: response.status }); }
+          // 403: the server no longer accepts this camera channel (broadcast ended or camera stopped). Ask the page to
+          // recheck live status now rather than at its next 30-second refresh; if it is still live, nothing changes.
+          if (response.status === 403 && Date.now() - lastChannelRecheck > CHANNEL_RECHECK_MS) { lastChannelRecheck = Date.now(); log("channel-unavailable"); onChannelUnavailableRef.current?.(); }
           if (response.ok) {
             const body = await response.json() as { signals?: StoredCameraSignal[] };
             const fresh = (body.signals ?? []).filter((signal) => cursor.accept(signal));
@@ -239,6 +249,8 @@ function Chat({ live }: { live: boolean }) {
 export default function LiveRoom() {
   const session = useSirSession(); const owner = canProduce(session.user);
   const [state, setState] = useState<LiveState | null>(null); const [playbackUrl, setPlaybackUrl] = useState<string | null>(null); const [cameraChannel, setCameraChannel] = useState<string | null>(null); const [loadError, setLoadError] = useState(""); const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]);
+  // The player currently on screen, so a refresh whose sub-request fails can keep it instead of dropping it.
+  const playbackUrlRef = useRef<string | null>(null); const cameraChannelRef = useRef<string | null>(null);
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" }); if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
@@ -247,10 +259,14 @@ export default function LiveRoom() {
       // React unmount the player on every 30-second refresh, dropping and reconnecting the viewer's video.
       let nextGraphics: { type: string; content_primary: string; content_secondary?: string | null }[] = []; let nextPlaybackUrl: string | null = null; let nextCameraChannel: string | null = null;
       if (next.isLive) { const production = await fetch("/api/live/production", { cache: "no-store" }); if (production.ok) nextGraphics = ((await production.json()) as { graphics?: { type: string; content_primary: string; content_secondary?: string | null }[] }).graphics ?? []; }
-      if (next.isLive && next.publishMode === "browser_camera") { const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }); if (camera.ok) nextCameraChannel = (await camera.json() as { channel?: string | null }).channel ?? null; }
-      else if (next.isLive) { const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }); if (manifest.ok) nextPlaybackUrl = (await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null; }
+      if (next.isLive && next.publishMode === "browser_camera") { const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }).catch(() => null); nextCameraChannel = camera?.ok ? (await camera.json() as { channel?: string | null }).channel ?? null : cameraChannelRef.current; }
+      else if (next.isLive) { const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }).catch(() => null); nextPlaybackUrl = manifest?.ok ? (await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null : playbackUrlRef.current; }
+      playbackUrlRef.current = nextPlaybackUrl; cameraChannelRef.current = nextCameraChannel;
       setGraphics(nextGraphics); setPlaybackUrl(nextPlaybackUrl); setCameraChannel(nextCameraChannel);
-    } catch (error) { setLoadError(error instanceof Error ? error.message : "Live state unavailable."); setState(null); setPlaybackUrl(null); setCameraChannel(null); }
+    } catch (error) {
+      // A failed refresh (network blip, server hiccup) keeps whatever is playing; the next successful refresh decides.
+      setLoadError(error instanceof Error ? error.message : "Live state unavailable.");
+    }
   }, []);
   useEffect(() => { void load(); const id = window.setInterval(() => void load(), 30000); return () => window.clearInterval(id); }, [load]);
   const live = Boolean(state?.isLive);
@@ -267,7 +283,7 @@ export default function LiveRoom() {
         <div className={styles.layout}>
           <section className={styles.panel}>
             <div className={styles.meta}><div><span className={styles.liveBadge}><i />{live ? "Live now" : state ? "Offline" : "Unavailable"}</span><h2>{live ? "Watch live." : "Waiting for the live signal."}</h2><p className={styles.muted}>{loadError || (state ? `${state.playbackStatus || "offline"} · source ${state.source || "offline"}` : "Connecting to the SIR live service…")}</p></div>{owner ? <Link className="sir-btn sir-btn-small sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
-            {cameraChannel ? <DirectCameraViewer channel={cameraChannel} /> : playbackUrl ? <HlsViewer url={playbackUrl} /> : <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
+            {cameraChannel ? <DirectCameraViewer channel={cameraChannel} onChannelUnavailable={load} /> : playbackUrl ? <HlsViewer url={playbackUrl} /> : <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
             {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
             <div className={styles.statusLine}><span className={styles.muted}>Live status refreshes every 30 seconds.</span></div>
           </section>

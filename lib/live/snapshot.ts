@@ -5,12 +5,18 @@ import { loadProductionConfig } from "@/lib/live/production";
 
 export async function buildOwnerSnapshot(requestedMode?: GoLiveMode): Promise<OwnerBroadcastSnapshot> {
   const state = await ensureLiveState();
-  const primary = state.primary_playback_url ?? configuredFeedUrls().primary;
-  const backup = state.backup_playback_url ?? configuredFeedUrls().backup;
-  const [primaryProbe, backupProbe] = await Promise.all([probeHlsManifest(primary), probeHlsManifest(backup)]);
+  const mode = requestedMode ?? (state.publish_mode === "none" ? "external_hls" : state.publish_mode);
+  const directCamera = mode === "browser_camera" || state.publish_mode === "browser_camera";
+  const primary = directCamera ? null : state.primary_playback_url ?? configuredFeedUrls().primary;
+  const backup = directCamera ? null : state.backup_playback_url ?? configuredFeedUrls().backup;
+  const [primaryProbe, backupProbe] = directCamera
+    ? [
+        { reachable: false, detail: "Not used in direct camera mode." },
+        { reachable: false, detail: "Not used in direct camera mode." },
+      ]
+    : await Promise.all([probeHlsManifest(primary), probeHlsManifest(backup)]);
   const playbackUrl = activePlayback(state);
   const playbackProbe = state.is_live && playbackUrl ? await probeHlsManifest(playbackUrl) : { reachable: false, detail: "Live playback is not active." };
-  const mode = requestedMode ?? (state.publish_mode === "none" ? "external_hls" : state.publish_mode);
   const preflight = await buildPreflight(mode);
   const production = await loadProductionConfig();
 

@@ -497,6 +497,7 @@ function StreamMatrixPanel({
   destinationsLoading,
   destinationSaving,
   onGoLive,
+  onGoLiveCamera,
   onStop,
   onDestinationChange,
 }: {
@@ -507,6 +508,7 @@ function StreamMatrixPanel({
   destinationsLoading: boolean;
   destinationSaving: DestinationKey | null;
   onGoLive: () => void;
+  onGoLiveCamera: () => void;
   onStop: () => void;
   onDestinationChange: (destination: DestinationKey, enabled: boolean) => void;
 }) {
@@ -530,6 +532,15 @@ function StreamMatrixPanel({
             >
               {broadcastPending ? <Loader2 className="h-6 w-6 animate-spin" /> : <Play className="h-7 w-7 fill-black" />}
               GO LIVE
+            </button>
+            <button
+              type="button"
+              disabled={broadcastPending}
+              onClick={onGoLiveCamera}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#00a8ff]/45 bg-[#00a8ff]/12 px-3 font-ui text-sm font-black uppercase text-[#8edcff] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {broadcastPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radio className="h-4 w-4" />}
+              GO LIVE CAMERA
             </button>
             <button
               type="button"
@@ -1289,7 +1300,7 @@ export default function ProductionCockpitClient() {
     }
   }, []);
 
-  const runGoLiveWithPreflight = useCallback(async () => {
+  const runGoLiveWithPreflight = useCallback(async (mode: "external_hls" | "browser_camera") => {
     setBroadcastPending(true);
     setBroadcastError(null);
     setBroadcastMessage("Running broadcast preflight...");
@@ -1299,7 +1310,7 @@ export default function ProductionCockpitClient() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "external_hls" }),
+        body: JSON.stringify({ mode }),
       });
       const preflightJson = (await preflightResponse.json()) as BroadcastResponse;
 
@@ -1311,13 +1322,17 @@ export default function ProductionCockpitClient() {
         );
       }
 
-      setBroadcastMessage("Preflight passed. Sending go-live command...");
+      setBroadcastMessage(
+        mode === "browser_camera"
+          ? "Camera preflight passed. Sending go-live command..."
+          : "Preflight passed. Sending go-live command...",
+      );
 
       const goLiveResponse = await fetch("/api/owner/broadcast/go-live", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "external_hls", confirm: true }),
+        body: JSON.stringify({ mode, confirm: true }),
       });
       const goLiveJson = (await goLiveResponse.json()) as BroadcastResponse;
 
@@ -1437,7 +1452,8 @@ export default function ProductionCockpitClient() {
               destinations={destinations}
               destinationsLoading={destinationsLoading}
               destinationSaving={destinationSaving}
-              onGoLive={() => void runGoLiveWithPreflight()}
+              onGoLive={() => void runGoLiveWithPreflight("external_hls")}
+              onGoLiveCamera={() => void runGoLiveWithPreflight("browser_camera")}
               onStop={() => void sendBroadcastCommand("/api/owner/broadcast/end")}
               onDestinationChange={(destination, enabled) => void handleDestinationChange(destination, enabled)}
             />

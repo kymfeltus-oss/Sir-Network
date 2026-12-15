@@ -3,9 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  DIAGNOSTICS_TARGET,
+  candidateInfo,
   createDirectCameraClientId,
   createDirectCameraPeer,
+  createRtcLogger,
+  createSignalCursor,
+  describeIceServers,
+  instrumentPeer,
+  loadIceServers,
+  shortId,
   type DirectCameraSignal,
+  type StoredCameraSignal,
 } from "@/lib/live/direct-camera";
 
 type OwnerCameraPublisherProps = {
@@ -16,6 +25,19 @@ type OwnerCameraPublisherProps = {
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
 
+/** One peer connection per viewer id, kept for the life of that viewer's attempt. */
+type ViewerPeer = {
+  peer: RTCPeerConnection;
+  offerId: string;
+  pendingIce: RTCIceCandidateInit[];
+  connected: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+const VIEWER_CONNECT_TIMEOUT_MS = 45_000;
+const VIEWER_DISCONNECT_GRACE_MS = 15_000;
+const STALE_VIEWER_READY_MS = 30_000;
+
 export default function OwnerCameraPublisher({
   liveChannel,
   browserChannel,
@@ -24,10 +46,12 @@ export default function OwnerCameraPublisher({
   const publisherIdRef = useRef(createDirectCameraClientId("owner-publisher"));
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const peersRef = useRef<Map<string, ViewerPeer>>(new Map());
   const offerInFlightRef = useRef<Set<string>>(new Set());
+  const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const browserChannelRef = useRef<BroadcastChannel | null>(null);
-  const signalCursorRef = useRef(0);
+  const signalCursorRef = useRef(createSignalCursor());
+  const lastPollStatusRef = useRef<number | null>(null);
   const sessionClearedRef = useRef(false);
   const sessionActivationRef = useRef<Promise<void> | null>(null);
   const sessionActivatedRef = useRef(false);
@@ -38,21 +62,25 @@ export default function OwnerCameraPublisher({
   const [message, setMessage] = useState("Ready to publish from owner camera.");
   const [viewerCount, setViewerCount] = useState(0);
 
-  const sendSignal = useCallback((payload: DirectCameraSignal) => {
+  const postSignal = useCallback((payload: DirectCameraSignal, targetId: string | null) => {
     void fetch("/api/live/signaling", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        channel: liveChannel,
-        sessionId,
-        senderId: publisherIdRef.current,
-        targetId: "targetId" in payload ? payload.targetId : "viewerId" in payload ? payload.viewerId : null,
-        payload,
-      }),
+      body: JSON.stringify({ channel: liveChannel, sessionId, senderId: publisherIdRef.current, targetId, payload }),
     }).catch(() => undefined);
-    browserChannelRef.current?.postMessage(payload);
   }, [liveChannel, sessionId]);
+
+  const sendSignal = useCallback((payload: DirectCameraSignal) => {
+    postSignal(payload, "targetId" in payload ? payload.targetId : "viewerId" in payload ? payload.viewerId : null);
+    browserChannelRef.current?.postMessage(payload);
+  }, [postSignal]);
+
+  const logRef = useRef(createRtcLogger("publisher", () => publisherIdRef.current, () => undefined));
+  useEffect(() => {
+    logRef.current = createRtcLogger("publisher", () => publisherIdRef.current, (payload) => postSignal(payload, DIAGNOSTICS_TARGET));
+  }, [postSignal]);
+  const log = useCallback((event: string, data?: Record<string, unknown>) => logRef.current(event, data), []);
 
   const clearSessionOnServer = useCallback(async () => {
     if (sessionClearedRef.current) return;
@@ -70,92 +98,179 @@ export default function OwnerCameraPublisher({
     }
   }, [sessionId]);
 
-  const closePeer = useCallback((viewerId: string) => {
-    offerInFlightRef.current.delete(viewerId);
-    const peer = peersRef.current.get(viewerId);
-    if (peer) peer.close();
-    peersRef.current.delete(viewerId);
-    setViewerCount(peersRef.current.size);
+  const updateViewerCount = useCallback(() => {
+    let connected = 0;
+    peersRef.current.forEach((entry) => {
+      if (entry.connected) connected += 1;
+    });
+    setViewerCount(connected);
   }, []);
+
+  const closePeer = useCallback((viewerId: string, reason: string) => {
+    offerInFlightRef.current.delete(viewerId);
+    const entry = peersRef.current.get(viewerId);
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.peer.close();
+    peersRef.current.delete(viewerId);
+    log("peer-closed", { viewer: shortId(viewerId), reason });
+    updateViewerCount();
+  }, [log, updateViewerCount]);
+
+  const applyRemoteIce = useCallback(async (viewerId: string, entry: ViewerPeer, candidate: RTCIceCandidateInit) => {
+    try {
+      await entry.peer.addIceCandidate(candidate);
+      log("remote-ice-applied", { viewer: shortId(viewerId), ...candidateInfo(candidate) });
+    } catch (error) {
+      log("remote-ice-failed", { viewer: shortId(viewerId), ...candidateInfo(candidate), error: error instanceof Error ? error.name : "unknown" });
+    }
+  }, [log]);
 
   const createOfferForViewer = useCallback(
     async (viewerId: string) => {
       const stream = streamRef.current;
-      if (!stream) return;
+      if (!stream) {
+        log("viewer-ready-ignored", { viewer: shortId(viewerId), reason: "no-local-stream" });
+        return;
+      }
 
+      // A viewer that already has a live peer keeps it: a repeated viewer-ready must not tear the connection down.
+      const existing = peersRef.current.get(viewerId);
+      if (existing && existing.peer.connectionState !== "failed" && existing.peer.connectionState !== "closed") {
+        log("viewer-ready-duplicate", { viewer: shortId(viewerId), connectionState: existing.peer.connectionState });
+        return;
+      }
       if (offerInFlightRef.current.has(viewerId)) return;
-
       offerInFlightRef.current.add(viewerId);
-      closePeer(viewerId);
+      if (existing) closePeer(viewerId, "replaced-after-failure");
 
-      const peer = createDirectCameraPeer();
-      peersRef.current.set(viewerId, peer);
-      setViewerCount(peersRef.current.size);
+      const iceServers = iceServersRef.current ?? (await loadIceServers());
+      const peer = createDirectCameraPeer(iceServers);
+      const entry: ViewerPeer = { peer, offerId: createDirectCameraClientId("offer"), pendingIce: [], connected: false, timer: null };
+      peersRef.current.set(viewerId, entry);
+      instrumentPeer(peer, (event, data) => log(event, { viewer: shortId(viewerId), ...data }));
+
+      // A peer that never connects (viewer left before answering) is dropped instead of lingering.
+      entry.timer = setTimeout(() => {
+        if (peersRef.current.get(viewerId) === entry && !entry.connected) closePeer(viewerId, "connect-timeout");
+      }, VIEWER_CONNECT_TIMEOUT_MS);
 
       try {
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-        peer.onicecandidate = (event) => {
-          if (!event.candidate) return;
+        peer.addEventListener("icecandidate", (event) => {
+          if (peersRef.current.get(viewerId) !== entry) return;
+          if (!event.candidate) {
+            log("local-ice-complete", { viewer: shortId(viewerId) });
+            return;
+          }
+          log("local-ice", { viewer: shortId(viewerId), ...candidateInfo(event.candidate) });
           sendSignal({
             type: "ice",
             targetId: viewerId,
             senderId: publisherIdRef.current,
+            offerId: entry.offerId,
             candidate: event.candidate.toJSON(),
           });
-        };
-        peer.onconnectionstatechange = () => {
-          if (["closed", "disconnected", "failed"].includes(peer.connectionState)) {
-            closePeer(viewerId);
+        });
+        peer.addEventListener("connectionstatechange", () => {
+          if (peersRef.current.get(viewerId) !== entry) return;
+          const state = peer.connectionState;
+          if (state === "connected") {
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timer = null;
+            entry.connected = true;
+            updateViewerCount();
+          } else if (state === "disconnected") {
+            // Often transient (network switch, brief loss): give ICE time to recover before closing.
+            entry.connected = false;
+            updateViewerCount();
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timer = setTimeout(() => {
+              if (peersRef.current.get(viewerId) === entry && peer.connectionState !== "connected") closePeer(viewerId, "disconnected-timeout");
+            }, VIEWER_DISCONNECT_GRACE_MS);
+          } else if (state === "failed" || state === "closed") {
+            closePeer(viewerId, state);
           }
-        };
+        });
 
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
+        log("offer-created", { viewer: shortId(viewerId), offerId: shortId(entry.offerId) });
         sendSignal({
           type: "offer",
           viewerId,
           publisherId: publisherIdRef.current,
+          offerId: entry.offerId,
           sdp: offer,
         });
+        log("offer-sent", { viewer: shortId(viewerId) });
       } catch (error) {
-        console.error("[owner-camera] offer failed:", error);
-        closePeer(viewerId);
+        log("offer-failed", { viewer: shortId(viewerId), error: error instanceof Error ? error.name : "unknown" });
+        closePeer(viewerId, "offer-failed");
       } finally {
         offerInFlightRef.current.delete(viewerId);
       }
     },
-    [closePeer, sendSignal],
+    [closePeer, log, sendSignal, updateViewerCount],
   );
 
   const handleSignal = useCallback(
-    async (payload: DirectCameraSignal) => {
+    async (payload: DirectCameraSignal, created?: number) => {
       if (payload.type === "viewer-ready") {
+        // On a fresh page the first read returns every viewer-ready kept on the channel; skip long-gone viewers.
+        if (created !== undefined && signalCursorRef.current.latest() - created > STALE_VIEWER_READY_MS) return;
+        log("viewer-ready-received", { viewer: shortId(payload.viewerId) });
         void createOfferForViewer(payload.viewerId);
         return;
       }
 
-      if (payload.type === "answer" && payload.publisherId === publisherIdRef.current) {
-        const peer = peersRef.current.get(payload.viewerId);
-        if (!peer || peer.signalingState !== "have-local-offer") return;
+      if (payload.type === "answer") {
+        if (payload.publisherId !== publisherIdRef.current) return;
+        const entry = peersRef.current.get(payload.viewerId);
+        if (!entry) {
+          log("answer-ignored", { viewer: shortId(payload.viewerId), reason: "no-peer" });
+          return;
+        }
+        if (payload.offerId && payload.offerId !== entry.offerId) {
+          log("answer-ignored", { viewer: shortId(payload.viewerId), reason: "different-offer" });
+          return;
+        }
+        if (entry.peer.signalingState !== "have-local-offer") {
+          log("answer-ignored", { viewer: shortId(payload.viewerId), reason: `signaling-${entry.peer.signalingState}` });
+          return;
+        }
         try {
-          await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          await entry.peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          log("answer-applied", { viewer: shortId(payload.viewerId), queuedIce: entry.pendingIce.length });
+          for (const candidate of entry.pendingIce.splice(0)) await applyRemoteIce(payload.viewerId, entry, candidate);
         } catch (error) {
-          console.error("[owner-camera] answer failed:", error);
+          log("answer-failed", { viewer: shortId(payload.viewerId), error: error instanceof Error ? error.name : "unknown" });
         }
         return;
       }
 
-      if (payload.type === "ice" && payload.targetId === publisherIdRef.current) {
-        const peer = peersRef.current.get(payload.senderId);
-        if (!peer || peer.signalingState === "closed") return;
-        try {
-          await peer.addIceCandidate(payload.candidate);
-        } catch (error) {
-          console.warn("[owner-camera] ICE failed:", error);
+      if (payload.type === "ice") {
+        // "publisher" is what viewer pages built before this fix used as the target.
+        if (payload.targetId !== publisherIdRef.current && payload.targetId !== "publisher") return;
+        const entry = peersRef.current.get(payload.senderId);
+        if (!entry || entry.peer.signalingState === "closed") {
+          log("remote-ice-ignored", { viewer: shortId(payload.senderId), reason: "no-peer" });
+          return;
         }
+        if (payload.offerId && payload.offerId !== entry.offerId) {
+          log("remote-ice-ignored", { viewer: shortId(payload.senderId), reason: "different-offer" });
+          return;
+        }
+        if (!entry.peer.remoteDescription) {
+          // The viewer's candidates can arrive before its answer; keep them until the answer is applied.
+          entry.pendingIce.push(payload.candidate);
+          log("remote-ice-queued", { viewer: shortId(payload.senderId), ...candidateInfo(payload.candidate) });
+          return;
+        }
+        await applyRemoteIce(payload.senderId, entry, payload.candidate);
       }
     },
-    [createOfferForViewer],
+    [applyRemoteIce, createOfferForViewer, log],
   );
 
   const stopPublishing = useCallback(() => {
@@ -166,8 +281,12 @@ export default function OwnerCameraPublisher({
     publishingActiveRef.current = false;
     sessionActivatedRef.current = false;
     sendSignal({ type: "publisher-offline", publisherId: publisherIdRef.current });
-    peersRef.current.forEach((peer) => peer.close());
+    peersRef.current.forEach((entry) => {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.peer.close();
+    });
     peersRef.current.clear();
+    offerInFlightRef.current.clear();
     setViewerCount(0);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -175,11 +294,12 @@ export default function OwnerCameraPublisher({
     browserChannelRef.current?.close();
     browserChannelRef.current = null;
     void clearSessionOnServer();
+    log("publisher-stopped");
     if (mountedRef.current) {
       setStatus("idle");
       setMessage("Owner camera stopped.");
     }
-  }, [clearSessionOnServer, sendSignal]);
+  }, [clearSessionOnServer, log, sendSignal]);
 
   const activatePublisherSession = useCallback(async () => {
     if (!publishingActiveRef.current || sessionActivatedRef.current) return;
@@ -201,6 +321,7 @@ export default function OwnerCameraPublisher({
       }
       if (!publishingActiveRef.current) return;
       sessionActivatedRef.current = true;
+      log("publisher-session-active");
       if (mountedRef.current) {
         setStatus("live");
         setMessage(`Publishing on session ${sessionId}. Keep this page open.`);
@@ -213,37 +334,57 @@ export default function OwnerCameraPublisher({
     } finally {
       if (sessionActivationRef.current === activation) sessionActivationRef.current = null;
     }
-  }, [sessionId]);
+  }, [log, sessionId]);
 
+  // One polling loop for the whole publishing session. It must not restart on the starting -> live status
+  // change, or two loops briefly process the same signals and answer one offer with another peer.
+  const signalingActive = status === "starting" || status === "live";
   useEffect(() => {
-    if (status !== "starting" && status !== "live") return;
+    if (!signalingActive) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function pollSignals() {
       if (cancelled) return;
       try {
+        const cursor = signalCursorRef.current;
         const response = await fetch(
-          `/api/live/signaling?channel=${encodeURIComponent(liveChannel)}&targetId=${encodeURIComponent(publisherIdRef.current)}&sessionId=${encodeURIComponent(sessionId)}&after=${signalCursorRef.current}`,
+          `/api/live/signaling?channel=${encodeURIComponent(liveChannel)}&targetId=${encodeURIComponent(publisherIdRef.current)}&sessionId=${encodeURIComponent(sessionId)}&after=${cursor.after()}`,
           { credentials: "include", cache: "no-store" },
         );
+        if (lastPollStatusRef.current !== response.status) {
+          lastPollStatusRef.current = response.status;
+          log("signal-poll-status", { status: response.status });
+        }
         if (response.ok) {
-          const data = (await response.json()) as { signals?: Array<{ created: number; payload: DirectCameraSignal }> };
-          for (const signal of data.signals ?? []) {
-            signalCursorRef.current = Math.max(signalCursorRef.current, signal.created);
-            await handleSignal(signal.payload);
+          const data = (await response.json()) as { signals?: StoredCameraSignal[] };
+          // Accept the whole batch first so the stale viewer-ready check compares against the newest signal.
+          const fresh = (data.signals ?? []).filter((signal) => cursor.accept(signal));
+          for (const signal of fresh) {
+            if (cancelled) break;
+            await handleSignal(signal.payload, signal.created);
           }
         }
       } catch {
         // A transient signaling read failure must not tear down an already-local camera preview.
       }
-      if (!cancelled) window.setTimeout(() => void pollSignals(), 750);
+      if (!cancelled) timer = setTimeout(() => void pollSignals(), 750);
     }
 
     void pollSignals();
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
-  }, [handleSignal, liveChannel, sessionId, status]);
+  }, [handleSignal, liveChannel, log, sessionId, signalingActive]);
+
+  // iOS pauses camera capture in background tabs; record it so a frozen feed can be explained.
+  useEffect(() => {
+    if (!signalingActive) return;
+    const onVisibility = () => log("page-visibility", { state: document.visibilityState });
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [log, signalingActive]);
 
   const startPublishing = useCallback(async () => {
     if (publishingActiveRef.current) return;
@@ -253,15 +394,26 @@ export default function OwnerCameraPublisher({
     publishingActiveRef.current = true;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
-        audio: true,
-      });
+      const [stream, iceServers] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: true,
+        }),
+        loadIceServers(),
+      ]);
+      iceServersRef.current = iceServers;
+      log("ice-servers", describeIceServers(iceServers));
       if (!publishingActiveRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       streamRef.current = stream;
+      for (const track of stream.getTracks()) {
+        log("local-track", { kind: track.kind, readyState: track.readyState, muted: track.muted });
+        for (const event of ["mute", "unmute", "ended"] as const) {
+          track.addEventListener(event, () => log(`local-track-${event}`, { kind: track.kind }));
+        }
+      }
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -276,6 +428,7 @@ export default function OwnerCameraPublisher({
       }
 
       sendSignal({ type: "publisher-online", publisherId: publisherIdRef.current });
+      log("publisher-online", { session: shortId(sessionId) });
       void activatePublisherSession().catch((error) => {
         stopPublishing();
         setStatus("error");
@@ -299,11 +452,12 @@ export default function OwnerCameraPublisher({
 
     } catch (error) {
       console.error("[owner-camera]", error);
+      log("publisher-start-failed", { error: error instanceof Error ? error.name : "unknown" });
       stopPublishing();
       setStatus("error");
       setMessage(error instanceof Error ? error.message : "Unable to open camera.");
     }
-  }, [activatePublisherSession, browserChannel, clearSessionOnServer, handleSignal, liveChannel, sendSignal, sessionId, stopPublishing]);
+  }, [activatePublisherSession, browserChannel, handleSignal, log, sendSignal, sessionId, stopPublishing]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -331,8 +485,11 @@ export default function OwnerCameraPublisher({
             </p>
             <h1 className="font-headline text-xl uppercase tracking-[0.08em]">Browser Publisher</h1>
           </div>
+          {/* New tab: leaving this page stops the camera and ends the camera session. */}
           <Link
             href="/owner/control"
+            target="_blank"
+            rel="noopener"
             className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] text-white/60"
           >
             Control Room
@@ -372,7 +529,7 @@ export default function OwnerCameraPublisher({
             <p aria-live="polite" className="mt-3 font-body text-sm text-white/85">{message}</p>
             {status === "live" ? (
               <p className="mt-2 font-body text-xs text-emerald-200/75">
-                Camera is connected. Go to Control Room and click “Go Live (Camera)”.
+                Camera is connected. Open the Control Room (new tab) and click “Go Live (Camera)”, then come back and keep this page open.
               </p>
             ) : status === "starting" ? (
               <p className="mt-2 font-body text-xs text-amber-200/75">
@@ -400,6 +557,8 @@ export default function OwnerCameraPublisher({
               {status === "live" ? (
                 <Link
                   href="/owner/control"
+                  target="_blank"
+                  rel="noopener"
                   className="inline-flex min-h-11 items-center rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black"
                 >
                   Continue to Control Room

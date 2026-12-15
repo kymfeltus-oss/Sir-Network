@@ -3,7 +3,7 @@
 import Hls from "hls.js";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createDirectCameraClientId, createDirectCameraPeer } from "@/lib/live/direct-camera";
+import { DIAGNOSTICS_TARGET, candidateInfo, createDirectCameraClientId, createDirectCameraPeer, createRtcLogger, createSignalCursor, describeIceServers, instrumentPeer, loadIceServers, shortId, type DirectCameraSignal, type StoredCameraSignal } from "@/lib/live/direct-camera";
 import { canProduce, useSirSession } from "../_sir/session";
 import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
@@ -13,74 +13,198 @@ type Signal = { id: string; senderId: string; targetId: string | null; payload: 
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
-type CameraAttempt = { peer: RTCPeerConnection; viewerId: string; publisherId: string | null; pendingIce: RTCIceCandidateInit[] };
+type ViewerPhase = "connecting" | "negotiating" | "connected" | "reconnecting" | "unavailable";
+const VIEWER_PHASE_TEXT: Record<ViewerPhase, string> = {
+  connecting: "Connecting camera…",
+  negotiating: "Negotiating connection…",
+  connected: "Camera feed connected.",
+  reconnecting: "Reconnecting…",
+  unavailable: "Camera unavailable. Retrying…",
+};
+type QueuedIce = { candidate: RTCIceCandidateInit; offerId?: string };
+type CameraAttempt = { number: number; peer: RTCPeerConnection; viewerId: string; publisherId: string | null; offerId: string | null; pendingIce: QueuedIce[]; localIce: RTCIceCandidateInit[]; gotTrack: boolean; fallbackStream: MediaStream | null };
 
-/* Watches the owner's phone camera over WebRTC. Uses the shared peer setup (STUN plus the TURN relay
-   when NEXT_PUBLIC_TURN_* is configured), addresses ICE candidates to the actual publisher id so the
-   publisher accepts them, and starts a fresh attempt when a connection fails or never comes up. */
+/* Watches the owner's camera over WebRTC. One peer connection per attempt, created inside this effect only, so
+   status polling and re-renders never rebuild it. "Camera feed connected" is shown only once the peer is
+   connected, a remote track has arrived and the video element is actually playing frames. */
 function DirectCameraViewer({ channel }: { channel: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const cursorRef = useRef(0);
-  const [message, setMessage] = useState("Connecting to the camera publisher…");
-  const send = useCallback(async (senderId: string, payload: Record<string, unknown>, targetId?: string | null) => { await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, senderId, targetId: targetId ?? null, payload }) }); }, [channel]);
+  const [phase, setPhase] = useState<ViewerPhase>("connecting");
   useEffect(() => {
     let cancelled = false;
     let attempt: CameraAttempt | null = null;
+    let attempts = 0;
+    let failures = 0;
+    let mediaConnected = false;
+    let lastPollStatus: number | null = null;
     let retryTimer: number | undefined;
     let pollTimer: number | undefined;
+    const cursor = createSignalCursor();
+    const video = videoRef.current;
+    const post = async (senderId: string, payload: DirectCameraSignal, targetId: string | null) => {
+      const response = await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, senderId, targetId, payload }) });
+      return response.ok;
+    };
+    const log = createRtcLogger("viewer", () => attempt?.viewerId ?? "viewer-pending", (payload) => { void post(attempt?.viewerId ?? "viewer-pending", payload, DIAGNOSTICS_TARGET).catch(() => false); }, 200);
+    const show = (next: ViewerPhase) => { if (!cancelled) setPhase(next); };
     const clearRetry = () => { if (retryTimer !== undefined) { window.clearTimeout(retryTimer); retryTimer = undefined; } };
-    const retryIn = (delay: number, note: string) => { clearRetry(); retryTimer = window.setTimeout(() => { retryTimer = undefined; if (!cancelled) { setMessage(note); connect(); } }, delay); };
-    const connect = () => {
+    const scheduleRetry = (delay: number, reason: string) => {
+      clearRetry();
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined;
+        if (cancelled) return;
+        failures += 1;
+        log("retry", { reason, attempt: attempts, failures });
+        void connect();
+      }, delay);
+    };
+    // Promotes to "connected" only with real media: peer up + remote track + video playing with dimensions.
+    const evaluate = (reason: string) => {
+      const current = attempt;
+      if (!current || cancelled || mediaConnected) return;
+      const connectionState = current.peer.connectionState;
+      const iceState = current.peer.iceConnectionState;
+      const peerUp = connectionState === "connected" || iceState === "connected" || iceState === "completed";
+      const element = videoRef.current;
+      const playing = Boolean(element && element.srcObject && element.readyState >= 2 && element.videoWidth > 0 && !element.paused);
+      if (peerUp && current.gotTrack && playing) {
+        mediaConnected = true;
+        failures = 0;
+        clearRetry();
+        show("connected");
+        log("media-connected", { reason, attempt: current.number, width: element?.videoWidth, height: element?.videoHeight });
+      }
+    };
+    const onVideoEvent = (event: Event) => { log(`video-${event.type}`, { attempt: attempt?.number }); evaluate(`video-${event.type}`); };
+    const videoEvents = ["loadeddata", "playing", "resize"] as const;
+    videoEvents.forEach((name) => video?.addEventListener(name, onVideoEvent));
+    const sendIce = async (current: CameraAttempt, candidate: RTCIceCandidateInit) => {
+      if (!current.publisherId) { current.localIce.push(candidate); return; }
+      const ok = await post(current.viewerId, { type: "ice", targetId: current.publisherId, senderId: current.viewerId, offerId: current.offerId ?? undefined, candidate }, current.publisherId).catch(() => false);
+      if (!ok) log("local-ice-send-failed", { attempt: current.number, ...candidateInfo(candidate) });
+    };
+    const applyIce = async (current: CameraAttempt, candidate: RTCIceCandidateInit) => {
+      try { await current.peer.addIceCandidate(candidate); log("remote-ice-applied", { attempt: current.number, ...candidateInfo(candidate) }); }
+      catch (error) { log("remote-ice-failed", { attempt: current.number, ...candidateInfo(candidate), error: error instanceof Error ? error.name : "unknown" }); }
+    };
+    const connect = async () => {
+      clearRetry();
       attempt?.peer.close();
-      const current: CameraAttempt = { peer: createDirectCameraPeer(), viewerId: createDirectCameraClientId("viewer"), publisherId: null, pendingIce: [] };
+      attempt = null;
+      mediaConnected = false;
+      const iceServers = await loadIceServers();
+      if (cancelled) return;
+      attempts += 1;
+      const current: CameraAttempt = { number: attempts, peer: createDirectCameraPeer(iceServers), viewerId: createDirectCameraClientId("viewer"), publisherId: null, offerId: null, pendingIce: [], localIce: [], gotTrack: false, fallbackStream: null };
       attempt = current;
       const { peer, viewerId } = current;
-      peer.ontrack = (event) => { if (attempt === current && videoRef.current && event.streams[0]) { videoRef.current.srcObject = event.streams[0]; void videoRef.current.play().catch(() => undefined); } };
-      peer.onicecandidate = (event) => { if (attempt === current && event.candidate && current.publisherId) void send(viewerId, { type: "ice", targetId: current.publisherId, senderId: viewerId, candidate: event.candidate.toJSON() }, current.publisherId).catch(() => undefined); };
+      if (current.number === 1) log("ice-servers", describeIceServers(iceServers));
+      instrumentPeer(peer, (event, data) => { if (attempt === current) log(event, { attempt: current.number, ...data }); });
+      peer.addEventListener("track", (event) => {
+        if (attempt !== current) return;
+        current.gotTrack = true;
+        let stream = event.streams[0] ?? null;
+        if (!stream) { current.fallbackStream ??= new MediaStream(); current.fallbackStream.addTrack(event.track); stream = current.fallbackStream; }
+        log("remote-track", { attempt: current.number, kind: event.track.kind, muted: event.track.muted, withStream: Boolean(event.streams[0]) });
+        for (const name of ["mute", "unmute", "ended"] as const) event.track.addEventListener(name, () => { if (attempt === current) log(`remote-track-${name}`, { kind: event.track.kind }); });
+        const element = videoRef.current;
+        if (element && element.srcObject !== stream) { element.srcObject = stream; log("remote-stream-attached", { attempt: current.number }); }
+        void element?.play().catch((error) => log("video-play-blocked", { error: error instanceof Error ? error.name : "unknown" }));
+        evaluate("track");
+      });
+      peer.addEventListener("icecandidate", (event) => {
+        if (attempt !== current) return;
+        if (!event.candidate) { log("local-ice-complete", { attempt: current.number }); return; }
+        log("local-ice", { attempt: current.number, ...candidateInfo(event.candidate) });
+        void sendIce(current, event.candidate.toJSON());
+      });
       const onState = () => {
         if (cancelled || attempt !== current) return;
-        const state: string = peer.connectionState || peer.iceConnectionState;
-        if (state === "connected" || state === "completed") { clearRetry(); setMessage("Camera feed connected."); }
-        else if (state === "failed") retryIn(2000, "Connection lost. Reconnecting to the camera…");
-        else if (state === "disconnected") retryIn(5000, "Connection lost. Reconnecting to the camera…");
+        const connectionState = peer.connectionState;
+        const iceState = peer.iceConnectionState;
+        if (connectionState === "connected" || iceState === "connected" || iceState === "completed") { clearRetry(); evaluate("peer-connected"); if (!mediaConnected) { show("negotiating"); scheduleRetry(25000, "connected-without-media"); } }
+        else if (connectionState === "failed" || iceState === "failed") { mediaConnected = false; show(failures >= 2 ? "unavailable" : "reconnecting"); scheduleRetry(Math.min(2000 * (failures + 1), 10000), "peer-failed"); }
+        else if (connectionState === "disconnected" || iceState === "disconnected") { mediaConnected = false; show("reconnecting"); scheduleRetry(8000, "peer-disconnected"); }
       };
-      peer.onconnectionstatechange = onState; peer.oniceconnectionstatechange = onState;
-      void send(viewerId, { type: "viewer-ready", viewerId }).catch(() => undefined);
-      retryIn(20000, "Still connecting. Trying the camera again…");
+      peer.addEventListener("connectionstatechange", onState);
+      peer.addEventListener("iceconnectionstatechange", onState);
+      show(current.number > 1 ? (failures >= 3 ? "unavailable" : "reconnecting") : "connecting");
+      const ok = await post(viewerId, { type: "viewer-ready", viewerId }, null).catch(() => false);
+      log("viewer-ready-sent", { attempt: current.number, ok });
+      if (attempt === current && !mediaConnected) scheduleRetry(Math.min(25000 + failures * 5000, 45000), "no-media-timeout");
+    };
+    const handleSignal = async (current: CameraAttempt, signal: StoredCameraSignal) => {
+      const payload = signal.payload;
+      if (payload.type === "offer") {
+        if (payload.viewerId !== current.viewerId) return;
+        if (current.peer.remoteDescription) { log("offer-ignored", { attempt: current.number, reason: "already-answered" }); return; }
+        current.publisherId = payload.publisherId || signal.senderId;
+        current.offerId = payload.offerId ?? null;
+        show("negotiating");
+        log("offer-received", { attempt: current.number, publisher: shortId(current.publisherId), offerId: shortId(current.offerId) });
+        try {
+          await current.peer.setRemoteDescription(payload.sdp);
+          const queued = current.pendingIce.splice(0).filter((item) => !item.offerId || !current.offerId || item.offerId === current.offerId);
+          log("remote-description-set", { attempt: current.number, queuedIce: queued.length });
+          for (const item of queued) await applyIce(current, item.candidate);
+          const answer = await current.peer.createAnswer();
+          await current.peer.setLocalDescription(answer);
+          const ok = await post(current.viewerId, { type: "answer", viewerId: current.viewerId, publisherId: current.publisherId, offerId: current.offerId ?? undefined, sdp: answer }, signal.senderId).catch(() => false);
+          log("answer-sent", { attempt: current.number, ok });
+          for (const candidate of current.localIce.splice(0)) await sendIce(current, candidate);
+        } catch (error) {
+          log("offer-handling-failed", { attempt: current.number, error: error instanceof Error ? error.name : "unknown" });
+          scheduleRetry(2000, "offer-failed");
+        }
+      } else if (payload.type === "ice") {
+        if (payload.targetId !== current.viewerId) return;
+        if (payload.offerId && current.offerId && payload.offerId !== current.offerId) { log("remote-ice-ignored", { attempt: current.number, reason: "different-offer" }); return; }
+        if (!current.peer.remoteDescription) { current.pendingIce.push({ candidate: payload.candidate, offerId: payload.offerId }); log("remote-ice-queued", { attempt: current.number, ...candidateInfo(payload.candidate) }); return; }
+        await applyIce(current, payload.candidate);
+      } else if (payload.type === "publisher-offline") {
+        if (current.publisherId && payload.publisherId !== current.publisherId) return;
+        log("publisher-offline", { attempt: current.number });
+        mediaConnected = false;
+        show("unavailable");
+      } else if (payload.type === "publisher-online") {
+        if (current.publisherId && payload.publisherId !== current.publisherId) { log("publisher-restarted", { attempt: current.number }); void connect(); }
+      }
     };
     const poll = async () => {
       if (cancelled) return;
       const current = attempt;
       if (current) {
         try {
-          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursorRef.current}`, { cache: "no-store" });
+          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { cache: "no-store" });
+          if (response.status !== lastPollStatus) { lastPollStatus = response.status; log("signal-poll-status", { status: response.status }); }
           if (response.ok) {
-            const body = await response.json() as { signals?: Signal[] };
-            for (const signal of body.signals ?? []) {
+            const body = await response.json() as { signals?: StoredCameraSignal[] };
+            const fresh = (body.signals ?? []).filter((signal) => cursor.accept(signal));
+            for (const signal of fresh) {
               if (cancelled || attempt !== current) break;
-              cursorRef.current = Math.max(cursorRef.current, signal.created);
-              const payload = signal.payload; const peer = current.peer;
-              if (payload.type === "offer" && payload.sdp && payload.viewerId === current.viewerId && peer.signalingState === "stable") {
-                current.publisherId = String(payload.publisherId || signal.senderId);
-                await peer.setRemoteDescription(payload.sdp as RTCSessionDescriptionInit);
-                for (const candidate of current.pendingIce.splice(0)) await peer.addIceCandidate(candidate).catch(() => undefined);
-                const answer = await peer.createAnswer(); await peer.setLocalDescription(answer);
-                await send(current.viewerId, { type: "answer", viewerId: current.viewerId, publisherId: current.publisherId, sdp: answer }, signal.senderId);
-              } else if (payload.type === "ice" && payload.candidate && payload.targetId === current.viewerId) {
-                if (peer.remoteDescription) await peer.addIceCandidate(payload.candidate as RTCIceCandidateInit).catch(() => undefined);
-                else current.pendingIce.push(payload.candidate as RTCIceCandidateInit);
-              } else if (payload.type === "publisher-offline") setMessage("The camera publisher is offline.");
+              await handleSignal(current, signal);
             }
           }
-        } catch { if (!cancelled) setMessage("Camera signaling is unavailable. Retrying…"); }
+        } catch {
+          if (lastPollStatus !== -1) { lastPollStatus = -1; log("signal-poll-error"); }
+          if (!cancelled && !mediaConnected) show("reconnecting");
+        }
       }
-      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), 1000);
+      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), mediaConnected ? 3000 : 1000);
     };
-    connect();
+    void connect();
     void poll();
-    return () => { cancelled = true; clearRetry(); if (pollTimer !== undefined) window.clearTimeout(pollTimer); attempt?.peer.close(); attempt = null; if (videoRef.current) videoRef.current.srcObject = null; };
-  }, [channel, send]);
-  return <div className={styles.playerShell}><video ref={videoRef} className={styles.cameraVideo} autoPlay muted playsInline controls /><div className={styles.stageNote} role="status">{message}</div></div>;
+    return () => {
+      cancelled = true;
+      clearRetry();
+      if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+      videoEvents.forEach((name) => video?.removeEventListener(name, onVideoEvent));
+      attempt?.peer.close();
+      attempt = null;
+      if (video) video.srcObject = null;
+    };
+  }, [channel]);
+  return <div className={styles.playerShell}><video ref={videoRef} className={styles.cameraVideo} autoPlay muted playsInline controls /><div className={styles.stageNote} role="status">{VIEWER_PHASE_TEXT[phase]}</div></div>;
 }
 
 function HlsViewer({ url }: { url: string }) {

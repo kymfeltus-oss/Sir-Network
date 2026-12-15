@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SirIcon, type SirIconName } from './icons';
-import type { SirSession } from './session';
+import { canAdmin, type SirSession } from './session';
 import styles from './SiteShell.module.css';
 
-export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | null;
+export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | 'admin' | null;
 
 function accountHref(session: SirSession, returnTo: string) {
   return session.user ? '/social?view=creator' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
@@ -36,19 +36,23 @@ const tabs: Array<{ key: Exclude<SiteSection, null>; label: string; icon: SirIco
   { key: 'you', label: 'You', icon: 'you' }
 ];
 
+const adminTab: { key: 'admin'; label: string; icon: SirIconName } = { key: 'admin', label: 'Admin', icon: 'studio' };
+
 function tabHref(key: Exclude<SiteSection, null>, session: SirSession, returnTo: string) {
   if (key === 'discover') return '/';
   if (key === 'live') return '/live';
   if (key === 'social') return '/social?view=feed';
   if (key === 'people') return '/social?view=people';
+  if (key === 'admin') return '/admin';
   return accountHref(session, returnTo);
 }
 
-/** The original five-tab SIR. NETWORK navigation, pointed at the current real routes. */
+/** The SIR. NETWORK navigation, pointed at the current real routes. */
 export function SiteNav({ active, session, returnTo = '/' }: { active: SiteSection; session: SirSession; returnTo?: string }) {
+  const visibleTabs = canAdmin(session.user) ? [...tabs, adminTab] : tabs;
   return (
     <nav className={styles.nav} aria-label="Main navigation">
-      {tabs.map(tab => (
+      {visibleTabs.map(tab => (
         <Link key={tab.key} href={tabHref(tab.key, session, returnTo)} aria-current={active === tab.key ? 'page' : undefined}>
           <SirIcon name={tab.icon} />{tab.label}
         </Link>

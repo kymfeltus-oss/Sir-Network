@@ -1,0 +1,33 @@
+.page { min-height: 100dvh; background: var(--district); color: var(--paper); }
+.main { width: 100%; max-width: 1160px; min-width: 0; margin: 0 auto; padding: 28px 20px calc(110px + env(safe-area-inset-bottom, 0px)); }
+.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; padding: 12px 0 24px; border-bottom: 1px solid var(--line); }
+.hero h1, .notice h1 { margin: 8px 0 10px; font-size: clamp(42px, 6vw, 78px); line-height: .9; letter-spacing: -.075em; }
+.hero p, .notice p { max-width: 62ch; color: var(--muted); line-height: 1.55; }
+.eyebrow { color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }
+.metric { display: grid; gap: 8px; min-height: 112px; padding: 16px; background: #1b1b1d; border: 1px solid var(--line); }
+.metric span { color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.metric strong { color: var(--citron); font-size: clamp(34px, 5vw, 58px); line-height: .9; letter-spacing: -.06em; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.panel, .notice { min-width: 0; padding: 20px; background: #1b1b1d; border: 1px solid var(--line); }
+.wide { grid-column: 1 / -1; }
+.panel h2 { margin: 8px 0 14px; font-size: clamp(26px, 3vw, 38px); line-height: 1; letter-spacing: -.05em; }
+.list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.list li { display: grid; gap: 4px; min-height: 52px; padding: 11px 12px; border-left: 3px solid var(--rose); background: #242427; }
+.list strong { overflow-wrap: anywhere; }
+.list span, .muted, .status { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.error { margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--rose); background: #3a1d28; color: #ffdce4; }
+.status { padding: 22px 0; }
+
+@media (max-width: 700px) {
+  .main { padding: 18px 12px calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .hero { display: grid; align-items: start; gap: 16px; }
+  .hero h1, .notice h1 { font-size: clamp(40px, 13vw, 64px); }
+  .hero .sir-btn { width: 100%; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .metric { min-height: 94px; padding: 13px; }
+  .metric strong { font-size: 38px; }
+  .grid { grid-template-columns: 1fr; }
+  .wide { grid-column: auto; }
+  .panel, .notice { padding: 15px; }
+}

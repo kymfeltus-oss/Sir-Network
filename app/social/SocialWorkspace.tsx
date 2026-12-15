@@ -4,7 +4,7 @@ import { FormEvent, type CSSProperties, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SirIcon, type SirIconName } from '../_sir/icons';
-import { useSirSession } from '../_sir/session';
+import { canAdmin, useSirSession } from '../_sir/session';
 import { SiteFooter, SiteHeader } from '../_sir/SiteShell';
 import styles from './SocialWorkspace.module.css';
 
@@ -199,6 +199,7 @@ export default function SocialWorkspace() {
     <nav className={styles.rail} aria-label="Primary navigation">
       <Link className={styles.railBrand} href="/">SIR<span className="sir-dot">.</span> NETWORK</Link>
       {railItems.map(item => <Link key={item.href} className={item.desktopOnly ? styles.desktopOnly : ''} href={item.href} title={item.label} aria-current={item.view === view ? 'page' : undefined}><SirIcon name={item.icon} /><span className={styles.railLabel}>{item.label}</span></Link>)}
+      {canAdmin(session.user) ? <Link href="/admin" title="Admin"><SirIcon name="studio" /><span className={styles.railLabel}>Admin</span></Link> : null}
     </nav>
     <main className={styles.page} id="main" tabIndex={-1}>
       <div className={styles.heading}><div><div className={styles.eyebrow}>SIR. NETWORK / THE SOCIAL STRIP</div><h1>{tabs.find(([key]) => key === view)?.[1]}<span className="sir-dot">.</span></h1></div><p>Black church news, gospel conversation, culture, commentary, gossip, and the secular stories shaping the moment.</p></div>

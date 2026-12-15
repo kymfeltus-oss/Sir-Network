@@ -125,7 +125,7 @@
 @media (max-width: 700px) {
   .wrap { padding: 12px 12px calc(100px + env(safe-area-inset-bottom, 0px)); }
   .shell { gap: 11px; }
-  .kicker { padding-bottom: 7px; font-size: 9px; }
+  .kicker { flex-wrap: wrap; padding-bottom: 7px; font-size: 9px; }
   .ticker { min-height: 36px; }
   .tickerLabel { padding: 8px; font-size: 9px; }
   .tickerTrack { gap: 16px; font-size: 11px; }
@@ -152,6 +152,8 @@
   .venue { min-height: 76px; }
   .grid { grid-template-columns: 1fr; }
   .panel { padding: 16px; }
+  .chips { flex-wrap: wrap; overflow: visible; }
+  .chips .sir-chip { flex: 1 1 auto; }
 }
 @media (max-width: 374px) { .records { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .sign:hover { transform: none; } .pulse { animation: none; } }

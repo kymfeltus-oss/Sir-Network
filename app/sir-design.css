@@ -33,9 +33,9 @@ body {
   min-height: 100dvh;
   background: var(--district);
   color: var(--paper);
-  font: 15px/1.45 Arial, Helvetica, sans-serif;
+  font: 16px/1.5 Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
+  overflow-x: hidden;
 }
 button, input, textarea, select { font: inherit; }
 button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -71,7 +71,7 @@ img, video, svg { max-width: 100%; }
 .sir-btn-rose { background: var(--rose); color: var(--ink); border-color: var(--rose); }
 .sir-btn-ink { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .sir-btn-out { background: transparent; color: inherit; border-color: currentColor; }
-.sir-btn-small { padding: 8px 11px; min-height: 42px; font-size: 13px; }
+.sir-btn-small { padding: 8px 11px; min-height: 44px; font-size: 13px; }
 .sir-btn:hover:not(:disabled) { filter: brightness(1.06); }
 
 /* Original pill chips */

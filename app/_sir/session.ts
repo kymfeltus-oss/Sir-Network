@@ -26,3 +26,8 @@ export function canProduce(user: SirUser | null) {
   const role = String(user?.role || '').toLowerCase();
   return Boolean(user?.admin) || ['admin', 'owner', 'producer'].includes(role);
 }
+
+/** Frontend visibility hint only; /api/admin enforces the admin flag server-side. */
+export function canAdmin(user: SirUser | null) {
+  return Boolean(user?.admin);
+}

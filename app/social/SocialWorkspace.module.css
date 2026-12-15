@@ -90,7 +90,7 @@
 .media { display: block; width: 100%; max-height: 520px; object-fit: contain; background: #080808; }
 .mediaGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 2px; background: #080808; }
 .postActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
-.postActions button { min-height: 38px; padding: 8px 10px; border: 1px solid #4b4b50; border-radius: 3px; background: transparent; color: var(--paper); font-size: 12px; }
+.postActions button { min-height: 44px; padding: 8px 10px; border: 1px solid #4b4b50; border-radius: 3px; background: transparent; color: var(--paper); font-size: 12px; }
 .postActions button.active { border-color: var(--citron); color: var(--citron); }
 
 /* .soc-poll */
@@ -103,7 +103,7 @@
 .personList { display: grid; gap: 9px; }
 .person { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .person:last-child { border-bottom: 0; }
-.personName { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.personName { display: flex; min-height: 44px; flex: 1; min-width: 0; align-items: center; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .personName strong, .personName small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .personName strong { font-size: 14px; }
 .personName small { margin-top: 3px; color: var(--muted); font-size: 12px; }
@@ -178,7 +178,7 @@
   .postHeader { padding-inline: 14px; }
   .postTitle, .postBody, .poll { margin-left: 14px; margin-right: 14px; }
   .postActions { gap: 5px; padding: 9px; }
-  .postActions button { padding: 8px; font-size: 11px; }
+  .postActions button { min-height: 44px; padding: 8px; font-size: 11px; }
   .compose { padding: 15px; }
   .compose h2 { font-size: 25px; }
   .person { grid-template-columns: auto minmax(0, 1fr); }
@@ -186,4 +186,6 @@
   .shorts { grid-template-columns: 1fr; }
   .metric { padding: 12px; }
   .bubble { max-width: 92%; }
+  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; overflow: visible; padding-bottom: 4px; }
+  .tab { width: 100%; min-height: 48px; padding: 8px 6px; font-size: 12px; line-height: 1.15; white-space: normal; }
 }

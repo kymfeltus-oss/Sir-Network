@@ -34,10 +34,10 @@
 
 /* .mux-live-chat: the original paper chat card */
 .chat { display: grid; gap: 12px; background: var(--paper); border-color: #d8d6d0; color: var(--ink); --muted: #646460; }
-.chatHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.chatHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .chatHead .eyebrow { color: var(--ink); }
 .chatHead h2 { margin: 3px 0 0; font-size: 22px; letter-spacing: -.04em; }
-.chatState { padding: 7px 10px; border: 1px solid #d8d6d0; font-size: 10px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
+.chatState { display: inline-flex; align-items: center; min-height: 44px; padding: 7px 10px; border: 1px solid #d8d6d0; font-size: 10px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
 .chatList { display: grid; align-content: start; gap: 8px; min-height: 72px; max-height: 360px; overflow: auto; padding: 10px; background: #fff; border: 1px solid #d8d6d0; }
 .message { display: grid; gap: 3px; padding: 9px; border-bottom: 1px solid #d8d6d0; font-size: 14px; }
 .message strong { color: var(--ink); font-size: 12px; }

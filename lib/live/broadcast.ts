@@ -2,25 +2,27 @@ import { randomUUID } from "node:crypto";
 import { dbAll, dbRun, type DbRow } from "@/lib/db";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
 import type { LiveStreamState, OwnerPublisherSession, PreflightCheck, PublishMode } from "@/lib/live/types";
+import { resolveVmixApiBaseUrl } from "@/lib/owner/vmix/config";
 
 export type GoLiveMode = Exclude<PublishMode, "none">;
 
-function vmixUrl(): string | null {
-  const raw = process.env.VMIX_API_BASE_URL?.trim();
-  if (!raw) return null;
+function vmixApiUrl(command?: string): string | null {
+  const base = resolveVmixApiBaseUrl();
+  if (!base) return null;
   try {
-    const url = new URL(raw);
-    return url.toString().replace(/\/$/, "");
+    const url = new URL(base);
+    if (command) url.searchParams.set("Function", command);
+    return url.toString();
   } catch {
     return null;
   }
 }
 
 async function vmixCommand(command: "StartStreaming" | "StopStreaming"): Promise<{ ok: boolean; detail: string }> {
-  const base = vmixUrl();
-  if (!base) return { ok: false, detail: "vMix control is not configured." };
+  const url = vmixApiUrl(command);
+  if (!url) return { ok: false, detail: "vMix control is not configured." };
   try {
-    const response = await fetch(`${base}/api/?Function=${command}`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
     if (!response.ok) return { ok: false, detail: `vMix returned HTTP ${response.status}.` };
     return { ok: true, detail: `vMix ${command} accepted.` };
   } catch {
@@ -29,10 +31,10 @@ async function vmixCommand(command: "StartStreaming" | "StopStreaming"): Promise
 }
 
 async function vmixReportsStreaming(): Promise<boolean> {
-  const base = vmixUrl();
-  if (!base) return false;
+  const url = vmixApiUrl();
+  if (!url) return false;
   try {
-    const response = await fetch(`${base}/api/`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
     if (!response.ok) return false;
     const body = await response.text();
     return /<streaming>\s*(true|1)\s*<\/streaming>/i.test(body) || /streaming\s*=\s*["']true["']/i.test(body);
@@ -86,8 +88,12 @@ export async function buildPreflight(mode: GoLiveMode): Promise<PreflightCheck[]
   checks.push({
     id: "primary-feed",
     label: "Primary HLS feed",
-    status: probe.reachable ? "pass" : "fail",
-    detail: probe.reachable ? "Primary HLS manifest is reachable." : probe.detail,
+    status: probe.reachable || mode === "rtmp_encoder" ? (probe.reachable ? "pass" : "warn") : "fail",
+    detail: probe.reachable
+      ? "Primary HLS manifest is reachable."
+      : mode === "rtmp_encoder"
+        ? "HLS manifest is not live yet; it will be checked again after vMix starts."
+        : probe.detail,
   });
   const backup = configuredBackup(state);
   if (backup) {
@@ -97,12 +103,12 @@ export async function buildPreflight(mode: GoLiveMode): Promise<PreflightCheck[]
     checks.push({ id: "backup-feed", label: "Backup HLS feed", status: "warn", detail: "No backup HLS feed is configured." });
   }
   if (mode === "rtmp_encoder") {
-    const base = vmixUrl();
-    if (!base) {
+    const url = vmixApiUrl();
+    if (!url) {
       checks.push({ id: "encoder", label: "Encoder control", status: "fail", detail: "vMix control is not configured." });
     } else {
       try {
-        const response = await fetch(`${base}/api/`, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
+        const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(7_000) });
         checks.push({ id: "encoder", label: "Encoder control", status: response.ok ? "pass" : "fail", detail: response.ok ? "vMix control endpoint is reachable." : `vMix returned HTTP ${response.status}.` });
       } catch {
         checks.push({ id: "encoder", label: "Encoder control", status: "fail", detail: "vMix control endpoint is unreachable." });
@@ -135,6 +141,11 @@ export async function runGoLive(mode: GoLiveMode, actor: string): Promise<{ ok: 
     if (!(await waitForVmixStreaming())) {
       await vmixCommand("StopStreaming");
       return { ok: false, state, message: "vMix did not confirm an active stream after start." };
+    }
+    const playbackProbe = await probeHlsManifest(primary);
+    if (!playbackProbe.reachable) {
+      await vmixCommand("StopStreaming");
+      return { ok: false, state, message: `vMix is streaming, but the primary HLS playback check failed: ${playbackProbe.detail}` };
     }
   }
 

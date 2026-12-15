@@ -113,9 +113,27 @@ export async function updateLiveState(patch: Record<string, unknown>): Promise<L
   return ensureLiveState();
 }
 
+function configuredUrl(value: string | undefined) {
+  const clean = value?.trim();
+  return clean && clean !== "https://mux.com" ? clean : null;
+}
+
+function muxPlaybackUrl() {
+  const playbackId = process.env.MUX_PRIMARY_PLAYBACK_ID?.trim() || process.env.MUX_PLAYBACK_ID?.trim();
+  return playbackId ? `https://stream.mux.com/${encodeURIComponent(playbackId)}.m3u8` : null;
+}
+
 export function configuredFeedUrls(): { primary: string | null; backup: string | null } {
-  const primary = process.env.SIR_LIVE_PRIMARY_HLS_URL?.trim() || process.env.NEXT_PUBLIC_HLS_STREAM_URL?.trim() || null;
-  const backup = process.env.SIR_LIVE_BACKUP_HLS_URL?.trim() || process.env.ATTENDEE_BACKUP_HLS_URL?.trim() || null;
+  const primary = configuredUrl(process.env.SIR_LIVE_PRIMARY_HLS_URL)
+    || configuredUrl(process.env.PRIMARY_HLS_PLAYBACK_URL)
+    || muxPlaybackUrl()
+    || configuredUrl(process.env.NEXT_PUBLIC_HLS_STREAM_URL)
+    || configuredUrl(process.env.ATTENDEE_PLAYBACK_HLS_URL)
+    || null;
+  const backup = configuredUrl(process.env.SIR_LIVE_BACKUP_HLS_URL)
+    || configuredUrl(process.env.BACKUP_HLS_PLAYBACK_URL)
+    || configuredUrl(process.env.ATTENDEE_BACKUP_HLS_URL)
+    || null;
   return { primary, backup };
 }
 

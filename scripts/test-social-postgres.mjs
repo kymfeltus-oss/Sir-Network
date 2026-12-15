@@ -58,7 +58,20 @@ try {
     if (message?.id) await sql`DELETE FROM message_reports WHERE message_id=${message.id}`;
     await sql`DELETE FROM direct_messages WHERE sender IN (${userA.id},${userB.id}) OR recipient IN (${userA.id},${userB.id})`;
     await sql`DELETE FROM social_notices WHERE actor IN (${userA.id},${userB.id}) OR recipient IN (${userA.id},${userB.id})`;
-    if (record?.id) await sql`DELETE FROM records WHERE id=${record.id}`;
+    await sql`DELETE FROM message_preferences WHERE user_id IN (${userA.id},${userB.id})`;
+    await sql`DELETE FROM social_follow_requests WHERE requester IN (${userA.id},${userB.id}) OR target IN (${userA.id},${userB.id})`;
+    if (circle?.id) {
+      await sql`DELETE FROM social_circle_members WHERE circle_id=${circle.id} OR user_id IN (${userA.id},${userB.id})`;
+      await sql`DELETE FROM social_circles WHERE id=${circle.id}`;
+    }
+    await sql`DELETE FROM social_media WHERE owner IN (${userA.id},${userB.id})`;
+    if (record?.id) {
+      await sql`DELETE FROM social_story_views WHERE story_id=${record.id} OR user_id IN (${userA.id},${userB.id})`;
+      await sql`DELETE FROM social_schedule WHERE record_id=${record.id}`;
+      await sql`DELETE FROM social_votes WHERE record_id=${record.id} OR user_id IN (${userA.id},${userB.id})`;
+      await sql`DELETE FROM social_details WHERE record_id=${record.id}`;
+      await sql`DELETE FROM records WHERE id=${record.id}`;
+    }
     await sql`DELETE FROM users WHERE id IN (${userA.id},${userB.id})`;
   }
   await sql.end({ timeout: 5 });

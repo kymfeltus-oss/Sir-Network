@@ -62,9 +62,16 @@ export function requestSessionToken(request: Request) {
 
 function localAuthBypassEnabled(request: Request) {
   const configured = String(process.env.DEV_AUTH_BYPASS || process.env.SIR_LOCAL_AUTH_BYPASS || '').toLowerCase();
-  if (!['1', 'true'].includes(configured) || process.env.VERCEL === '1') return false;
+  if (!['1', 'true'].includes(configured)) return false;
   const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().split(':')[0].toLowerCase();
-  return ['localhost', '127.0.0.1', '::1', 'sir-network.internal'].includes(host);
+  const localHosts = ['localhost', '127.0.0.1', '::1', 'sir-network.internal'];
+  if (process.env.VERCEL !== '1') return localHosts.includes(host);
+  if (!['1', 'true'].includes(String(process.env.DEV_AUTH_BYPASS || '').toLowerCase())) return false;
+  try {
+    return new URL(String(process.env.SIR_ORIGIN || '')).hostname.toLowerCase() === host;
+  } catch {
+    return false;
+  }
 }
 
 async function localTestUser() {

@@ -11,6 +11,12 @@ const MEDIA_ID = /^[a-zA-Z0-9_-]{20,80}$/;
 export type SocialFormat = 'text' | 'photo' | 'video' | 'audio' | 'poll' | 'story' | 'reel';
 export type MessageMode = 'off' | 'following' | 'all';
 
+export function validateSocialPost(format: string, media: string, visibility: string, state: string) {
+  if (!['text', 'photo', 'video', 'audio', 'poll', 'story', 'reel'].includes(format) || !['public', 'members', 'circle'].includes(visibility) || !['draft', 'published'].includes(state)) throw new Error('Invalid social content settings.');
+  if (['photo', 'video', 'audio', 'story', 'reel'].includes(format) && !media) throw new Error('Upload media before publishing this format.');
+  if (format === 'story' && (visibility !== 'public' || state !== 'published')) throw new Error('Stories publish publicly and immediately.');
+}
+
 function boundedLimit(value: unknown, fallback = SOCIAL_PAGE_LIMIT) {
   const parsed = Number(value || fallback);
   return Math.min(50, Math.max(1, Number.isFinite(parsed) ? Math.floor(parsed) : fallback));

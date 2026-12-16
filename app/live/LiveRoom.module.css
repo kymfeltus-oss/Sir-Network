@@ -257,6 +257,21 @@
   pointer-events: none;
 }
 
+.socialOverlay {
+  position: absolute;
+  top: clamp(104px, 15vh, 170px);
+  right: max(14px, env(safe-area-inset-right, 0px));
+  z-index: 7;
+  width: min(360px, calc(100% - 28px));
+  max-height: calc(100dvh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+
+.socialOverlay > div { width: 100%; }
+
 @media (max-width: 700px) {
   .liveChrome {
     inset-inline: max(10px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-right, 0px));
@@ -273,6 +288,12 @@
   .ownerLink { display: none; }
   .notice { top: 132px; }
   .sourcePill { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  .socialOverlay {
+    top: 132px;
+    right: max(10px, env(safe-area-inset-right, 0px));
+    width: min(340px, calc(100% - 20px));
+    max-height: calc(100dvh - 210px);
+  }
 }
 
 @media (max-width: 380px) {

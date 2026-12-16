@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { handleError } from '@/lib/http';
 import { deleteOwnedRecord, findRecord } from '@/lib/sir';
+import { saveRecord } from '@/lib/record-api';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +17,6 @@ export async function GET(request: Request, context: { params: Promise<{ rid: st
 
 export async function PUT(request: Request, context: { params: Promise<{ rid: string }> }) {
   const { rid } = await context.params;
-  const { saveRecord } = await import('../route');
   return saveRecord(request, Number(rid));
 }
 

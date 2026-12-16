@@ -4,7 +4,7 @@ import { dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson, safeUrl, text } from '@/lib/http';
 import { authRequired } from '@/lib/http';
 import { deleteOwnedRecord, findRecord, socialItem } from '@/lib/sir';
-import { validateSocialPost } from '../route';
+import { validateSocialPost } from '@/lib/social';
 
 export const runtime = 'nodejs';
 

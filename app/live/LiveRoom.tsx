@@ -8,9 +8,10 @@ import DirectCameraViewer from "./players/DirectCameraViewer";
 import HlsViewer from "./players/HlsViewer";
 import GuestStage from "./GuestStage";
 import LiveOverlay from "./overlay/LiveOverlay";
+import LiveSocialPanel from "../../components/live-social/LiveSocialPanel";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
-type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; mediaChannel: string | null };
+type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
@@ -24,6 +25,7 @@ export default function LiveRoom() {
   const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
   const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
+  const [hostHandle, setHostHandle] = useState<string | null>(null);
   // The player currently on screen, so a refresh whose sub-request fails can keep it instead of dropping it.
   const playbackUrlRef = useRef<string | null>(null);
   const cameraChannelRef = useRef<string | null>(null);
@@ -94,6 +96,7 @@ export default function LiveRoom() {
   useEffect(() => {
     if (!live) {
       setGuest(null);
+      setHostHandle(null);
       return;
     }
     let cancelled = false;
@@ -101,7 +104,10 @@ export default function LiveRoom() {
       const response = await fetch("/api/live/session", { cache: "no-store" }).catch(() => null);
       if (!response?.ok || cancelled) return;
       const body = await response.json().catch(() => ({})) as { participants?: LiveGuestParticipant[] };
-      const next = (body.participants ?? []).find((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel) ?? null;
+      const participants = body.participants ?? [];
+      const host = participants.find((participant) => participant.role === "host");
+      setHostHandle(host?.handle ?? null);
+      const next = participants.find((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel) ?? null;
       setGuest(next);
     };
     void loadGuest();
@@ -146,6 +152,7 @@ export default function LiveRoom() {
               {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}
               <div className={styles.sourcePill}>{live ? `${state?.playbackStatus || "ready"} · ${sourceLabel}` : state ? "Offline" : "Connecting…"}</div>
+              {live ? <aside className={styles.socialOverlay} aria-label="Live social controls"><LiveSocialPanel hostHandle={hostHandle ?? undefined} liveUrl="/live" showModeration={owner} /></aside> : null}
             </div>
           </section>
         </div>

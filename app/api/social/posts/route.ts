@@ -7,13 +7,6 @@ import { listRecords } from '@/lib/sir';
 
 export const runtime = 'nodejs';
 
-// Legacy social post rules: known formats only, media formats need a media URL, Stories are public and immediate.
-export function validateSocialPost(format: string, media: string, visibility: string, state: string) {
-  if (!['text', 'photo', 'video', 'audio', 'poll', 'story', 'reel'].includes(format) || !['public', 'members', 'circle'].includes(visibility) || !['draft', 'published'].includes(state)) throw new Error('Invalid social content settings.');
-  if (['photo', 'video', 'audio', 'story', 'reel'].includes(format) && !media) throw new Error('Upload media before publishing this format.');
-  if (format === 'story' && (visibility !== 'public' || state !== 'published')) throw new Error('Stories publish publicly and immediately.');
-}
-
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;

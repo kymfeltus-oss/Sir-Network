@@ -1,98 +1,286 @@
-/* THE LIVE DISTRICT — the original SIR. NETWORK watch district (f542b2b body.watch / .watch-banner / #live.mux-live-shell / .mux-live-chat). */
-.page { --line: #343438; --muted: #b2b2b6; min-height: 100vh; background: var(--district); color: var(--paper); }
-.wrap { width: 100%; max-width: 1360px; margin-inline: auto; padding: 22px clamp(16px, 2.15vw, 26px) calc(110px + env(safe-area-inset-bottom, 0px)); }
-.wrap:focus { outline: none; }
-.shell { display: grid; gap: 14px; margin: 0 0 24px; min-width: 0; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.eyebrow, .kicker { color: var(--citron); font-size: 10px; font-weight: 800; letter-spacing: .19em; text-transform: uppercase; }
+.page {
+  --line: rgb(255 255 255 / 22%);
+  --muted: rgb(255 255 255 / 68%);
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  width: 100vw;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #050508;
+  color: var(--paper);
+}
 
-/* .watch-title / .mux-live-header */
-.liveHeader { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 8px 0 10px; }
-.heading { margin: 10px 0; font-size: clamp(48px, 8vw, 112px); font-weight: 900; line-height: .83; letter-spacing: -.085em; }
-.copy { max-width: 620px; margin: 6px 0; color: #b9b9bd; }
-.status { display: inline-flex; flex: none; align-items: center; min-height: 32px; padding: 5px 10px; border: 1px solid #555; border-radius: 999px; color: #ddd; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
-.status.onAir { background: var(--citron); border-color: var(--citron); color: var(--ink); }
+.wrap,
+.shell,
+.layout,
+.panel,
+.playerViewport {
+  width: 100%;
+  height: 100%;
+}
 
-.layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, .7fr); gap: 14px; align-items: start; }
-.layoutSingle { grid-template-columns: minmax(0, 1fr); }
-.panel { min-width: 0; padding: 18px; background: #18181b; border: 1px solid #36363a; }
-.meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
-.meta h2 { margin: 7px 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.05em; }
-.liveBadge { display: inline-flex; align-items: center; gap: 8px; color: #ff9ab0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.liveBadge i { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 10px var(--rose); }
-.muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.wrap {
+  margin: 0;
+  padding: 0;
+}
 
-/* .live-stage */
-.playerShell { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #090909; border: 1px solid #3c3c42; }
-.video, .cameraVideo { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; filter: saturate(1.18) contrast(1.04) brightness(1.02); }
-.stageMessage { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--paper); background: radial-gradient(circle at 66% 40%, #ff41687a 0 2%, transparent 18%), radial-gradient(circle at 37% 58%, #d8fa8230 0 1%, transparent 20%), linear-gradient(135deg, #35232c 0%, #17171a 42%, #2a3030 100%); }
+.shell,
+.layout {
+  display: block;
+}
+
+.panel {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  background: #050508;
+}
+
+.playerViewport {
+  position: relative;
+  overflow: hidden;
+  background: #050508;
+}
+
+/* The existing media components remain untouched. Their root stage is made immersive by this
+   presentation wrapper only, so signaling, playback and reconnect behavior stay identical. */
+.playerViewport > div {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.playerViewport > div > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.skip {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  left: max(10px, env(safe-area-inset-left, 0px));
+  z-index: 100;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 9px 13px;
+  transform: translateY(-160%);
+  background: #050508;
+  border: 2px solid var(--citron);
+  color: var(--paper);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.skip:focus { transform: none; }
+
+.liveChrome {
+  position: absolute;
+  inset: max(14px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) auto max(14px, env(safe-area-inset-left, 0px));
+  z-index: 8;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  pointer-events: none;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 80%);
+}
+
+.liveChrome > * { pointer-events: auto; }
+
+.backButton {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 50%;
+  background: rgb(5 5 8 / 68%);
+  color: var(--paper);
+  font-size: 22px;
+  line-height: 1;
+  text-decoration: none;
+  backdrop-filter: blur(12px);
+}
+
+.backButton:hover,
+.backButton:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+
+.identity { min-width: 0; }
+
+.eyebrow {
+  color: var(--citron);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .19em;
+  text-transform: uppercase;
+}
+
+.heading {
+  max-width: min(52vw, 720px);
+  margin: 5px 0 0;
+  overflow: hidden;
+  font-size: clamp(22px, 3vw, 42px);
+  font-weight: 900;
+  line-height: .95;
+  letter-spacing: -.065em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy {
+  max-width: 50ch;
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.chromeActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+  max-width: min(42vw, 460px);
+}
+
+.status,
+.viewerPill,
+.ownerLink,
+.sourcePill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 999px;
+  background: rgb(5 5 8 / 72%);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+  backdrop-filter: blur(12px);
+}
+
+.status.onAir {
+  background: var(--citron);
+  border-color: var(--citron);
+  color: var(--ink);
+}
+
+.viewerPill { color: rgb(255 255 255 / 78%); }
+.ownerLink:hover,
+.ownerLink:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+
+.playerShell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #090909;
+}
+
+.stageMessage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: var(--paper);
+  text-align: center;
+  background: radial-gradient(circle at 66% 40%, #ff41687a 0 2%, transparent 18%), radial-gradient(circle at 37% 58%, #d8fa8230 0 1%, transparent 20%), linear-gradient(135deg, #35232c 0%, #17171a 42%, #2a3030 100%);
+}
+
 .stageMessage strong { display: block; margin-bottom: 8px; font-size: clamp(24px, 4vw, 48px); letter-spacing: -.06em; }
 .stageMessage span { display: block; color: #c6c6ca; font-size: 13px; }
-.stageNote { position: absolute; top: 10px; left: 10px; z-index: 3; max-width: calc(100% - 20px); padding: 5px 8px; background: #151515e8; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
-.audioButton { position: absolute; bottom: 58px; left: 50%; z-index: 4; min-height: 44px; padding: 11px 16px; transform: translateX(-50%); border: 0; border-radius: 3px; background: var(--citron); color: var(--ink); font-weight: 800; }
-.notice { margin-top: 12px; padding: 12px; border-left: 3px solid var(--rose); background: #29292b; color: var(--paper); font-size: 13px; line-height: 1.5; }
-.statusLine { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 
-/* .mux-live-chat: the original paper chat card */
-.chat { display: grid; gap: 12px; background: var(--paper); border-color: #d8d6d0; color: var(--ink); --muted: #646460; }
-.chatHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.chatHead .eyebrow { color: var(--ink); }
-.chatHead h2 { margin: 3px 0 0; font-size: 22px; letter-spacing: -.04em; }
-.chatState { display: inline-flex; align-items: center; min-height: 44px; padding: 7px 10px; border: 1px solid #d8d6d0; font-size: 10px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
-.chatList { display: grid; align-content: start; gap: 8px; min-height: 72px; max-height: 360px; overflow: auto; padding: 10px; background: #fff; border: 1px solid #d8d6d0; }
-.message { display: grid; gap: 3px; padding: 9px; border-bottom: 1px solid #d8d6d0; font-size: 14px; }
-.message strong { color: var(--ink); font-size: 12px; }
-.message p { overflow-wrap: anywhere; line-height: 1.4; }
-.chatForm { display: flex; flex-wrap: wrap; gap: 8px; }
-.input { flex: 1; min-width: 0; min-height: 45px; padding: 12px; border: 1px solid #aba89e; border-radius: 2px; background: #fff; color: var(--ink); font-size: 16px; }
-
-/* .watch-banner — the Live District identity */
-.banner { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 47%); align-items: center; min-height: 340px; margin: 8px 0 20px; overflow: hidden; background: var(--district); border: 1px solid #35353a; }
-.bannerCopy { position: relative; z-index: 2; min-width: 0; padding: clamp(24px, 4.5vw, 64px); }
-.bannerCopy .kicker { margin-bottom: 18px; }
-.bannerCopy .kicker::before { content: ''; display: inline-block; width: 24px; height: 2px; margin-right: 10px; background: var(--citron); vertical-align: middle; }
-.banner h2 { margin: 0 0 20px; font-size: clamp(68px, 9vw, 136px); font-weight: 900; line-height: .82; letter-spacing: -.085em; overflow-wrap: normal; }
-.line { display: block; color: var(--citron); }
-.bannerCopy p { max-width: 34ch; margin: 0 0 24px; color: #e0dfdc; font-size: clamp(14px, 1.5vw, 19px); }
-.bannerArt { position: relative; display: flex; align-self: stretch; align-items: center; justify-content: center; min-width: 0; background: #080808; }
-.bannerArt img { display: block; width: 100%; height: auto; max-height: 510px; object-fit: contain; }
-.bannerIndex { position: absolute; top: 12px; right: 12px; padding: 7px 10px; background: #151515e8; border: 1px solid #ffffff30; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
-
-@media (min-width: 1200px) { .wrap { padding-bottom: 60px; } }
-@media (max-width: 800px) {
-  .layout { grid-template-columns: 1fr; }
-  .liveHeader { flex-direction: column; align-items: flex-start; }
+.guestStage {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
 }
+
+.notice {
+  position: absolute;
+  top: clamp(112px, 16vh, 180px);
+  left: max(14px, env(safe-area-inset-left, 0px));
+  z-index: 6;
+  max-width: min(460px, calc(100% - 28px));
+  padding: 10px 13px;
+  border-left: 3px solid var(--rose);
+  background: rgb(8 8 10 / 76%);
+  color: var(--paper);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+}
+
+.errorNotice {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  left: max(14px, env(safe-area-inset-left, 0px));
+  z-index: 6;
+  padding: 9px 12px;
+  border: 1px solid rgb(255 79 123 / 60%);
+  border-radius: 10px;
+  background: rgb(8 8 10 / 82%);
+  color: #ffd1dc;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.sourcePill {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  color: rgb(255 255 255 / 68%);
+  font-size: 9px;
+  letter-spacing: .1em;
+  pointer-events: none;
+}
+
 @media (max-width: 700px) {
-  .wrap { padding: 15px 12px calc(94px + env(safe-area-inset-bottom, 0px)); }
-  .heading { font-size: clamp(44px, 13vw, 72px); }
-  .copy { font-size: 13px; }
-  .panel { padding: 14px; }
-  .meta { flex-direction: column; }
-  .banner { grid-template-columns: 1fr; min-height: 0; margin: 0 0 14px; }
-  .bannerArt { grid-row: 1; }
-  .bannerArt img { max-height: none; aspect-ratio: 1; object-fit: contain; }
-  .bannerCopy { padding: 23px 18px 25px; }
-  .bannerCopy .kicker { margin-bottom: 14px; font-size: 9px; }
-  .banner h2 { margin-bottom: 14px; font-size: clamp(60px, 17vw, 100px); }
-  .bannerCopy p { margin-bottom: 16px; font-size: 14px; }
-  .bannerIndex { font-size: 9px; }
-}
-/* Branded mobile live frame around the real video while live. The video box sits a few frame pixels
-   under the frame's opening (measured on the 941x1672 artwork) so no edge shows. */
-@media (max-width: 600px) {
-  .framed .playerShell {
-    --frame-video-top: 20.45%;
-    --frame-video-right: 4.36%;
-    --frame-video-bottom: 3.53%;
-    --frame-video-left: 4.36%;
-    display: block;
-    aspect-ratio: 941 / 1672;
-    border: 0;
-    background: transparent;
+  .liveChrome {
+    inset-inline: max(10px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-right, 0px));
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 9px;
   }
-  .framed .playerShell::after { content: ''; position: absolute; inset: 0; z-index: 2; background: url('/assets/sir-live-birthday-frame-mobile.webp') center / 100% 100% no-repeat; pointer-events: none; }
-  .framed .video, .framed .cameraVideo { position: absolute; inset: var(--frame-video-top) var(--frame-video-right) var(--frame-video-bottom) var(--frame-video-left); z-index: 1; width: auto; height: auto; border-radius: 4.6% / 3.1%; object-fit: cover; }
-  .framed .stageNote { top: 23.5%; left: 7%; max-width: 86%; }
-  .framed .audioButton { bottom: 16%; }
+
+  .backButton { width: 38px; height: 38px; }
+  .eyebrow { font-size: 8px; letter-spacing: .14em; }
+  .heading { max-width: 70vw; font-size: clamp(20px, 6vw, 30px); }
+  .copy { max-width: 34ch; font-size: 11px; }
+  .chromeActions { grid-column: 2; justify-content: flex-start; max-width: none; }
+  .status, .viewerPill, .ownerLink { min-height: 28px; padding: 5px 8px; font-size: 9px; }
+  .ownerLink { display: none; }
+  .notice { top: 132px; }
+  .sourcePill { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 380px) {
+  .copy { display: none; }
+  .notice { top: 106px; }
+  .sourcePill { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * { scroll-behavior: auto; }
 }

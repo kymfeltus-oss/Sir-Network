@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
-import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
 import DirectCameraViewer from "./players/DirectCameraViewer";
 import HlsViewer from "./players/HlsViewer";
@@ -16,31 +15,65 @@ type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admit
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
 export default function LiveRoom() {
-  const session = useSirSession(); const owner = canProduce(session.user);
-  const [state, setState] = useState<LiveState | null>(null); const [playbackUrl, setPlaybackUrl] = useState<string | null>(null); const [cameraChannel, setCameraChannel] = useState<string | null>(null); const [loadError, setLoadError] = useState(""); const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]); const [viewerCount, setViewerCount] = useState<number | null>(null); const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
+  const session = useSirSession();
+  const owner = canProduce(session.user);
+  const [state, setState] = useState<LiveState | null>(null);
+  const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
+  const [cameraChannel, setCameraChannel] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]);
+  const [viewerCount, setViewerCount] = useState<number | null>(null);
+  const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
   // The player currently on screen, so a refresh whose sub-request fails can keep it instead of dropping it.
-  const playbackUrlRef = useRef<string | null>(null); const cameraChannelRef = useRef<string | null>(null);
+  const playbackUrlRef = useRef<string | null>(null);
+  const cameraChannelRef = useRef<string | null>(null);
+
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" }); if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
-      const next = await response.json() as LiveState; setState(next); setLoadError("");
+      const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" });
+      if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
+      const next = await response.json() as LiveState;
+      setState(next);
+      setLoadError("");
       // Work out the new playback target first and set it once at the end. Blanking it before the fetches made
       // React unmount the player on every 30-second refresh, dropping and reconnecting the viewer's video.
-      let nextGraphics: { type: string; content_primary: string; content_secondary?: string | null }[] = []; let nextPlaybackUrl: string | null = null; let nextCameraChannel: string | null = null;
-      if (next.isLive) { const production = await fetch("/api/live/production", { cache: "no-store" }); if (production.ok) nextGraphics = ((await production.json()) as { graphics?: { type: string; content_primary: string; content_secondary?: string | null }[] }).graphics ?? []; }
-      if (next.isLive && next.publishMode === "browser_camera") { const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }).catch(() => null); nextCameraChannel = camera?.ok ? (await camera.json() as { channel?: string | null }).channel ?? null : cameraChannelRef.current; }
-      else if (next.isLive) { const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }).catch(() => null); nextPlaybackUrl = manifest?.ok ? (await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null : playbackUrlRef.current; }
-      playbackUrlRef.current = nextPlaybackUrl; cameraChannelRef.current = nextCameraChannel;
-      setGraphics(nextGraphics); setPlaybackUrl(nextPlaybackUrl); setCameraChannel(nextCameraChannel);
+      let nextGraphics: { type: string; content_primary: string; content_secondary?: string | null }[] = [];
+      let nextPlaybackUrl: string | null = null;
+      let nextCameraChannel: string | null = null;
+      if (next.isLive) {
+        const production = await fetch("/api/live/production", { cache: "no-store" });
+        if (production.ok) nextGraphics = ((await production.json()) as { graphics?: { type: string; content_primary: string; content_secondary?: string | null }[] }).graphics ?? [];
+      }
+      if (next.isLive && next.publishMode === "browser_camera") {
+        const camera = await fetch("/api/stream/direct-camera", { cache: "no-store" }).catch(() => null);
+        nextCameraChannel = camera?.ok ? (await camera.json() as { channel?: string | null }).channel ?? null : cameraChannelRef.current;
+      } else if (next.isLive) {
+        const manifest = await fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }).catch(() => null);
+        nextPlaybackUrl = manifest?.ok ? (await manifest.json() as { playbackUrl?: string }).playbackUrl ?? null : playbackUrlRef.current;
+      }
+      playbackUrlRef.current = nextPlaybackUrl;
+      cameraChannelRef.current = nextCameraChannel;
+      setGraphics(nextGraphics);
+      setPlaybackUrl(nextPlaybackUrl);
+      setCameraChannel(nextCameraChannel);
     } catch (error) {
       // A failed refresh (network blip, server hiccup) keeps whatever is playing; the next successful refresh decides.
       setLoadError(error instanceof Error ? error.message : "Live state unavailable.");
     }
   }, []);
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 30000); return () => window.clearInterval(id); }, [load]);
+
+  useEffect(() => {
+    void load();
+    const id = window.setInterval(() => void load(), 30000);
+    return () => window.clearInterval(id);
+  }, [load]);
+
   const live = Boolean(state?.isLive);
   useEffect(() => {
-    if (!live) { setViewerCount(null); return; }
+    if (!live) {
+      setViewerCount(null);
+      return;
+    }
     const randomHex = (length: number) => { let value = ""; while (value.length < length) value += Math.random().toString(16).slice(2); return value.slice(0, length); };
     const viewerIdRef = { current: typeof window.crypto?.randomUUID === "function" ? window.crypto.randomUUID() : `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}` };
     let leaving = false;
@@ -57,8 +90,12 @@ export default function LiveRoom() {
     window.addEventListener("pagehide", leave);
     return () => { window.clearInterval(timer); window.removeEventListener("pagehide", leave); heartbeat(true); };
   }, [live]);
+
   useEffect(() => {
-    if (!live) { setGuest(null); return; }
+    if (!live) {
+      setGuest(null);
+      return;
+    }
     let cancelled = false;
     const loadGuest = async () => {
       const response = await fetch("/api/live/session", { cache: "no-store" }).catch(() => null);
@@ -71,40 +108,48 @@ export default function LiveRoom() {
     const timer = window.setInterval(() => void loadGuest(), 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [live]);
+
   const playing = live && Boolean(cameraChannel || playbackUrl);
   const guestChannel = guest?.mediaChannel ?? null;
-  const hostPlayer = cameraChannel ? <DirectCameraViewer channel={cameraChannel} framed={!guestChannel} onChannelUnavailable={load}><LiveOverlay /></DirectCameraViewer> : playbackUrl ? <HlsViewer url={playbackUrl} framed={!guestChannel}><LiveOverlay /></HlsViewer> : null;
-  const player = hostPlayer && guestChannel ? <GuestStage host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} /> : hostPlayer;
+  const hostPlayer = cameraChannel
+    ? <DirectCameraViewer channel={cameraChannel} framed={false} onChannelUnavailable={load}><LiveOverlay /></DirectCameraViewer>
+    : playbackUrl
+      ? <HlsViewer url={playbackUrl} framed={false}><LiveOverlay /></HlsViewer>
+      : null;
+  const player = hostPlayer && guestChannel
+    ? <GuestStage className={styles.guestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
+    : hostPlayer;
   const statusLabel = live ? "ON AIR" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
   const sourceLabel = state?.publishMode === "browser_camera" ? "browser camera" : state?.source || "offline";
+
   return <div className={styles.page}>
-    <SiteHeader session={session} returnTo="/live" />
+    <a className={styles.skip} href="#live-stage">Skip to live stage</a>
     <main className={styles.wrap} id="main" tabIndex={-1}>
-      <section id="live" className={`${styles.shell} ${playing ? styles.framed : ""}`} aria-labelledby="live-title">
-        <div className={styles.liveHeader}>
-          <div><span className={styles.eyebrow}>SIR. NETWORK / THE LIVE ROOM</span><h1 className={styles.heading} id="live-title">{state?.title || "The live room"}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{live ? "Live broadcast in progress." : "The broadcast is offline right now. The stage connects automatically when the live signal starts."}</p></div>
-          <span className={`${styles.status} ${live ? styles.onAir : ""}`}>{statusLabel}</span>
+      <section id="live" className={styles.shell} aria-labelledby="live-title">
+        <div className={styles.liveChrome}>
+          <Link className={styles.backButton} href="/" aria-label="Back to SIR. NETWORK home">←</Link>
+          <div className={styles.identity}>
+            <span className={styles.eyebrow}>SIR. NETWORK / LIVE</span>
+            <h1 className={styles.heading} id="live-title">{state?.title || "The live room"}<span className="sir-dot">.</span></h1>
+            <p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{live ? "Live broadcast in progress." : "The broadcast is offline right now."}</p>
+          </div>
+          <div className={styles.chromeActions}>
+            <span className={`${styles.status} ${live ? styles.onAir : ""}`} role="status">{statusLabel}</span>
+            <span className={styles.viewerPill}>{viewerCount == null ? "Viewers loading…" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"}`}</span>
+            {owner ? <Link className={styles.ownerLink} href="/owner/cockpit">Production Hub</Link> : null}
+          </div>
         </div>
-        <div className={`${styles.layout} ${styles.layoutSingle}`}>
-          <section className={styles.panel}>
-            <div className={styles.meta}><div><span className={styles.liveBadge}><i />{live ? "Live now" : state ? "Offline" : "Unavailable"}</span><h2>{live ? "Watch live." : "Waiting for the live signal."}</h2><p className={styles.muted}>{loadError || (state ? `${state.playbackStatus || "offline"} · source ${sourceLabel}` : "Connecting to the SIR live service…")}</p></div>{owner ? <Link className="sir-btn sir-btn-small sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
-            {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
-            {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
-            <div className={styles.statusLine}><span className={styles.muted}>{viewerCount == null ? "Viewer count is loading…" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"} watching now.`}</span><span className={styles.muted}>Live status refreshes every 30 seconds.</span></div>
+        <div className={styles.layout}>
+          <section className={styles.panel} id="live-stage">
+            <div className={styles.playerViewport}>
+              {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
+              {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
+              {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}
+              <div className={styles.sourcePill}>{live ? `${state?.playbackStatus || "ready"} · ${sourceLabel}` : state ? "Offline" : "Connecting…"}</div>
+            </div>
           </section>
         </div>
       </section>
-      <section className={styles.banner} aria-label="The Live District">
-        <div className={styles.bannerCopy}>
-          <div className={styles.kicker}>SIR. NETWORK / THE LIVE DISTRICT</div>
-          <h2>ON<span className={styles.line}>AIR<span className="sir-dot">.</span></span></h2>
-          <p>Live broadcasts. Original programming. Culture in motion.</p>
-          <div className={styles.row}><Link className="sir-btn sir-btn-lime" href="/social?view=feed">Join the conversation ↗</Link><Link className="sir-btn sir-btn-out" href="/social?view=reels">Watch Reels</Link>{owner ? <Link className="sir-btn sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
-        </div>
-        <div className={styles.bannerArt}><img src="/assets/founder.webp" alt="Sir William G. McCray III in his signature red hat and plaid suit, framed in tilted gold with the SIR. personal wordmark" width={933} height={1400} loading="lazy" /><span className={styles.bannerIndex}>01 / THE LIVE DISTRICT</span></div>
-      </section>
-      <SiteFooter />
     </main>
-    <SiteNav active="live" session={session} returnTo="/live" />
   </div>;
 }

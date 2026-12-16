@@ -11,6 +11,7 @@ const paths = {
   activity: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />,
   stories: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /></>,
   circles: <><circle cx="9" cy="10" r="5" /><circle cx="15" cy="14" r="5" /></>,
+  wallet: <><rect x="3" y="5" width="18" height="15" rx="2" /><path d="M3 8h18m-6 5h6m-5 0v2" /></>,
   studio: <><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8m-4-4v4" /></>
 } as const;
 

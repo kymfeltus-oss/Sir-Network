@@ -1,0 +1,305 @@
+.root {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  color: #fff;
+  font-family: var(--font-sans, Arial, sans-serif);
+}
+
+.rail {
+  position: absolute;
+  inset: auto 12px 12px;
+  display: grid;
+  gap: 8px;
+  width: min(380px, calc(100% - 24px));
+  pointer-events: none;
+}
+
+.messages {
+  display: grid;
+  gap: 5px;
+  max-height: min(38vh, 300px);
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
+}
+
+.message {
+  justify-self: start;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgb(8 8 10 / 70%);
+  font-size: 12px;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px #000;
+  overflow-wrap: anywhere;
+}
+
+.message strong { color: #d9ff52; }
+
+.controls {
+  display: grid;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.composerRow {
+  display: flex;
+  gap: 6px;
+}
+
+.composer {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 999px;
+  padding: 9px 12px;
+  background: rgb(8 8 10 / 76%);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.composer:focus { border-color: #d9ff52; }
+
+.sendButton,
+.reactionButton,
+.giftButton,
+.coinsButton,
+.closeButton {
+  border: 0;
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 8px 12px;
+  background: rgb(8 8 10 / 82%);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sendButton:disabled,
+.reactionButton:disabled,
+.giftButton:disabled { opacity: .5; cursor: not-allowed; }
+
+.sendButton { background: #d9ff52; color: #111; }
+
+.actionRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.actionRow::-webkit-scrollbar { display: none; }
+.reactionButton { padding-inline: 10px; }
+.reactionButton span { margin-left: 3px; color: #d9ff52; }
+.giftButton { background: #ff4f7b; }
+.coinsButton { margin-left: auto; background: rgb(255 255 255 / 18%); }
+
+.supporter {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid rgb(217 255 82 / 55%);
+  border-radius: 999px;
+  background: rgb(8 8 10 / 72%);
+  color: #d9ff52;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.giftTray {
+  position: absolute;
+  right: 12px;
+  bottom: 120px;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100% - 24px));
+  padding: 10px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 16px;
+  background: rgb(13 13 15 / 96%);
+  box-shadow: 0 16px 42px rgb(0 0 0 / 34%);
+  pointer-events: auto;
+}
+
+.trayHeader,
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.trayHeader strong,
+.modalHeader strong { font-size: 13px; }
+
+.closeButton {
+  min-height: 28px;
+  padding: 5px 9px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.giftGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.giftCard {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.giftCard:hover,
+.giftCard:focus-visible { border-color: #d9ff52; outline: none; }
+.giftAsset { width: 30px; height: 30px; object-fit: contain; font-size: 27px; line-height: 30px; }
+.giftName { max-width: 100%; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.giftCost { color: #d9ff52; font-size: 10px; font-weight: 800; }
+.trayHint { color: rgb(255 255 255 / 60%); font-size: 11px; }
+
+.modalBackdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(0 0 0 / 64%);
+  pointer-events: auto;
+}
+
+.modal {
+  display: grid;
+  gap: 12px;
+  width: min(360px, 100%);
+  max-height: 86%;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 18px;
+  background: #171719;
+  box-shadow: 0 22px 70px rgb(0 0 0 / 45%);
+}
+
+.modal p { margin: 0; color: rgb(255 255 255 / 68%); font-size: 12px; line-height: 1.45; }
+.bundleList { display: grid; gap: 7px; }
+
+.bundle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+}
+
+.bundle span { display: grid; gap: 3px; min-width: 0; }
+.bundle small { color: rgb(255 255 255 / 60%); font-size: 10px; }
+.bundle a { color: #111; background: #d9ff52; text-decoration: none; }
+
+.status { position: absolute; left: 12px; bottom: 82px; max-width: min(360px, calc(100% - 24px)); color: #ffd1dc; font-size: 11px; pointer-events: none; }
+
+.animationLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.giftBanner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: rgb(8 8 10 / 82%);
+  font-size: 11px;
+  transform: translateX(-50%);
+  animation: banner-in .3s ease-out both;
+}
+
+.giftBanner strong { color: #d9ff52; }
+.bannerAsset { width: 25px; height: 25px; object-fit: contain; font-size: 22px; }
+.trails { position: absolute; inset: 0; }
+
+.visual,
+.heart {
+  position: absolute;
+  bottom: 10%;
+  left: 18%;
+  display: grid;
+  place-items: center;
+  color: #ff4f7b;
+  font-size: 28px;
+  animation: float-up 4.5s cubic-bezier(.2,.7,.3,1) var(--gift-delay, 0ms) both;
+}
+
+.visual { left: 22%; }
+.visual:nth-child(2n) { left: 45%; }
+.visual:nth-child(3n) { left: 70%; }
+.visualAsset { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 3px 5px rgb(0 0 0 / 30%)); }
+.visual b { position: absolute; right: -13px; top: -2px; color: #d9ff52; font-size: 13px; text-shadow: 0 1px 3px #000; }
+.visual.mid .visualAsset { width: 52px; height: 52px; }
+.visual.combo .visualAsset { width: 58px; height: 58px; }
+.heart { left: 50%; color: #ff4f7b; font-size: 26px; animation-name: heart-up; }
+
+.centerBurst {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: min(230px, calc(100% - 30px));
+  padding: 18px;
+  border-radius: 20px;
+  background: rgb(8 8 10 / 88%);
+  text-align: center;
+  transform: translate(-50%, -50%);
+  animation: burst-in 5.2s ease both;
+}
+
+.burstRing { position: absolute; inset: -15px; border: 2px solid rgb(217 255 82 / 68%); border-radius: 50%; animation: ring 1.4s ease-out infinite; }
+.burstAsset { width: 84px; height: 84px; object-fit: contain; font-size: 66px; }
+.centerBurst strong { color: #d9ff52; font-size: 14px; }
+.centerBurst span { font-size: 12px; }
+
+@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes float-up { 0% { opacity: 0; transform: translate(0, 25px) scale(.65) rotate(-10deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gift-drift, 0px), -64vh) scale(1.2) rotate(12deg); } }
+@keyframes heart-up { 0% { opacity: 0; transform: translate(-50%, 18px) scale(.6); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--gift-drift, 0px)), -46vh) scale(1.35); } }
+@keyframes burst-in { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.65); } 10%, 84% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
+@keyframes ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.25); opacity: 0; } }
+
+@media (max-width: 430px) {
+  .root { font-size: 12px; }
+  .rail { inset-inline: 8px; bottom: 8px; width: calc(100% - 16px); }
+  .giftTray { right: 8px; bottom: 112px; width: calc(100% - 16px); }
+  .giftGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .message { font-size: 11px; }
+  .coinsButton { padding-inline: 9px; }
+  .status { left: 8px; bottom: 78px; max-width: calc(100% - 16px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visual, .heart, .centerBurst, .giftBanner, .burstRing { animation-duration: .01ms; animation-iteration-count: 1; }
+}

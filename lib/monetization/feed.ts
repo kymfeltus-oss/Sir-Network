@@ -1,0 +1,58 @@
+import { readLiveChat, type LiveChatMessage } from '@/lib/live/chat';
+import { recentLiveReactions } from '@/lib/live/engagement';
+import { countLiveViewers } from '@/lib/live/presence';
+import { getActiveLiveSession } from '@/lib/live/session';
+import { broadcastIdForSession, broadcastTotals, recentGiftEvents, topSupporters, type GiftEvent } from './gifts';
+
+/* One shared snapshot of the live room for every viewer (chat, gifts, reactions, top supporters). It holds no
+   per-user data, so the CDN can serve it to everyone for a second; clients de-duplicate items by id. */
+
+export type LiveReactionItem = { id: string; reaction: string; at: number };
+
+export type LiveFeed = {
+  live: boolean;
+  sessionStatus: string;
+  sessionId: string | null;
+  broadcastId: number | null;
+  title: string;
+  chat: LiveChatMessage[];
+  gifts: GiftEvent[];
+  reactions: LiveReactionItem[];
+  supporters: { sender: string; coins: number; gifts: number }[];
+  totals: { coins: number; gifts: number; supporters: number };
+  viewerCount: number;
+  serverTime: number;
+};
+
+const REACTION_WINDOW_MS = 10_000;
+
+export async function readLiveFeed(): Promise<LiveFeed> {
+  const serverTime = Date.now();
+  const session = await getActiveLiveSession();
+  if (!session || !['starting', 'live'].includes(session.status)) {
+    return { live: false, sessionStatus: session?.status ?? 'offline', sessionId: null, broadcastId: null, title: session?.title ?? '', chat: [], gifts: [], reactions: [], supporters: [], totals: { coins: 0, gifts: 0, supporters: 0 }, viewerCount: 0, serverTime };
+  }
+  const broadcastId = await broadcastIdForSession(session, false);
+  const [chat, gifts, supporters, totals, reactionRows, viewerCount] = await Promise.all([
+    readLiveChat(),
+    broadcastId ? recentGiftEvents(broadcastId, 30) : Promise.resolve([]),
+    broadcastId ? topSupporters(broadcastId, 3) : Promise.resolve([]),
+    broadcastId ? broadcastTotals(broadcastId) : Promise.resolve({ coins: 0, hostCoins: 0, gifts: 0, supporters: 0 }),
+    recentLiveReactions(session.id, serverTime - REACTION_WINDOW_MS).catch(() => []),
+    countLiveViewers(session.id).catch(() => 0),
+  ]);
+  return {
+    live: true,
+    sessionStatus: session.status,
+    sessionId: session.id,
+    broadcastId,
+    title: session.title,
+    chat,
+    gifts,
+    reactions: reactionRows,
+    supporters,
+    totals: { coins: totals.coins, gifts: totals.gifts, supporters: totals.supporters },
+    viewerCount,
+    serverTime
+  };
+}

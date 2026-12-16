@@ -68,7 +68,61 @@ CREATE INDEX IF NOT EXISTS live_camera_signals_channel_created ON live_camera_si
 CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline TEXT NOT NULL,eyebrow TEXT NOT NULL,subtitle TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,schedule_timezone TEXT NOT NULL DEFAULT 'America/Chicago',status_label TEXT NOT NULL,cta_label_waiting TEXT NOT NULL,cta_label_live TEXT NOT NULL,helper_text TEXT NOT NULL,outro_headline TEXT NOT NULL DEFAULT 'THANK YOU FOR JOINING',outro_subtitle TEXT NOT NULL DEFAULT 'STAY CONNECTED FOR THE NEXT GATHERING.',outro_status_label TEXT NOT NULL DEFAULT 'EVENT COMPLETE',hero_background_url TEXT NOT NULL DEFAULT '',countdown_frame_url TEXT NOT NULL DEFAULT '',waiting_pill_url TEXT NOT NULL DEFAULT '',button_frame_url TEXT NOT NULL DEFAULT '',is_active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT, is_active_on_stream INTEGER NOT NULL DEFAULT 0,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
+${sqliteMonetizationSchema()}
 `;
+
+/**
+ * Live monetization: coin wallets, gift catalog, append-only coin ledger, Stripe purchases and broadcast sessions.
+ * Coins and cents are integers; every *created* / *_at* value in these tables is epoch milliseconds.
+ */
+function sqliteMonetizationSchema() {
+  return `
+CREATE TABLE IF NOT EXISTS gift_catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,coin_cost INTEGER NOT NULL CHECK(coin_cost>0),tier TEXT NOT NULL DEFAULT 'low',asset_type TEXT NOT NULL DEFAULT 'unicode',asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL DEFAULT '🎁',animation TEXT NOT NULL DEFAULT 'trail',sort_order INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_bundles(id TEXT PRIMARY KEY,name TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),bonus_coins INTEGER NOT NULL DEFAULT 0 CHECK(bonus_coins>=0),price_cents INTEGER NOT NULL CHECK(price_cents>=50),currency TEXT NOT NULL DEFAULT 'usd',sort_order INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_wallets(user_id INTEGER PRIMARY KEY REFERENCES users(id),balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),frozen INTEGER NOT NULL DEFAULT 0,lifetime_purchased INTEGER NOT NULL DEFAULT 0,lifetime_spent INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS creator_balances(user_id INTEGER PRIMARY KEY REFERENCES users(id),earned_coins INTEGER NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS live_broadcasts(id INTEGER PRIMARY KEY,host_user_id INTEGER REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at INTEGER NOT NULL,ended_at INTEGER,open_slot TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS coin_purchases(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id INTEGER,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,fulfilled_at INTEGER);
+CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS live_gift_events(id INTEGER PRIMARY KEY,broadcast_id INTEGER NOT NULL REFERENCES live_broadcasts(id),sender_user_id INTEGER NOT NULL REFERENCES users(id),recipient_user_id INTEGER REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),account TEXT NOT NULL,delta INTEGER NOT NULL,balance_after INTEGER NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id INTEGER,gift_event_id INTEGER,broadcast_id INTEGER,memo TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS live_gift_events_broadcast ON live_gift_events(broadcast_id,id);
+CREATE INDEX IF NOT EXISTS live_gift_events_sender ON live_gift_events(sender_user_id,created);
+CREATE INDEX IF NOT EXISTS coin_ledger_account ON coin_ledger(user_id,account,id);
+CREATE INDEX IF NOT EXISTS coin_purchases_user ON coin_purchases(user_id,created);
+CREATE INDEX IF NOT EXISTS sir_live_chat_messages_user ON sir_live_chat_messages(user_id,created);
+CREATE TRIGGER IF NOT EXISTS coin_ledger_no_update BEFORE UPDATE ON coin_ledger BEGIN SELECT RAISE(ABORT,'coin_ledger is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS coin_ledger_no_delete BEFORE DELETE ON coin_ledger BEGIN SELECT RAISE(ABORT,'coin_ledger is append-only'); END;
+`;
+}
+
+function postgresMonetizationSchema() {
+  return `
+CREATE TABLE IF NOT EXISTS gift_catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,coin_cost INTEGER NOT NULL CHECK(coin_cost>0),tier TEXT NOT NULL DEFAULT 'low',asset_type TEXT NOT NULL DEFAULT 'unicode',asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL DEFAULT '🎁',animation TEXT NOT NULL DEFAULT 'trail',sort_order INTEGER NOT NULL DEFAULT 0,active BOOLEAN NOT NULL DEFAULT TRUE,created BIGINT NOT NULL,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_bundles(id TEXT PRIMARY KEY,name TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),bonus_coins INTEGER NOT NULL DEFAULT 0 CHECK(bonus_coins>=0),price_cents INTEGER NOT NULL CHECK(price_cents>=50),currency TEXT NOT NULL DEFAULT 'usd',sort_order INTEGER NOT NULL DEFAULT 0,active BOOLEAN NOT NULL DEFAULT TRUE,created BIGINT NOT NULL,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_wallets(user_id BIGINT PRIMARY KEY REFERENCES users(id),balance BIGINT NOT NULL DEFAULT 0 CHECK(balance>=0),frozen BOOLEAN NOT NULL DEFAULT FALSE,lifetime_purchased BIGINT NOT NULL DEFAULT 0,lifetime_spent BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS creator_balances(user_id BIGINT PRIMARY KEY REFERENCES users(id),earned_coins BIGINT NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS live_broadcasts(id BIGSERIAL PRIMARY KEY,host_user_id BIGINT REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at BIGINT NOT NULL,ended_at BIGINT,open_slot TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT);
+CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS live_gift_events(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES live_broadcasts(id),sender_user_id BIGINT NOT NULL REFERENCES users(id),recipient_user_id BIGINT REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES users(id),account TEXT NOT NULL,delta BIGINT NOT NULL,balance_after BIGINT NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id BIGINT,gift_event_id BIGINT,broadcast_id BIGINT,memo TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS live_gift_events_broadcast ON live_gift_events(broadcast_id,id);
+CREATE INDEX IF NOT EXISTS live_gift_events_sender ON live_gift_events(sender_user_id,created);
+CREATE INDEX IF NOT EXISTS coin_ledger_account ON coin_ledger(user_id,account,id);
+CREATE INDEX IF NOT EXISTS coin_purchases_user ON coin_purchases(user_id,created);
+CREATE INDEX IF NOT EXISTS sir_live_chat_messages_user ON sir_live_chat_messages(user_id,created);
+DO $sir_ledger$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'coin_ledger_append_only') THEN
+    CREATE OR REPLACE FUNCTION sir_coin_ledger_append_only() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN RAISE EXCEPTION 'coin_ledger is append-only'; END $fn$;
+    CREATE TRIGGER coin_ledger_append_only BEFORE UPDATE OR DELETE ON coin_ledger FOR EACH ROW EXECUTE FUNCTION sir_coin_ledger_append_only();
+  END IF;
+END $sir_ledger$;
+`;
+}
 
 const postgresSchema = `
 CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created BIGINT NOT NULL,admin BOOLEAN NOT NULL DEFAULT FALSE,bio TEXT NOT NULL DEFAULT '',interests TEXT NOT NULL DEFAULT '',alerts BOOLEAN NOT NULL DEFAULT FALSE,website_url TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',interests_json JSONB NOT NULL DEFAULT '[]'::jsonb,onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,role TEXT NOT NULL DEFAULT 'member');
@@ -115,6 +169,7 @@ ALTER TABLE social_circle_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DE
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT '';
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS shared_record_id BIGINT;
+${postgresMonetizationSchema()}
 `;
 
 // Neon’s Vercel integration prefixes generated variables with the connection
@@ -138,6 +193,181 @@ function ensureSqliteSocialColumns() {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
 }
+
+function ensureLivePlatformSqliteSchema(database: DatabaseSync) {
+  database.exec(`
+CREATE TABLE IF NOT EXISTS live_sessions(
+  id TEXT PRIMARY KEY,
+  host_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'SIR. NETWORK Live',
+  status TEXT NOT NULL DEFAULT 'starting',
+  media_architecture TEXT NOT NULL DEFAULT 'direct_p2p',
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  revision INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_sessions_status ON live_sessions(status,updated_at);
+CREATE TABLE IF NOT EXISTS live_session_participants(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  role TEXT NOT NULL,
+  status TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  client_id TEXT,
+  media_channel TEXT,
+  audio_muted INTEGER NOT NULL DEFAULT 0,
+  video_muted INTEGER NOT NULL DEFAULT 0,
+  requested_at INTEGER,
+  admitted_at INTEGER,
+  connected_at INTEGER,
+  left_at INTEGER,
+  removed_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(session_id,user_id,role)
+);
+CREATE INDEX IF NOT EXISTS live_session_participants_session ON live_session_participants(session_id,status,updated_at);
+CREATE TABLE IF NOT EXISTS live_session_invites(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  accepted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  accepted_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_invites_session ON live_session_invites(session_id,expires_at);
+CREATE TABLE IF NOT EXISTS live_session_events(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  participant_id TEXT,
+  payload TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_events_cursor ON live_session_events(session_id,created_at,id);
+CREATE TABLE IF NOT EXISTS live_session_chat_settings(
+  session_id TEXT PRIMARY KEY REFERENCES live_sessions(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  read_only INTEGER NOT NULL DEFAULT 0,
+  slow_mode_seconds INTEGER NOT NULL DEFAULT 0,
+  blocked_keywords TEXT NOT NULL DEFAULT '[]',
+  revision INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS live_session_reactions(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reaction TEXT NOT NULL,
+  client_request_id TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_reactions_cursor ON live_session_reactions(session_id,created_at);
+CREATE TABLE IF NOT EXISTS live_viewer_presence(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id INTEGER,last_seen INTEGER NOT NULL,PRIMARY KEY(session_id,viewer_id));
+CREATE INDEX IF NOT EXISTS live_viewer_presence_seen ON live_viewer_presence(session_id,last_seen);
+CREATE TABLE IF NOT EXISTS live_chat_blocks(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,blocked_by INTEGER,created INTEGER NOT NULL);
+`);
+  for (const statement of [
+    "ALTER TABLE sir_live_chat_messages ADD COLUMN session_id TEXT NOT NULL DEFAULT 'legacy'",
+    'ALTER TABLE sir_live_chat_messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE sir_live_chat_messages ADD COLUMN moderated_by INTEGER',
+    'ALTER TABLE sir_live_chat_messages ADD COLUMN moderated_at INTEGER',
+  ]) {
+    try { database.exec(statement); } catch { /* Column already exists. */ }
+  }
+}
+
+const livePlatformPostgresSchema = `
+CREATE TABLE IF NOT EXISTS live_sessions(
+  id TEXT PRIMARY KEY,
+  host_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'SIR. NETWORK Live',
+  status TEXT NOT NULL DEFAULT 'starting',
+  media_architecture TEXT NOT NULL DEFAULT 'direct_p2p',
+  started_at BIGINT NOT NULL,
+  ended_at BIGINT,
+  revision INTEGER NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_sessions_status ON live_sessions(status,updated_at);
+CREATE TABLE IF NOT EXISTS live_session_participants(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  role TEXT NOT NULL,
+  status TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  client_id TEXT,
+  media_channel TEXT,
+  audio_muted BOOLEAN NOT NULL DEFAULT FALSE,
+  video_muted BOOLEAN NOT NULL DEFAULT FALSE,
+  requested_at BIGINT,
+  admitted_at BIGINT,
+  connected_at BIGINT,
+  left_at BIGINT,
+  removed_at BIGINT,
+  updated_at BIGINT NOT NULL,
+  UNIQUE(session_id,user_id,role)
+);
+CREATE INDEX IF NOT EXISTS live_session_participants_session ON live_session_participants(session_id,status,updated_at);
+CREATE TABLE IF NOT EXISTS live_session_invites(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at BIGINT NOT NULL,
+  revoked_at BIGINT,
+  accepted_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  accepted_at BIGINT,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_invites_session ON live_session_invites(session_id,expires_at);
+CREATE TABLE IF NOT EXISTS live_session_events(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  participant_id TEXT,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_events_cursor ON live_session_events(session_id,created_at,id);
+CREATE TABLE IF NOT EXISTS live_session_chat_settings(
+  session_id TEXT PRIMARY KEY REFERENCES live_sessions(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  read_only BOOLEAN NOT NULL DEFAULT FALSE,
+  slow_mode_seconds INTEGER NOT NULL DEFAULT 0,
+  blocked_keywords JSONB NOT NULL DEFAULT '[]'::jsonb,
+  revision INTEGER NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL,
+  updated_by BIGINT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS live_session_reactions(
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  reaction TEXT NOT NULL,
+  client_request_id TEXT NOT NULL UNIQUE,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS live_session_reactions_cursor ON live_session_reactions(session_id,created_at);
+CREATE TABLE IF NOT EXISTS live_viewer_presence(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,last_seen BIGINT NOT NULL,PRIMARY KEY(session_id,viewer_id));
+CREATE INDEX IF NOT EXISTS live_viewer_presence_seen ON live_viewer_presence(session_id,last_seen);
+CREATE TABLE IF NOT EXISTS live_chat_blocks(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,blocked_by BIGINT,created BIGINT NOT NULL);
+ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT 'legacy';
+ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_by BIGINT;
+ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_at BIGINT;
+CREATE INDEX IF NOT EXISTS sir_live_chat_messages_session ON sir_live_chat_messages(session_id,created);
+`;
 
 type SqlExecutor = {
   unsafe<T extends unknown[] = unknown[]>(statement: string, params?: unknown[]): Promise<T>;
@@ -199,9 +429,11 @@ export async function ensureDatabaseSchema() {
   if (schemaReady) return;
   if (usingPostgres) {
     await getPostgres().unsafe(postgresSchema);
+    await getPostgres().unsafe(livePlatformPostgresSchema);
   } else {
     getSqlite();
     ensureSqliteSocialColumns();
+    ensureLivePlatformSqliteSchema(getSqlite());
   }
   schemaReady = true;
 }
@@ -212,6 +444,14 @@ export function databaseMode() {
 
 export function hasConfiguredProductionDatabase() {
   return usingPostgres;
+}
+
+/**
+ * A boolean query parameter for the active engine: postgres.js serializes anything but `true` as false for BOOLEAN
+ * columns, and node:sqlite rejects JavaScript booleans, so SQLite gets 1/0.
+ */
+export function dbBool(value: unknown) {
+  return usingPostgres ? Boolean(value) : value ? 1 : 0;
 }
 
 export async function dbGet<T extends DbRow = DbRow>(statement: string, params: unknown[] = []) {

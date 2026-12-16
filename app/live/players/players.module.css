@@ -1,0 +1,43 @@
+/* Live stage for the viewer players (Claude B). Desktop and tablet: the 16:9 box, as before.
+   Phones (max 600px) while live: the branded frame fills the full screen width and exactly the height between
+   the site header and the bottom menu (useFitStage measures both), and the video fills the frame's opening. */
+.stage { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #090909; border: 1px solid #3c3c42; }
+.video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; filter: saturate(1.18) contrast(1.04) brightness(1.02); }
+.note { position: absolute; top: 10px; left: 10px; z-index: 3; max-width: calc(100% - 20px); padding: 5px 8px; background: #151515e8; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
+.audioButton { position: absolute; bottom: 58px; left: 50%; z-index: 4; min-height: 44px; padding: 11px 16px; transform: translateX(-50%); border: 0; border-radius: 3px; background: var(--citron); color: var(--ink); font-weight: 800; }
+
+@media (max-width: 600px) {
+  .framed {
+    /* The frame's opening, measured on the 941x1672 artwork; the video sits a few frame pixels under its edge. */
+    --frame-video-top: 20.45%;
+    --frame-video-right: 4.36%;
+    --frame-video-bottom: 3.53%;
+    --frame-video-left: 4.36%;
+    display: block;
+    /* Edge to edge: cancel the page's side padding around the player (the page is centered, so this is exact). */
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+    /* Exactly one screen: from under the sticky header to the top of the fixed bottom menu. */
+    height: calc(100vh - var(--stage-top, 0px) - var(--stage-bottom, 0px));
+    height: calc(100svh - var(--stage-top, 0px) - var(--stage-bottom, 0px));
+    aspect-ratio: auto;
+    border: 0;
+    background: #090909;
+    scroll-margin-top: var(--stage-top, 0px);
+  }
+  .framed::after { content: ''; position: absolute; inset: 0; z-index: 2; background: url('/assets/sir-live-birthday-frame-mobile.webp') center / 100% 100% no-repeat; pointer-events: none; }
+  /* A <video> does not stretch between top/right/bottom/left on its own (it keeps its picture's shape), so the
+     opening's size is given explicitly. */
+  .framed .video {
+    position: absolute;
+    top: var(--frame-video-top);
+    left: var(--frame-video-left);
+    z-index: 1;
+    width: calc(100% - var(--frame-video-left) - var(--frame-video-right));
+    height: calc(100% - var(--frame-video-top) - var(--frame-video-bottom));
+    border-radius: 4.6% / 3.1%;
+    object-fit: cover;
+  }
+  .framed .note { top: 23.5%; left: 7%; max-width: 86%; }
+  .framed .audioButton { bottom: 16%; }
+}

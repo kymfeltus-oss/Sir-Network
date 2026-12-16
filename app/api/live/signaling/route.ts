@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { activeCameraChannel, isCurrentPublisherSession, readSignals, storeSignal } from "@/lib/live/broadcast";
+import { isActiveGuestMediaChannel } from "@/lib/live/session";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,8 @@ export async function POST(request: Request) {
   try {
     const currentChannel = await activeCameraChannel();
     const publisher = sessionId ? await isCurrentPublisherSession(sessionId, channel) : false;
-    if (currentChannel !== channel && !publisher) return NextResponse.json({ error: "Camera signaling channel is unavailable." }, { status: 403 });
+    const guestChannel = currentChannel !== channel && await isActiveGuestMediaChannel(channel);
+    if (currentChannel !== channel && !publisher && !guestChannel) return NextResponse.json({ error: "Camera signaling channel is unavailable." }, { status: 403 });
     await storeSignal(randomUUID(), channel, senderId, targetId, body.payload);
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch {

@@ -16,6 +16,9 @@ import {
   type DirectCameraSignal,
   type StoredCameraSignal,
 } from "@/lib/live/direct-camera";
+import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
+import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
+import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 
 type OwnerCameraPublisherProps = {
   liveChannel: string;
@@ -24,22 +27,25 @@ type OwnerCameraPublisherProps = {
 };
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
+type FacingMode = "user" | "environment";
 
-const VIDEO_CAPTURE_PROFILES: MediaTrackConstraints[] = [
-  {
-    facingMode: { ideal: "user" },
-    width: { ideal: 1920, max: 1920 },
-    height: { ideal: 1080, max: 1080 },
-    frameRate: { ideal: 30, max: 30 },
-  },
-  {
-    facingMode: { ideal: "user" },
-    width: { ideal: 1280, max: 1280 },
-    height: { ideal: 720, max: 720 },
-    frameRate: { ideal: 30, max: 30 },
-  },
-  { facingMode: { ideal: "user" }, frameRate: { ideal: 30, max: 30 } },
-];
+function videoCaptureProfiles(facingMode: FacingMode): MediaTrackConstraints[] {
+  return [
+    {
+      facingMode: { ideal: facingMode },
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 },
+    },
+    {
+      facingMode: { ideal: facingMode },
+      width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 },
+      frameRate: { ideal: 30, max: 30 },
+    },
+    { facingMode: { ideal: facingMode }, frameRate: { ideal: 30, max: 30 } },
+  ];
+}
 
 const AUDIO_CAPTURE_CONSTRAINTS: MediaTrackConstraints = {
   echoCancellation: { ideal: true },
@@ -70,11 +76,18 @@ function captureErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Unable to open the camera and microphone.";
 }
 
-async function requestCameraStream() {
+function formatElapsed(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return `${hours > 0 ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+async function requestCameraStream(facingMode: FacingMode, withAudio = true) {
   let lastError: unknown = null;
-  for (const video of VIDEO_CAPTURE_PROFILES) {
+  for (const video of videoCaptureProfiles(facingMode)) {
     try {
-      return await navigator.mediaDevices.getUserMedia({ video, audio: AUDIO_CAPTURE_CONSTRAINTS });
+      return await navigator.mediaDevices.getUserMedia({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
     } catch (error) {
       lastError = error;
       const name = errorName(error);
@@ -148,9 +161,36 @@ export default function OwnerCameraPublisher({
   const unmountCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(false);
   const publishingActiveRef = useRef(false);
+  const facingModeRef = useRef<FacingMode>("user");
   const [status, setStatus] = useState<PublisherStatus>("idle");
   const [message, setMessage] = useState("Ready to publish from owner camera.");
   const [viewerCount, setViewerCount] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [facingMode, setFacingMode] = useState<FacingMode>("user");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [broadcastRefresh, setBroadcastRefresh] = useState(0);
+
+  const signalingActive = status === "starting" || status === "live";
+  const getPeerConnections = useCallback(
+    () => Array.from(peersRef.current.entries()).map(([viewerId, entry]) => [viewerId, entry.peer] as [string, RTCPeerConnection]),
+    [],
+  );
+  const hostFeed = useHostFeed(signalingActive);
+  const broadcastLive = useBroadcastLive(signalingActive, broadcastRefresh);
+  const localRecording = useLocalRecording();
+  const quality = useSendQuality(getPeerConnections, signalingActive);
+
+  useEffect(() => {
+    if (startedAt === null) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const update = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
 
   const postSignal = useCallback((payload: DirectCameraSignal, targetId: string | null) => {
     void fetch("/api/live/signaling", {
@@ -366,6 +406,7 @@ export default function OwnerCameraPublisher({
   );
 
   const stopPublishing = useCallback(() => {
+    void localRecording.stop();
     if (unmountCleanupTimerRef.current) {
       clearTimeout(unmountCleanupTimerRef.current);
       unmountCleanupTimerRef.current = null;
@@ -380,6 +421,8 @@ export default function OwnerCameraPublisher({
     peersRef.current.clear();
     offerInFlightRef.current.clear();
     setViewerCount(0);
+    setStartedAt(null);
+    setMuted(false);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -391,7 +434,7 @@ export default function OwnerCameraPublisher({
       setStatus("idle");
       setMessage("Owner camera stopped.");
     }
-  }, [clearSessionOnServer, log, sendSignal]);
+  }, [clearSessionOnServer, localRecording.stop, log, sendSignal]);
 
   const activatePublisherSession = useCallback(async () => {
     if (!publishingActiveRef.current || sessionActivatedRef.current) return;
@@ -413,6 +456,7 @@ export default function OwnerCameraPublisher({
       }
       if (!publishingActiveRef.current) return;
       sessionActivatedRef.current = true;
+      setStartedAt(Date.now());
       log("publisher-session-active");
       if (mountedRef.current) {
         setStatus("live");
@@ -428,9 +472,77 @@ export default function OwnerCameraPublisher({
     }
   }, [log, sessionId]);
 
+  const toggleMute = useCallback(() => {
+    const tracks = streamRef.current?.getAudioTracks() ?? [];
+    if (tracks.length === 0) return;
+    const nextMuted = !muted;
+    tracks.forEach((track) => { track.enabled = !nextMuted; });
+    setMuted(nextMuted);
+    log(nextMuted ? "microphone-muted" : "microphone-unmuted");
+  }, [log, muted]);
+
+  const flipCamera = useCallback(async () => {
+    const current = streamRef.current;
+    if (!current || !publishingActiveRef.current) return;
+    const nextFacingMode: FacingMode = facingModeRef.current === "user" ? "environment" : "user";
+    setMessage("Switching camera…");
+    try {
+      const replacement = await requestCameraStream(nextFacingMode, false);
+      const nextVideoTrack = replacement.getVideoTracks()[0];
+      if (!nextVideoTrack) throw new Error("The selected camera did not provide a video track.");
+      const nextStream = new MediaStream([nextVideoTrack, ...current.getAudioTracks()]);
+
+      for (const [viewerId, entry] of peersRef.current) {
+        const sender = entry.peer.getSenders().find((item) => item.track?.kind === "video");
+        if (!sender) continue;
+        try {
+          await sender.replaceTrack(nextVideoTrack);
+          await tuneVideoSender(entry.peer, nextStream, (event, data) => log(event, { viewer: shortId(viewerId), ...data }));
+        } catch (error) {
+          log("camera-flip-peer-failed", { viewer: shortId(viewerId), error: error instanceof Error ? error.name : "unknown" });
+        }
+      }
+
+      const oldVideoTrack = current.getVideoTracks()[0];
+      streamRef.current = nextStream;
+      facingModeRef.current = nextFacingMode;
+      setFacingMode(nextFacingMode);
+      if (videoRef.current) {
+        videoRef.current.srcObject = nextStream;
+        await videoRef.current.play().catch(() => undefined);
+      }
+      oldVideoTrack?.stop();
+      await localRecording.continueWith(nextStream);
+      log("camera-flipped", { facingMode: nextFacingMode });
+      setMessage(nextFacingMode === "environment" ? "Rear camera active." : "Front camera active.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to switch camera.");
+      log("camera-flip-failed", { error: error instanceof Error ? error.name : "unknown" });
+    }
+  }, [localRecording.continueWith, log]);
+
+  const endBroadcast = useCallback(async () => {
+    await localRecording.stop();
+    stopPublishing();
+    try {
+      const response = await fetch("/api/owner/broadcast/end", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
+        return;
+      }
+      setBroadcastRefresh((value) => value + 1);
+      setMessage("Broadcast ended. Your local camera recording is ready below if you made one.");
+    } catch {
+      setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
+    }
+  }, [localRecording.stop, stopPublishing]);
+
   // One polling loop for the whole publishing session. It must not restart on the starting -> live status
   // change, or two loops briefly process the same signals and answer one offer with another peer.
-  const signalingActive = status === "starting" || status === "live";
   useEffect(() => {
     if (!signalingActive) return;
     let cancelled = false;
@@ -484,9 +596,12 @@ export default function OwnerCameraPublisher({
     setMessage("Requesting camera and microphone...");
     sessionClearedRef.current = false;
     publishingActiveRef.current = true;
+    facingModeRef.current = "user";
+    setFacingMode("user");
+    setMuted(false);
 
     try {
-      const [stream, iceServers] = await Promise.all([requestCameraStream(), loadIceServers(sessionId)]);
+      const [stream, iceServers] = await Promise.all([requestCameraStream("user"), loadIceServers(sessionId)]);
       log("ice-servers", describeIceServers(iceServers));
       if (!publishingActiveRef.current) {
         stream.getTracks().forEach((track) => track.stop());
@@ -567,106 +682,177 @@ export default function OwnerCameraPublisher({
     };
   }, [stopPublishing]);
 
+  const displayedViewerCount = hostFeed.viewerCount ?? viewerCount;
+  const statusLabel = broadcastLive ? "LIVE" : status === "live" ? "CAMERA READY" : status.toUpperCase();
+  const statusTone = broadcastLive
+    ? "border-red-400/50 bg-red-500/20 text-red-100"
+    : status === "error"
+      ? "border-red-400/40 bg-red-500/10 text-red-300"
+      : status === "starting"
+        ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
+        : "border-white/20 bg-black/50 text-white/80";
+
   return (
     <main className="min-h-dvh bg-black text-white">
-      <div className="flex min-h-dvh flex-col">
-        <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-          <div>
-            <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-brand-blue">
-              Owner Camera
-            </p>
-            <h1 className="font-headline text-xl uppercase tracking-[0.08em]">Browser Publisher</h1>
+      <div className="relative min-h-dvh overflow-hidden bg-black">
+        <video
+          ref={videoRef}
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{
+            filter: "saturate(1.18) contrast(1.04) brightness(1.02)",
+            transform: facingMode === "user" ? "scaleX(-1)" : undefined,
+          }}
+          autoPlay
+          muted
+          playsInline
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/90" />
+
+        <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 py-4">
+          <div className="flex items-center gap-2">
+            <span className={`rounded-full border px-3 py-1 font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] ${statusTone}`}>
+              {statusLabel}
+            </span>
+            {status !== "idle" ? <span className="rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs text-white/85">{formatElapsed(elapsedSeconds)}</span> : null}
           </div>
-          {/* New tab: leaving this page stops the camera and ends the camera session. */}
           <Link
             href="/owner/control"
             target="_blank"
             rel="noopener"
-            className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] text-white/60"
+            className="rounded-full border border-white/20 bg-black/45 px-3 py-2 font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] text-white/80"
           >
             Control Room
           </Link>
         </header>
 
-        <section className="flex flex-1 flex-col gap-4 p-4">
-          <div className="relative min-h-[55dvh] overflow-hidden rounded-lg border border-white/10 bg-black">
-            <video
-              ref={videoRef}
-              className="h-full min-h-[55dvh] w-full object-contain"
-              style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)" }}
-              autoPlay
-              muted
-              playsInline
-            />
+        <div className="absolute right-3 top-20 z-10 flex max-w-[11rem] flex-col gap-2">
+          <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
+            <p className="font-ui text-[0.55rem] font-bold uppercase tracking-[0.14em] text-white/55">Viewers</p>
+            <p className="mt-0.5 font-mono text-lg font-bold text-white">{displayedViewerCount}</p>
           </div>
-
-          <div className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.16em] text-brand-blue">
-                Publisher status
+          {quality ? (
+            <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-right backdrop-blur">
+              <p className={`font-ui text-[0.55rem] font-bold uppercase tracking-[0.14em] ${quality.level === "good" ? "text-emerald-300" : quality.level === "fair" ? "text-amber-200" : "text-red-300"}`}>
+                Connection {quality.level}
               </p>
-              <span
-                className={`rounded-full border px-2.5 py-1 font-ui text-[0.58rem] font-bold uppercase tracking-[0.14em] ${
-                  status === "live"
-                    ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-300"
-                    : status === "error"
-                      ? "border-red-400/40 bg-red-500/10 text-red-300"
-                      : status === "starting"
-                        ? "border-amber-400/40 bg-amber-500/10 text-amber-300"
-                        : "border-white/15 bg-white/[0.04] text-white/55"
-                }`}
-              >
-                {status === "live" ? "Connected" : status}
-              </span>
+              <p className="mt-1 font-mono text-[0.65rem] text-white/80">
+                {quality.uploadKbps} kbps · {quality.fps ?? "–"} fps
+              </p>
+              <p className="font-mono text-[0.6rem] text-white/55">
+                {quality.width ?? "–"}×{quality.height ?? "–"} · loss {quality.lossPercent ?? "–"}%
+              </p>
+              {quality.rttMs !== null ? <p className="font-mono text-[0.6rem] text-white/55">RTT {quality.rttMs} ms</p> : null}
             </div>
-            <p aria-live="polite" className="mt-3 font-body text-sm text-white/85">{message}</p>
-            {status === "live" ? (
-              <p className="mt-2 font-body text-xs text-emerald-200/75">
-                Camera is connected. Open the Control Room (new tab) and click “Go Live (Camera)”, then come back and keep this page open.
-              </p>
-            ) : status === "starting" ? (
-              <p className="mt-2 font-body text-xs text-amber-200/75">
-                Keep this page open while the publisher session connects.
-              </p>
-            ) : null}
-            <p className="mt-2 font-body text-xs text-white/50">Connected viewers: {viewerCount}</p>
-            <div className="mt-4 flex flex-wrap gap-3">
+          ) : null}
+        </div>
+
+        <div className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => void flipCamera()}
+            disabled={!streamRef.current || status !== "live"}
+            aria-label="Flip camera"
+            className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-black/60 text-xl text-white backdrop-blur disabled:opacity-40"
+          >
+            ↻
+          </button>
+          <button
+            type="button"
+            onClick={toggleMute}
+            disabled={!streamRef.current || status !== "live"}
+            aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+            className={`flex h-12 w-12 items-center justify-center rounded-full border text-xs font-bold backdrop-blur disabled:opacity-40 ${muted ? "border-red-300/70 bg-red-500/50 text-white" : "border-white/25 bg-black/60 text-white"}`}
+          >
+            {muted ? "Unmute" : "Mute"}
+          </button>
+        </div>
+
+        <section className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 px-3 pb-4 pt-24">
+          {hostFeed.items.length > 0 ? (
+            <div aria-live="polite" className="max-h-[30dvh] w-[min(82vw,25rem)] overflow-y-auto [mask-image:linear-gradient(transparent,black_12%,black)]">
+              <div className="flex flex-col gap-1.5 pt-5">
+                {hostFeed.items.slice(-12).map((item) => (
+                  <p key={item.id} className={`w-fit max-w-full rounded-full px-3 py-1.5 font-body text-xs shadow-lg ${item.kind === "gift" ? "bg-brand-blue/85 text-black" : "bg-black/60 text-white"}`}>
+                    <span className="font-bold">{item.author}</span> {item.text}
+                  </p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {status === "idle" || status === "error" ? (
+            <div className="rounded-xl border border-white/15 bg-black/70 p-4 backdrop-blur">
+              <p aria-live="polite" className="font-body text-sm text-white/85">{message}</p>
               <button
                 type="button"
                 onClick={() => void startPublishing()}
-                disabled={status === "starting" || status === "live"}
-                className="min-h-11 rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
+                className="mt-3 min-h-11 rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black"
               >
-                {status === "starting" ? "Starting..." : "Start Camera"}
+                Start camera
               </button>
+            </div>
+          ) : null}
+
+          {status === "starting" ? <p className="rounded-full bg-black/65 px-4 py-2 font-body text-sm text-amber-100">{message}</p> : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const stream = streamRef.current;
+                if (stream) localRecording.start(stream);
+              }}
+              disabled={!streamRef.current || status !== "live" || localRecording.recording || !recordingSupported()}
+              className="min-h-11 rounded-full border border-white/25 bg-black/60 px-4 font-ui text-[0.62rem] font-bold uppercase tracking-[0.12em] text-white backdrop-blur disabled:opacity-40"
+            >
+              {localRecording.recording ? "Recording…" : "Record"}
+            </button>
+            {localRecording.recording ? (
               <button
                 type="button"
-                onClick={stopPublishing}
-                disabled={status === "idle"}
-                className="min-h-11 rounded-full border border-white/15 px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-white disabled:opacity-50"
+                onClick={() => void localRecording.stop()}
+                className="min-h-11 rounded-full border border-amber-300/60 bg-amber-500/20 px-4 font-ui text-[0.62rem] font-bold uppercase tracking-[0.12em] text-amber-100"
               >
-                Stop
+                Save recording
               </button>
-              {status === "live" ? (
-                <Link
-                  href="/owner/control"
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex min-h-11 items-center rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black"
-                >
-                  Continue to Control Room
-                </Link>
-              ) : null}
-              {status === "error" ? (
-                <Link
-                  href="/owner/publish/camera"
-                  className="inline-flex min-h-11 items-center rounded-full bg-white px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black"
-                >
-                  Refresh Camera Session
-                </Link>
-              ) : null}
-            </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void endBroadcast()}
+              disabled={status === "idle"}
+              className="min-h-11 rounded-full bg-red-500 px-4 font-ui text-[0.62rem] font-bold uppercase tracking-[0.12em] text-white shadow-lg disabled:opacity-40"
+            >
+              End broadcast
+            </button>
+            {status === "live" && !broadcastLive ? (
+              <Link
+                href="/owner/control"
+                target="_blank"
+                rel="noopener"
+                className="inline-flex min-h-11 items-center rounded-full border border-white/25 bg-black/60 px-4 font-ui text-[0.62rem] font-bold uppercase tracking-[0.12em] text-white backdrop-blur"
+              >
+                Go live in Control Room
+              </Link>
+            ) : null}
           </div>
+
+          {localRecording.error ? <p className="rounded-full bg-red-950/80 px-3 py-2 font-body text-xs text-red-200">{localRecording.error}</p> : null}
+          {localRecording.files.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {localRecording.files.map((file) => (
+                <a
+                  key={file.url}
+                  href={file.url}
+                  download={file.name}
+                  onClick={() => localRecording.markSaved(file.url)}
+                  className="rounded-full border border-emerald-300/40 bg-emerald-500/15 px-3 py-2 font-ui text-[0.58rem] font-bold uppercase tracking-[0.1em] text-emerald-100"
+                >
+                  Download {file.name}
+                </a>
+              ))}
+              <button type="button" onClick={localRecording.dismiss} className="rounded-full border border-white/20 px-3 py-2 font-ui text-[0.58rem] font-bold uppercase tracking-[0.1em] text-white/70">Dismiss files</button>
+            </div>
+          ) : null}
         </section>
       </div>
     </main>

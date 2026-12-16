@@ -72,3 +72,55 @@ export type DirectCameraSignal =
   | { type: "offer"; viewerId: string; publisherId: string; sdp: RTCSessionDescriptionInit }
   | { type: "answer"; viewerId: string; publisherId: string; sdp: RTCSessionDescriptionInit }
   | { type: "ice"; targetId: string; senderId: string; candidate: RTCIceCandidateInit };
+
+export type LiveSessionStatus = "starting" | "live" | "ending" | "ended" | "failed";
+export type LiveParticipantRole = "host" | "guest";
+export type LiveParticipantStatus = "requested" | "admitted" | "connected" | "left" | "removed" | "declined";
+export type LiveMediaArchitecture = "direct_p2p" | "sfu_required";
+
+export type LiveSession = {
+  id: string;
+  hostUserId: number | null;
+  title: string;
+  status: LiveSessionStatus;
+  mediaArchitecture: LiveMediaArchitecture;
+  startedAt: string;
+  endedAt: string | null;
+  revision: number;
+};
+
+export type LiveParticipant = {
+  id: string;
+  sessionId: string;
+  userId: number | null;
+  handle: string | null;
+  displayName: string;
+  role: LiveParticipantRole;
+  status: LiveParticipantStatus;
+  audioMuted: boolean;
+  videoMuted: boolean;
+  mediaChannel: string | null;
+  requestedAt: string | null;
+  admittedAt: string | null;
+  connectedAt: string | null;
+  leftAt: string | null;
+};
+
+export type LiveChatSettings = {
+  sessionId: string;
+  enabled: boolean;
+  readOnly: boolean;
+  slowModeSeconds: number;
+  blockedKeywords: string[];
+  revision: number;
+};
+
+export type LiveSessionEvent = {
+  id: string;
+  sessionId: string;
+  type: string;
+  actorUserId: number | null;
+  participantId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
+};

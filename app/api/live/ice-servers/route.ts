@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { activeCameraChannel } from "@/lib/live/broadcast";
 import { resolveIceServers } from "@/lib/live/ice-config";
 import { ensureLiveState } from "@/lib/live/state";
+import { getActiveLiveSession } from "@/lib/live/session";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,10 @@ export async function GET(request: Request) {
   const sessionId = new URL(request.url).searchParams.get("sessionId");
   let allowTurn = false;
   try {
-    allowTurn = (await activeCameraChannel()) !== null || (await isCurrentCameraSession(sessionId));
+    // A live guest is a real WebRTC publisher even when the host feed is external HLS, so the active
+    // session must receive the same short-lived TURN allowance as the existing browser-camera path.
+    const activeSession = await getActiveLiveSession();
+    allowTurn = (await activeCameraChannel()) !== null || (await isCurrentCameraSession(sessionId)) || Boolean(activeSession && ["starting", "live"].includes(activeSession.status));
   } catch {
     allowTurn = false;
   }

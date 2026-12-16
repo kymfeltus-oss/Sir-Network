@@ -4,7 +4,7 @@ import { SirIcon, type SirIconName } from './icons';
 import { canAdmin, type SirSession } from './session';
 import styles from './SiteShell.module.css';
 
-export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | 'admin' | null;
+export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | 'wallet' | 'admin' | null;
 
 function accountHref(session: SirSession, returnTo: string) {
   return session.user ? '/social?view=creator' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
@@ -21,6 +21,7 @@ export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = fal
         <div className={styles.headtools}>
           <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>
           <Link className={`${styles.iconbtn} ${styles.search}`} href="/social?view=people" aria-label="Search people" title="Search people"><SirIcon name="search" /></Link>
+          <Link className={styles.wallet} href="/wallet">Wallet</Link>
           <Link className={styles.account} href={accountHref(session, returnTo)}>{session.user ? `You / ${session.user.handle}` : 'Sign in'}</Link>
         </div>
       </header>
@@ -33,7 +34,8 @@ const tabs: Array<{ key: Exclude<SiteSection, null>; label: string; icon: SirIco
   { key: 'live', label: 'Live', icon: 'live' },
   { key: 'social', label: 'Social', icon: 'social' },
   { key: 'people', label: 'People', icon: 'search' },
-  { key: 'you', label: 'You', icon: 'you' }
+  { key: 'you', label: 'You', icon: 'you' },
+  { key: 'wallet', label: 'Wallet', icon: 'wallet' }
 ];
 
 const adminTab: { key: 'admin'; label: string; icon: SirIconName } = { key: 'admin', label: 'Admin', icon: 'studio' };
@@ -44,6 +46,7 @@ function tabHref(key: Exclude<SiteSection, null>, session: SirSession, returnTo:
   if (key === 'social') return '/social?view=feed';
   if (key === 'people') return '/social?view=people';
   if (key === 'admin') return '/admin';
+  if (key === 'wallet') return '/wallet';
   return accountHref(session, returnTo);
 }
 

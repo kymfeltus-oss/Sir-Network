@@ -3,6 +3,7 @@ import { dbAll, dbRun, type DbRow } from "@/lib/db";
 import { DIAGNOSTICS_TARGET } from "@/lib/live/direct-camera";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
 import type { LiveStreamState, OwnerPublisherSession, PreflightCheck, PublishMode } from "@/lib/live/types";
+import { createLiveSession, endActiveLiveSession, isActiveGuestMediaChannel, transitionLiveSession } from "@/lib/live/session";
 import { resolveVmixApiBaseUrl } from "@/lib/owner/vmix/config";
 
 export type GoLiveMode = Exclude<PublishMode, "none">;
@@ -150,27 +151,34 @@ export async function runGoLive(mode: GoLiveMode, actor: string): Promise<{ ok: 
     }
   }
 
-  const next = await updateLiveState({
-    is_live: true,
-    current_state: "live",
-    active_source: mode === "browser_camera" ? "offline" : "primary",
-    primary_playback_url: primary,
-    backup_playback_url: backup,
-    playback_url: mode === "browser_camera" ? null : primary,
-    publish_mode: mode,
-    publish_status: "publishing",
-    playback_status: mode === "browser_camera" ? "ready" : "live",
-    publish_error_message: null,
-    playback_error_message: null,
-    updated_by: actor,
-  });
-  return { ok: true, state: next, message: "Broadcast is live." };
+  const session = await createLiveSession(actor, state.concert_title, mode);
+  try {
+    const next = await updateLiveState({
+      is_live: true,
+      current_state: "live",
+      active_source: mode === "browser_camera" ? "offline" : "primary",
+      primary_playback_url: primary,
+      backup_playback_url: backup,
+      playback_url: mode === "browser_camera" ? null : primary,
+      publish_mode: mode,
+      publish_status: "publishing",
+      playback_status: mode === "browser_camera" ? "ready" : "live",
+      publish_error_message: null,
+      playback_error_message: null,
+      updated_by: actor,
+    });
+    await transitionLiveSession(session.id, "live", actor);
+    return { ok: true, state: next, message: "Broadcast is live." };
+  } catch (error) {
+    await transitionLiveSession(session.id, "failed", actor).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function endBroadcast(actor: string): Promise<LiveStreamState> {
   const state = await ensureLiveState();
   if (state.publish_mode === "rtmp_encoder") await vmixCommand("StopStreaming");
-  return updateLiveState({
+  const next = await updateLiveState({
     is_live: false,
     current_state: "offline",
     active_source: "offline",
@@ -185,6 +193,8 @@ export async function endBroadcast(actor: string): Promise<LiveStreamState> {
     publisher_session_expires_at: null,
     updated_by: actor,
   });
+  await endActiveLiveSession(actor);
+  return next;
 }
 
 export async function switchFeed(source: "primary" | "backup", actor: string): Promise<{ ok: boolean; state: LiveStreamState; message: string }> {
@@ -226,7 +236,8 @@ export async function activatePublisherSession(sessionId: string, actor: string)
 export async function clearPublisherSession(sessionId: string | null, actor: string): Promise<LiveStreamState> {
   const state = await ensureLiveState();
   if (sessionId && state.publisher_session_id && sessionId !== state.publisher_session_id) return state;
-  return updateLiveState({
+  const wasLiveBrowserSession = state.is_live && state.publish_mode === "browser_camera";
+  const next = await updateLiveState({
     ...(state.publish_mode === "browser_camera" ? { is_live: false, current_state: "offline", active_source: "offline", playback_url: null, playback_status: "unconfigured" } : {}),
     publisher_session_id: null,
     publisher_channel: null,
@@ -236,6 +247,8 @@ export async function clearPublisherSession(sessionId: string | null, actor: str
     publish_error_message: null,
     updated_by: actor,
   });
+  if (wasLiveBrowserSession) await endActiveLiveSession(actor);
+  return next;
 }
 
 export async function activeCameraChannel(): Promise<string | null> {
@@ -260,7 +273,8 @@ export async function readSignals(channel: string, after: number, targetId: stri
   if (targetId === DIAGNOSTICS_TARGET) throw new Error("Camera signaling channel is unavailable.");
   const active = await activeCameraChannel();
   if (active !== channel) {
-    if (!sessionId || !(await isCurrentPublisherSession(sessionId, channel))) throw new Error("Camera signaling channel is unavailable.");
+    const publisher = sessionId ? await isCurrentPublisherSession(sessionId, channel) : false;
+    if (!publisher && !(await isActiveGuestMediaChannel(channel))) throw new Error("Camera signaling channel is unavailable.");
   }
   const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 500", [channel, after, targetId]);
   return (rows ?? []).map((row) => ({

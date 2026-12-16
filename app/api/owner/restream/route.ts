@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { ownerResponse, requireOwner } from "@/lib/live/auth";
-import { listRestreamChannels, RestreamError, restreamConfigured, setRestreamChannelActive } from "@/lib/owner/restream";
+import { getRestreamSnapshot, RestreamError, restreamConfigured, setRestreamChannelActive } from "@/lib/owner/restream";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/* Owner-only. GET: Restream destinations and whether each is switched on.
+/* Owner-only. GET: provider health, connected destinations, metadata, and delivery state.
    PATCH { channelId, active }: switch one destination on or off. */
 
 function failure(error: unknown) {
@@ -16,12 +16,7 @@ function failure(error: unknown) {
 export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
-  if (!restreamConfigured()) return NextResponse.json({ configured: false, channels: [], message: "Restream isn't connected yet. Add the Restream sign-in token to the site settings." }, { headers: { "Cache-Control": "no-store" } });
-  try {
-    return NextResponse.json({ configured: true, channels: await listRestreamChannels() }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    return failure(error);
-  }
+  return NextResponse.json(await getRestreamSnapshot(), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {

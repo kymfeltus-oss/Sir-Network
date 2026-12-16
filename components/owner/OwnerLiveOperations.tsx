@@ -24,15 +24,31 @@ type ChatMessage = {
 
 type RestreamChannel = {
   id: number;
+  platformId: number | null;
   platform: string;
   name: string;
   url: string | null;
   active: boolean;
+  title: string | null;
+  description: string | null;
+  metadataStatus: "available" | "unavailable" | "not-requested";
+  metadataError: string | null;
+  deliveryStatus: "disabled" | "unknown" | "connecting" | "connected" | "disconnected";
+  deliveryDetail: string | null;
+  deliveryUpdatedAt: string | null;
 };
 
 type RestreamState = {
   configured?: boolean;
   channels?: RestreamChannel[];
+  health?: {
+    status: "not-configured" | "authorization-required" | "connected" | "unavailable";
+    providerReachable: boolean;
+    checkedAt: string;
+    latencyMs: number | null;
+    channelCount: number | null;
+    message: string;
+  };
   message?: string;
   error?: string;
 };
@@ -46,6 +62,33 @@ function formatDate(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+
+function platformMatches(channel: RestreamChannel, expected: string) {
+  return channel.platform.toLowerCase().replace(/[^a-z]/g, "").includes(expected);
+}
+
+function deliveryLabel(channel: RestreamChannel) {
+  if (channel.deliveryStatus === "disabled") return "disabled";
+  if (channel.deliveryStatus === "unknown") return "status unknown";
+  if (channel.deliveryStatus === "connected") return "streaming";
+  if (channel.deliveryStatus === "connecting") return "connecting";
+  return "delivery failed";
+}
+
+function healthLabel(status: "not-configured" | "authorization-required" | "connected" | "unavailable" | undefined) {
+  if (status === "connected") return "connected";
+  if (status === "authorization-required") return "authorization required";
+  if (status === "unavailable") return "unavailable";
+  return "not configured";
+}
+
+function platformLabel(connected: boolean, status: "not-configured" | "authorization-required" | "connected" | "unavailable" | undefined) {
+  if (connected) return "connected";
+  if (status === "authorization-required") return "authorization required";
+  if (status === "unavailable") return "unavailable";
+  if (status === "not-configured") return "not configured";
+  return "not connected";
 }
 
 function participantTone(status: LiveParticipant["status"]) {
@@ -78,6 +121,8 @@ export default function OwnerLiveOperations() {
   const [restreamLoadState, setRestreamLoadState] = useState<OperationState>("loading");
   const [restreamMessage, setRestreamMessage] = useState<string | null>(null);
   const [restreamPending, setRestreamPending] = useState<number | null>(null);
+  const [metadataDrafts, setMetadataDrafts] = useState<Record<number, string>>({});
+  const [metadataPending, setMetadataPending] = useState<number | null>(null);
 
   const loadGuests = useCallback(async (silent = false) => {
     if (!silent) setGuestLoadState("loading");
@@ -122,8 +167,9 @@ export default function OwnerLiveOperations() {
       const data = await readJson<RestreamState>(response);
       if (!response.ok && !data.configured) throw new Error(data.error || data.message || "Restream state is unavailable.");
       setRestream(data);
+      setMetadataDrafts((current) => Object.fromEntries((data.channels ?? []).map((channel) => [channel.id, current[channel.id] ?? channel.title ?? ""])));
       setRestreamLoadState("idle");
-      setRestreamMessage(data.message ?? null);
+      setRestreamMessage(data.message ?? data.health?.message ?? null);
     } catch (error) {
       setRestreamLoadState("error");
       setRestreamMessage(error instanceof Error ? error.message : "Restream state is unavailable.");
@@ -293,6 +339,37 @@ export default function OwnerLiveOperations() {
     }
   }, []);
 
+  const saveMetadata = useCallback(async (channel: RestreamChannel) => {
+    const title = (metadataDrafts[channel.id] ?? "").trim();
+    if (!title) {
+      setRestreamMessage("A destination title is required.");
+      return;
+    }
+    setMetadataPending(channel.id);
+    setRestreamMessage(null);
+    try {
+      const response = await fetch("/api/owner/restream/metadata", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channelId: channel.id, title }),
+      });
+      const data = await readJson<{ metadata?: { title?: string }; error?: string }>(response);
+      if (!response.ok || !data.metadata?.title) throw new Error(data.error || "Destination title could not be saved.");
+      setRestream((current) => current ? { ...current, channels: (current.channels ?? []).map((item) => item.id === channel.id ? { ...item, title: data.metadata?.title ?? title, metadataStatus: "available", metadataError: null } : item) } : current);
+      setMetadataDrafts((current) => ({ ...current, [channel.id]: data.metadata?.title ?? title }));
+      setRestreamMessage(`${channel.platform} title saved.`);
+    } catch (error) {
+      setRestreamMessage(error instanceof Error ? error.message : "Destination title could not be saved.");
+    } finally {
+      setMetadataPending(null);
+    }
+  }, [metadataDrafts]);
+
+  const restreamChannels = restream?.channels ?? [];
+  const youtubeConnected = restreamChannels.some((channel) => platformMatches(channel, "youtube"));
+  const tiktokConnected = restreamChannels.some((channel) => platformMatches(channel, "tiktok"));
+
   return (
     <section className="rounded-xl border border-white/10 bg-[#030407] p-3 text-white shadow-[0_0_30px_rgba(0,168,255,0.08)] sm:p-5">
       <div className="flex flex-col gap-2 border-b border-white/10 pb-4 sm:flex-row sm:items-end sm:justify-between">
@@ -380,16 +457,47 @@ export default function OwnerLiveOperations() {
           </div>
         </section>
 
-        <section className={`${panelClass} xl:col-span-2`} aria-labelledby="restream-heading">
+        <section id="restream-destinations" className={`${panelClass} xl:col-span-2`} aria-labelledby="restream-heading">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">Distribution</p>
               <h3 id="restream-heading" className="mt-1 font-headline text-xl uppercase">Restream destinations</h3>
             </div>
-            <span className={`font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] ${restream?.configured ? "text-emerald-300" : "text-amber-300"}`}>{restreamLoadState === "loading" ? "syncing" : restream?.configured ? "connected" : "not configured"}</span>
+            <span className={`font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] ${restream?.health?.status === "connected" ? "text-emerald-300" : "text-amber-300"}`}>{restreamLoadState === "loading" ? "syncing" : healthLabel(restream?.health?.status)}</span>
           </div>
+
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3"><p className="font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45">Provider health</p><p className="mt-1 font-ui text-sm font-bold uppercase text-white">{healthLabel(restream?.health?.status)}</p><p className="mt-1 font-body text-xs text-white/45">{restream?.health?.message ?? "Checking provider…"}</p></div>
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3"><p className="font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45">YouTube</p><p className={`mt-1 font-ui text-sm font-bold uppercase ${youtubeConnected ? "text-emerald-300" : "text-amber-300"}`}>{platformLabel(youtubeConnected, restream?.health?.status)}</p><p className="mt-1 font-body text-xs text-white/45">Only channels returned by Restream are shown as connected.</p></div>
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3"><p className="font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45">TikTok</p><p className={`mt-1 font-ui text-sm font-bold uppercase ${tiktokConnected ? "text-emerald-300" : "text-amber-300"}`}>{platformLabel(tiktokConnected, restream?.health?.status)}</p><p className="mt-1 font-body text-xs text-white/45">Eligibility and approval remain provider-controlled; no channel is assumed.</p></div>
+          </div>
+
           {restreamMessage ? <p className="mt-3 rounded border border-white/10 bg-black/25 px-3 py-2 font-body text-sm text-white/65" role="status">{restreamMessage}</p> : null}
-          {restream?.configured && restream.channels?.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{restream.channels.map((channel) => <div key={channel.id} className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/25 p-3"><div className="min-w-0"><p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.1em] text-white/80">{channel.platform}</p><p className="mt-1 truncate font-body text-sm text-white/50">{channel.name}</p></div><button type="button" className={`${buttonClass} shrink-0 ${channel.active ? "border-emerald-400/40 text-emerald-300" : ""}`} disabled={restreamPending === channel.id} onClick={() => void setDestinationActive(channel, !channel.active)}>{restreamPending === channel.id ? "Saving…" : channel.active ? "Enabled" : "Enable"}</button></div>)}</div> : <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 font-body text-sm text-white/45">{restream?.configured ? "No Restream destinations are connected to this account." : "Restream not configured. Connect the provider before enabling YouTube, Facebook, Instagram, TikTok, or another RTMP destination."}</p>}
+          {restream?.configured && restreamChannels.length ? (
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              {restreamChannels.map((channel) => (
+                <article key={channel.id} className="rounded-lg border border-white/10 bg-black/25 p-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.1em] text-white/80">{channel.platform}</p>
+                      <p className="mt-1 truncate font-body text-sm text-white/50">{channel.name}</p>
+                    </div>
+                    <span className={`font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] ${channel.deliveryStatus === "connected" ? "text-emerald-300" : channel.deliveryStatus === "disconnected" ? "text-red-300" : "text-amber-300"}`}>{deliveryLabel(channel)}</span>
+                  </div>
+                  <p className="mt-2 font-body text-xs text-white/45">{channel.deliveryDetail ?? "No delivery status reported."}{channel.deliveryUpdatedAt ? ` · ${formatDate(channel.deliveryUpdatedAt)}` : ""}</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <input aria-label={`${channel.platform} title`} value={metadataDrafts[channel.id] ?? ""} onChange={(event) => setMetadataDrafts((current) => ({ ...current, [channel.id]: event.target.value }))} placeholder="Destination title" className="min-h-11 rounded border border-white/10 bg-black/35 px-3 font-body text-base text-white outline-none placeholder:text-white/25" />
+                    <button type="button" className={buttonClass} disabled={metadataPending === channel.id} onClick={() => void saveMetadata(channel)}>{metadataPending === channel.id ? "Saving…" : "Save title"}</button>
+                  </div>
+                  {channel.metadataError ? <p className="mt-2 font-body text-xs text-amber-300/80">Metadata unavailable: {channel.metadataError}</p> : null}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button type="button" className={`${buttonClass} ${channel.active ? "border-emerald-400/40 text-emerald-300" : ""}`} disabled={restreamPending === channel.id} onClick={() => void setDestinationActive(channel, !channel.active)}>{restreamPending === channel.id ? "Saving…" : channel.active ? "Disable destination" : "Enable destination"}</button>
+                    {channel.url ? <a href={channel.url} target="_blank" rel="noreferrer" className={`${buttonClass} inline-flex items-center`}>Open channel</a> : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 font-body text-sm text-white/45">{restream?.configured ? "No Restream destinations are connected to this account." : "Restream not configured. Connect the provider before enabling YouTube or TikTok."}</p>}
         </section>
       </div>
     </section>

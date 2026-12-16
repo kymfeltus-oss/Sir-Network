@@ -560,32 +560,12 @@ function StreamMatrixPanel({
 
       <CockpitPanel title="DESTINATIONS (RESTREAM)" className="p-2">
         <div className="space-y-1.5">
-          {destinationRows.map((destination) => (
-            <div key={destination.name} className="flex items-center justify-between rounded-md border border-white/8 bg-black/24 px-2 py-1.5">
-              <span className="font-body text-[0.68rem] font-semibold text-white/82 xl:text-xs">{destination.name}</span>
-              {destination.disabled || destination.key === "instagram" ? (
-                <span className="rounded bg-lime-400 px-2 py-1 font-ui text-[0.55rem] font-black uppercase text-black">
-                  [ UNCONFIGURED ]
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={destinationsLoading || destinationSaving === destination.key}
-                  onClick={() => onDestinationChange(destination.key as DestinationKey, !destination.on)}
-                  aria-pressed={destination.on}
-                  className={`rounded px-2 py-1 font-ui text-[0.55rem] font-black uppercase transition disabled:cursor-not-allowed disabled:opacity-55 ${
-                    destination.on ? "bg-lime-400 text-black" : "bg-slate-600 text-white/75"
-                  }`}
-                >
-                  {destinationSaving === destination.key ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    `[ ${destination.on ? "ON" : "OFF"} ]`
-                  )}
-                </button>
-              )}
-            </div>
-          ))}
+          <p className="rounded-md border border-white/10 bg-black/25 px-2 py-2 font-body text-[0.68rem] leading-relaxed text-white/65">
+            Provider-backed YouTube, TikTok, health, metadata, and delivery controls are in the Live Operations panel below.
+            <a href="#restream-destinations" className="mt-2 inline-flex min-h-9 items-center rounded border border-[#00a8ff]/35 px-2 font-ui text-[0.55rem] font-black uppercase tracking-[0.08em] text-[#8edcff]">
+              Open destination health
+            </a>
+          </p>
         </div>
         <div className="mt-2 rounded-md border border-white/10 bg-black/30 px-2 py-1.5 font-body text-[0.68rem] text-white/78">
           Concurrent Viewers:
@@ -962,7 +942,7 @@ function InfrastructureFooter({ synced }: { synced: boolean }) {
   const checks = [
     "X32 Mixer: Connected",
     "OBS Studio: Connected",
-    "Restream: Connected",
+      "Restream: See destination health panel",
     synced ? "Database: Synced" : "Database: Resyncing",
   ];
 

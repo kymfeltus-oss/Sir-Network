@@ -120,6 +120,9 @@
   display: grid;
   gap: 8px;
   width: min(360px, calc(100% - 24px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 10px;
   border: 1px solid rgb(255 255 255 / 20%);
   border-radius: 16px;
@@ -138,6 +141,25 @@
 
 .trayHeader strong,
 .modalHeader strong { font-size: 13px; }
+
+.trayMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgb(255 255 255 / 64%);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.walletState {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgb(217 255 82 / 9%);
+  color: rgb(255 255 255 / 78%);
+  font-size: 11px;
+  line-height: 1.35;
+}
 
 .closeButton {
   min-height: 28px;
@@ -172,6 +194,20 @@
 .giftName { max-width: 100%; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .giftCost { color: #d9ff52; font-size: 10px; font-weight: 800; }
 .trayHint { color: rgb(255 255 255 / 60%); font-size: 11px; }
+
+.supporterList,
+.giftHistory {
+  display: grid;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.listLabel { color: #d9ff52; font-size: 9px; font-weight: 900; letter-spacing: .12em; }
+.supporterRow,
+.historyRow { display: flex; justify-content: space-between; gap: 8px; color: rgb(255 255 255 / 78%); font-size: 10px; }
+.supporterRow b,
+.historyRow b { color: #d9ff52; white-space: nowrap; }
 
 .modalBackdrop {
   position: absolute;
@@ -294,6 +330,7 @@
   .root { font-size: 12px; }
   .rail { inset-inline: 8px; bottom: 8px; width: calc(100% - 16px); }
   .giftTray { right: 8px; bottom: 112px; width: calc(100% - 16px); }
+  .trayMeta { align-items: start; flex-direction: column; }
   .giftGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .message { font-size: 11px; }
   .coinsButton { padding-inline: 9px; }

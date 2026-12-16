@@ -91,6 +91,10 @@ export default function GiftAnimationLayer({ gifts, reactions }: { gifts: LiveGi
 
   useEffect(() => { gifts.forEach(addGift); }, [addGift, gifts]);
   useEffect(() => { reactions.forEach(addReaction); }, [addReaction, reactions]);
+  useEffect(() => {
+    if (seen.current.size <= 1000) return;
+    seen.current = new Set(Array.from(seen.current).slice(-400));
+  }, [gifts.length, reactions.length]);
 
   return <div className={styles.animationLayer} aria-live="polite">
     {banner ? <div className={styles.giftBanner}><Asset event={banner} className={styles.bannerAsset} /><span><strong>@{banner.sender}</strong> sent {banner.giftName}{banner.quantity > 1 ? ` ×${banner.quantity}` : ''}</span></div> : null}

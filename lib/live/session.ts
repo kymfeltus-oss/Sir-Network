@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
+import { ensureLiveState } from "@/lib/live/state";
 import type { LiveChatSettings, LiveParticipant, LiveParticipantStatus, LiveSession, LiveSessionEvent } from "@/lib/live/types";
 
 export class LiveSessionError extends Error {
@@ -89,9 +90,58 @@ function chatSettingsFromRow(row: DbRow, sessionId: string): LiveChatSettings {
   };
 }
 
-async function activeSessionRow(): Promise<SessionRow | null> {
+async function findActiveSessionRow(): Promise<SessionRow | null> {
   await ensureDatabaseSchema();
   return dbGet<SessionRow>("SELECT * FROM live_sessions WHERE status IN (?,?,?) ORDER BY created_at DESC LIMIT 1", [...ACTIVE_SESSION_STATUSES]);
+}
+
+async function insertLiveSessionRows(
+  id: string,
+  host: { id: number; handle: string; name: string },
+  title: string,
+  mode: string,
+  status: "starting" | "live",
+  now: number,
+  hostMediaChannel?: string | null,
+) {
+  await dbRun(
+    "INSERT INTO live_sessions(id,host_user_id,title,status,media_architecture,started_at,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+    [id, host.id, title.slice(0, 160) || "SIR. NETWORK Live", status, "direct_p2p", now, 0, now, now],
+  );
+  const participantId = randomUUID();
+  await dbRun(
+    "INSERT INTO live_session_participants(id,session_id,user_id,role,status,display_name,media_channel,audio_muted,video_muted,connected_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    [participantId, id, host.id, "host", "connected", host.name || host.handle, hostMediaChannel || `sir-live-host-${id}`, dbBool(false), dbBool(false), now, now],
+  );
+  await dbRun(
+    "INSERT INTO live_session_chat_settings(session_id,enabled,read_only,slow_mode_seconds,blocked_keywords,revision,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?)",
+    [id, dbBool(true), dbBool(false), 0, JSON.stringify([]), 0, now, host.id],
+  );
+  await publishLiveEvent(id, "live.session.created", host.id, participantId, { mode, reconciled: status === "live" });
+}
+
+async function reconcileActiveBrowserCameraSession(): Promise<SessionRow | null> {
+  const id = randomUUID();
+  const now = Date.now();
+  let existing: SessionRow | null = null;
+  let created = false;
+  await dbTransaction(async () => {
+    if (hasConfiguredProductionDatabase()) await dbRun("SELECT pg_advisory_xact_lock(hashtext(?))", ["sir.live.active-session"]);
+    existing = await findActiveSessionRow();
+    if (existing) return;
+    const state = await ensureLiveState();
+    if (!state.is_live || state.publish_mode !== "browser_camera" || !state.updated_by) return;
+    const host = await userByEmail(state.updated_by);
+    if (!host) return;
+    await insertLiveSessionRows(id, host, state.concert_title, state.publish_mode, "live", now, state.publisher_channel);
+    created = true;
+  });
+  return existing ?? (created ? await sessionRowById(id) : null);
+}
+
+async function activeSessionRow(): Promise<SessionRow | null> {
+  const row = await findActiveSessionRow();
+  return row ?? reconcileActiveBrowserCameraSession();
 }
 
 async function sessionRowById(sessionId: string): Promise<SessionRow | null> {
@@ -221,20 +271,7 @@ export async function createLiveSession(actorEmail: string, title: string, mode:
     // Re-check inside the transaction so two concurrent Go Live requests cannot create two active rooms.
     existing = await activeSessionRow();
     if (existing) return;
-    await dbRun(
-      "INSERT INTO live_sessions(id,host_user_id,title,status,media_architecture,started_at,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-      [id, host.id, title.slice(0, 160) || "SIR. NETWORK Live", "starting", "direct_p2p", now, 0, now, now],
-    );
-    const participantId = randomUUID();
-    await dbRun(
-      "INSERT INTO live_session_participants(id,session_id,user_id,role,status,display_name,media_channel,audio_muted,video_muted,connected_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      [participantId, id, host.id, "host", "connected", host.name || host.handle, `sir-live-host-${id}`, dbBool(false), dbBool(false), now, now],
-    );
-    await dbRun(
-      "INSERT INTO live_session_chat_settings(session_id,enabled,read_only,slow_mode_seconds,blocked_keywords,revision,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?)",
-      [id, dbBool(true), dbBool(false), 0, JSON.stringify([]), 0, now, host.id],
-    );
-    await publishLiveEvent(id, "live.session.created", host.id, participantId, { mode });
+    await insertLiveSessionRows(id, host, title, mode, "starting", now);
   });
   if (existing) return sessionFromRow(existing);
   return sessionFromRow((await sessionRowById(id))!);

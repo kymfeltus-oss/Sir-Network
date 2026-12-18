@@ -1,6 +1,7 @@
 import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, databaseMode, type DbRow } from './db';
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
+import { officialBadgeText } from './official-social.mjs';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -347,7 +348,7 @@ export async function socialAccountPayload(target: DbRow, viewer: UserRow | null
   const posts = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM records r WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND COALESCE(${extraText('format')},'text')<>'story'`, [targetId]);
   const followers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids', [targetId, targetId]);
   const followingCount = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids', [targetId, targetId]);
-  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId };
+  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId, badge_label: String(target.badge_label || ''), is_automated: Boolean(target.is_automated), badge: officialBadgeText(target.badge_label, target.is_automated) };
 }
 
 export async function launchForUser(user: UserRow | null) {

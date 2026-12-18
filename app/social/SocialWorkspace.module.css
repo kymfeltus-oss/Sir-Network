@@ -29,12 +29,6 @@
 .heading h1 { margin: 7px 0 0; font-size: clamp(40px, 7vw, 72px); font-weight: 900; line-height: .86; letter-spacing: -.075em; }
 .heading p { max-width: 420px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 
-/* .soc-tabs */
-.tabs { display: flex; gap: 7px; margin: 0 0 18px; padding: 4px 0 10px; overflow-x: auto; scrollbar-width: thin; }
-.tab { flex: 0 0 auto; min-height: 44px; padding: 10px 15px; border: 1px solid #47474b; border-radius: 99px; background: transparent; color: var(--paper); font-size: 13px; font-weight: 700; white-space: nowrap; }
-.tab:hover { border-color: var(--citron); }
-.tabActive { background: var(--citron); border-color: var(--citron); color: var(--ink); }
-
 /* .sf-home: main column + sticky side column */
 .layout { display: grid; grid-template-columns: minmax(0, 640px) minmax(240px, 320px); gap: 34px; align-items: start; justify-content: center; }
 .main { display: grid; gap: 16px; min-width: 0; }
@@ -138,12 +132,6 @@
 .circle p { margin: 8px 0; color: var(--muted); overflow-wrap: anywhere; }
 .circle small { color: var(--muted); }
 
-/* Creator tools (.soc-metrics) */
-.metricGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-.metric { padding: 18px; border: 1px solid var(--line); background: #1b1b1d; }
-.metric strong { display: block; color: var(--citron); font-size: clamp(30px, 5vw, 56px); letter-spacing: -.06em; }
-.metric span { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-
 /* Reels (.soc-shorts) */
 .shorts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .short { overflow: hidden; border: 1px solid var(--line); background: #19191b; }
@@ -167,7 +155,6 @@
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .side { position: static; }
-  .metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shorts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -184,8 +171,5 @@
   .person { grid-template-columns: auto minmax(0, 1fr); }
   .person > button:not(.personName) { grid-column: span 1; }
   .shorts { grid-template-columns: 1fr; }
-  .metric { padding: 12px; }
   .bubble { max-width: 92%; }
-  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; overflow: visible; padding-bottom: 4px; }
-  .tab { width: 100%; min-height: 48px; padding: 8px 6px; font-size: 12px; line-height: 1.15; white-space: normal; }
 }

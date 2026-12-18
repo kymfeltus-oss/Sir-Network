@@ -1,5 +1,6 @@
 import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
 import OwnerLiveOperations from "@/components/owner/OwnerLiveOperations";
+import AutomatedSocialCycle from "../AutomatedSocialCycle";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,9 @@ export default function CockpitPage() {
       <div className="bg-[#020203] px-2 pb-8 pt-2 sm:px-4">
         <div className="mx-auto w-full max-w-[112rem]">
           <OwnerLiveOperations />
+          <div className="mt-4">
+            <AutomatedSocialCycle />
+          </div>
         </div>
       </div>
     </>

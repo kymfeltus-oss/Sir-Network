@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 export type SirUser = { id: number; handle: string; name: string; admin?: boolean; role?: string; avatar_url?: string; private?: boolean };
 export type SirSession = { status: 'loading' | 'signed-in' | 'signed-out'; user: SirUser | null };
+type MeResponse = { user?: SirUser | null };
 
 /** Reads the real SIR session from GET /api/me ({ user, ... } or 401). */
 export function useSirSession(): SirSession {
@@ -11,9 +12,10 @@ export function useSirSession(): SirSession {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/me', { credentials: 'include', cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : null))
-      .then((body: { user?: SirUser | null } | null) => {
-        if (!cancelled) setSession(body?.user ? { status: 'signed-in', user: body.user } : { status: 'signed-out', user: null });
+      .then(async response => ({ ok: response.ok, body: await response.json().catch(() => null) as MeResponse | null }))
+      .then(({ ok, body }) => {
+        const user = ok && body?.user && Number.isSafeInteger(Number(body.user.id)) ? body.user : null;
+        if (!cancelled) setSession(user ? { status: 'signed-in', user } : { status: 'signed-out', user: null });
       })
       .catch(() => { if (!cancelled) setSession({ status: 'signed-out', user: null }); });
     return () => { cancelled = true; };

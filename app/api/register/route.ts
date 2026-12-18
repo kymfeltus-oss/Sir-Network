@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createSession, hashPassword, now, userOutput } from '@/lib/auth';
+import { createSession, hashPassword, isReservedHandle, now, userOutput } from '@/lib/auth';
 import { ensureDatabaseSchema, dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson, text } from '@/lib/http';
 
@@ -15,6 +15,7 @@ export async function POST(request: Request) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[a-z0-9_]{3,30}$/.test(handle) || password.length < 12) {
       throw new Error('Valid email, handle (3–30 letters/numbers/underscore) and 12-character password required.');
     }
+    if (isReservedHandle(handle)) throw new Error('That handle is reserved. Choose another handle.');
     await ensureDatabaseSchema();
     if (await dbGet('SELECT 1 AS ok FROM users WHERE email=? OR handle=?', [email, handle])) throw new Error('Email or username already registered.');
     await dbRun('INSERT INTO users(email,handle,name,password,created) VALUES(?,?,?,?,?)', [email, handle, name, hashPassword(password), now()]);

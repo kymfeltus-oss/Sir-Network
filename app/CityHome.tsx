@@ -120,7 +120,18 @@ export default function CityHome() {
           </nav>
 
           <section className={styles.stage} aria-label="Founding personality">
-            <img className={styles.stageImage} src="/assets/city-stage.webp" alt="Sir William G. McCray III, founding personality" width={1249} height={631} fetchPriority="high" />
+            {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a ~250px-tall
+                band on phones and a ≥440px-tall stage on wider screens, so both are wider than their box. */}
+            <img
+              className={styles.stageImage}
+              src="/assets/city-stage-1249.webp"
+              srcSet="/assets/city-stage-640.webp 640w, /assets/city-stage-960.webp 960w, /assets/city-stage-1249.webp 1249w"
+              sizes="(max-width: 520px) 495px, (max-width: 700px) calc(100vw - 26px), 912px"
+              alt="Sir William G. McCray III, founding personality"
+              width={1249}
+              height={631}
+              fetchPriority="high"
+            />
             <span className={styles.index}>01 / SPOTLIGHT</span>
             <div className={styles.stageCopy}>
               <div className={styles.edition}>THE SIR NETWORK / FOUNDER</div>

@@ -12,8 +12,10 @@
 
 .kicker { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #343437; color: var(--citron); font-size: 10px; font-weight: 800; letter-spacing: .15em; }
 .kicker span:last-child { color: #b1b1b4; letter-spacing: .08em; }
-.pulse { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 10px var(--rose); animation: arrival 1.7s ease-out 1; }
-@keyframes arrival { 0% { box-shadow: 0 0 0 0 #ff4168a0; } 75%, 100% { box-shadow: 0 0 0 13px #ff416800; } }
+.pulse { position: relative; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 10px var(--rose); }
+/* The arrival ring is a scaled, fading copy of the dot (7px → 33px, as the old 13px box-shadow spread), so it runs on the compositor. */
+.pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #ff4168; opacity: 0; animation: arrival 1.7s ease-out 1; }
+@keyframes arrival { 0% { transform: scale(1); opacity: .63; } 75%, 100% { transform: scale(4.714); opacity: 0; } }
 
 .ticker { display: flex; align-items: stretch; min-height: 39px; overflow: hidden; background: #1d1d21; border: 1px solid #39393e; }
 .tickerLabel { z-index: 1; display: grid; place-items: center; padding: 10px 12px; background: var(--rose); color: var(--ink); font-size: 10px; font-weight: 900; letter-spacing: .1em; white-space: nowrap; }
@@ -156,4 +158,4 @@
   .chips .sir-chip { flex: 1 1 auto; }
 }
 @media (max-width: 374px) { .records { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .sign:hover { transform: none; } .pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sign:hover { transform: none; } .pulse::after { animation: none; } }

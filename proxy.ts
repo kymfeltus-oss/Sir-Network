@@ -34,6 +34,8 @@ export function proxy(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('X-Frame-Options', 'DENY');
+  // Own browsing-context group: no page opens a popup it scripts (new tabs are rel="noopener", Stripe is a redirect).
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
 
   if (path.startsWith('/api/')) {

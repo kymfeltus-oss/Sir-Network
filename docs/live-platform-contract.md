@@ -1,0 +1,59 @@
+# SIR LIVE platform contract
+
+This contract is the backend handoff for the TikTok-LIVE-style experience. The existing Go Live controls remain the source of truth; the session layer observes and extends that lifecycle.
+
+## Session lifecycle
+
+- `POST`/existing owner Go Live flow creates a `live_sessions` row in `starting`, then transitions it to `live` after the existing preflight and state update succeed.
+- Existing End Broadcast transitions the session to `ended` and marks active participants as `left`.
+- `GET /api/live/session` returns the public session snapshot, participant presence, chat settings without blocked keywords, the current non-stale viewer count, and the guest-media readiness contract.
+- `GET /api/live/events?after=<timestamp>&sessionId=<id>` returns the bounded event cursor for polling clients.
+
+## Viewer presence
+
+- `POST /api/live/presence` accepts `{ viewerId, leaving? }`, where `viewerId` is a per-tab UUID. The page sends a heartbeat every 20 seconds and the server counts only heartbeats newer than the 50-second expiry window.
+- `GET /api/live/presence` returns the current active-session count. Counts are display telemetry, not an authorization boundary.
+
+## Chat
+
+- Existing `GET/POST /api/live/chat` remains the public chat API.
+- Messages are now scoped to the active session and emit `live.chat.message` events.
+- `PATCH /api/owner/chat` continues to accept `{ id, hidden }` for moderation.
+- The same endpoint accepts `{ action: "settings", enabled, readOnly, slowModeSeconds, blockedKeywords }` for host controls.
+- Settings are enforced server-side for disabled chat, read-only mode, slow mode, and blocked keywords.
+
+## Guests
+
+- `POST /api/owner/live/guests` creates a short-lived invite token for the active host session.
+- `GET /api/live/guest?token=...` previews an invite.
+- Authenticated guests call `POST /api/live/guest` with `{ action: "request", token }`.
+- Hosts call `PATCH /api/owner/live/guests/:participantId` with `{ action: "admit" | "remove" | "mute", muted? }`.
+- Guests call `POST /api/live/guest` with `{ action: "connected" | "leave", participantId, clientId }`.
+- Only one active guest is admitted per session in this first slice.
+
+Guest admission is real and persisted. The first implementation uses one separate direct WebRTC channel per admitted guest, so viewers can subscribe to the guest alongside the existing host feed. Every guest response exposes:
+
+```json
+{
+  "guestMedia": { "ready": true, "architecture": "direct_p2p", "maxGuests": 1, "blocker": null }
+}
+```
+
+The UI should render the guest tile only after the guest participant is `admitted` or `connected` and the direct WebRTC peer reports a real remote track. An SFU/mixer is the next scale-up when more guests or server-side composition are needed.
+
+## Reactions
+
+- Authenticated viewers call `POST /api/live/reactions` with `{ reaction, clientRequestId }`.
+- Clients can poll `GET /api/live/reactions?sessionId=<id>&sinceMs=<epoch-ms>` for recent reactions.
+- Supported reactions are `like`, `heart`, `fire`, `clap`, and `wow`.
+- Duplicate client request IDs are idempotent and emit `live.reaction.created` only once.
+
+## Restream
+
+- Owner-only `GET /api/owner/restream` lists actual connected Restream destinations.
+- Owner-only `PATCH /api/owner/restream` accepts `{ channelId, active }` to switch a connected destination on or off.
+- When no server-side Restream token is configured, the route returns `configured: false` and a truthful connection message; it never invents provider state.
+
+## Ownership boundaries
+
+The backend/platform side owns `app/api/live/**`, `app/api/owner/live/**`, `lib/live/**`, and `db/**`. The experience/UI side can consume these contracts without changing the existing broadcast state or signaling process.

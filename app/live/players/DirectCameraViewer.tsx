@@ -26,7 +26,7 @@ type CameraAttempt = { number: number; peer: RTCPeerConnection; viewerId: string
 /* Watches the owner's camera over WebRTC. One peer connection per attempt, created inside this effect only, so
    status polling and re-renders never rebuild it. "Camera feed connected" is shown only once the peer is
    connected, a remote track has arrived and the video element is actually playing frames. */
-export default function DirectCameraViewer({ channel, onChannelUnavailable, framed = true, children }: { channel: string; onChannelUnavailable?: () => void; framed?: boolean; children?: ReactNode }) {
+export default function DirectCameraViewer({ channel, onChannelUnavailable, framed = true, immersive = false, children }: { channel: string; onChannelUnavailable?: () => void; framed?: boolean; immersive?: boolean; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
@@ -212,5 +212,5 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, fram
       if (video) video.srcObject = null;
     };
   }, [channel]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""}`}><video ref={videoRef} className={styles.video} autoPlay muted playsInline controls /><div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div>{children}</div>;
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted playsInline controls /><div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div>{children}</div>;
 }

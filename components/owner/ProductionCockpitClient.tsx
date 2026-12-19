@@ -134,6 +134,20 @@ function formatCockpitEventDate(targetIso: string | null) {
   }).format(date);
 }
 
+function scrubCockpitBranding(value: string | null | undefined) {
+  return String(value || "")
+    .replace(/300[\s_-]*awakening/gi, "")
+    .replace(/sir\.?\s*network/gi, "")
+    .replace(/culture\s+in\s+motion/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function safeCockpitImageUrl(value: string | null | undefined) {
+  const trimmed = String(value || "").trim();
+  return /300[\s_-]*awakening/i.test(trimmed) ? null : trimmed || null;
+}
+
 function formatDuration(totalSeconds: number) {
   const safeSeconds = Math.max(0, Math.floor(totalSeconds));
   const minutes = Math.floor(safeSeconds / 60);
@@ -317,6 +331,8 @@ function CountdownPanel({
   onAdjust: (offsetSeconds: number) => void;
 }) {
   const countdown = getCountdownParts(seconds);
+  const safeEventName = scrubCockpitBranding(eventName);
+  const safePresenterName = scrubCockpitBranding(presenterName);
   const controls = [
     { label: "[ +1m ]", offset: 60, tone: "bg-emerald-600 hover:bg-emerald-500" },
     { label: "[ +5m ]", offset: 300, tone: "bg-emerald-600 hover:bg-emerald-500" },
@@ -328,16 +344,15 @@ function CountdownPanel({
     <CockpitPanel title="EVENT COUNTDOWN" className="flex flex-col">
       <div className="flex min-h-0 flex-1 flex-col p-2">
         <div className="flex items-center gap-2">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-[#00a8ff]/50 bg-black/55 text-center font-headline text-lg leading-none text-[#00a8ff] shadow-[0_0_18px_rgba(0,168,255,0.28)] sm:h-14 sm:w-14 sm:text-xl">
-            300
-            <span className="font-ui text-[0.45rem] tracking-normal text-white">AWAKENING</span>
+          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-[#00a8ff]/50 bg-black/55 text-center text-[#00a8ff] shadow-[0_0_18px_rgba(0,168,255,0.28)] sm:h-14 sm:w-14">
+            <Timer className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <p className="truncate font-ui text-[0.58rem] font-black uppercase text-white sm:text-[0.66rem]">
-              {eventName || "Not scheduled"}
+              {safeEventName || "Not scheduled"}
             </p>
             <p className="mt-1 font-body text-[0.5rem] leading-snug text-white/68 sm:text-[0.58rem]">
-              {presenterName || "No presenter configured"}
+              {safePresenterName || "No presenter configured"}
               <br />
               {formatCockpitEventDate(targetDateTime)}
             </p>
@@ -439,8 +454,9 @@ function ProgramReturnPanel({
   livePreset: OwnerGraphicsPreset | null;
 }) {
   const metadata = livePreset ? decodeGraphicsPresetMetadata(livePreset) : null;
-  const primary = livePreset?.content_primary || "NO LIVE OVERLAY";
-  const secondary = metadata?.secondaryText || "STAGED IN DECK QUEUE";
+  const primary = scrubCockpitBranding(livePreset?.content_primary) || "NO LIVE OVERLAY";
+  const secondary = scrubCockpitBranding(metadata?.secondaryText) || "STAGED IN DECK QUEUE";
+  const logoUrl = safeCockpitImageUrl(metadata?.imageUrl);
   const mediaStyle = metadata
     ? graphicPlacementStyle(
         metadata.layoutMode,
@@ -474,14 +490,14 @@ function ProgramReturnPanel({
         <BroadcastPresentationSlate
           headerText={primary}
           bodyText={secondary}
-          logoUrl={metadata?.imageUrl ?? null}
+          logoUrl={logoUrl}
           className="rounded-md border border-white/20 xl:min-h-0 xl:flex-1"
         />
       ) : (
         <BroadcastLowerThirdPreset
           mainText={primary}
           subtitleText={secondary}
-          logoUrl={metadata?.imageUrl ?? null}
+          logoUrl={logoUrl}
           className="rounded-md border border-white/20 xl:min-h-0 xl:flex-1"
         />
       )}
@@ -598,6 +614,7 @@ function StreamMatrixPanel({
 
 function GraphicThumbnail({ preset }: { preset: OwnerGraphicsPreset }) {
   const metadata = decodeGraphicsPresetMetadata(preset);
+  const imageUrl = safeCockpitImageUrl(metadata.imageUrl);
   const isTicker = preset.type === "TICKER";
   const isSlate = preset.type === "SLATE";
   const isSanctuaryVideo = metadata.builderKind === "SANCTUARY_VIDEO";
@@ -627,11 +644,11 @@ function GraphicThumbnail({ preset }: { preset: OwnerGraphicsPreset }) {
         <div className="absolute inset-x-1 bottom-1 h-3 skew-x-[-18deg] border-l-2 border-[#00a8ff] border-r-2 border-[#ff2faf] bg-black/80" />
       )}
       <span className="absolute left-1 top-1 max-w-[86%] truncate font-ui text-[0.38rem] font-black uppercase text-white">
-        {preset.content_primary}
+        {scrubCockpitBranding(preset.content_primary)}
       </span>
-      {metadata.imageUrl ? (
+      {imageUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={metadata.imageUrl} alt="" className="absolute right-1 top-1 max-h-4 max-w-[38%] object-contain" />
+        <img src={imageUrl} alt="" className="absolute right-1 top-1 max-h-4 max-w-[38%] object-contain" />
       ) : null}
     </div>
   );
@@ -775,6 +792,7 @@ function GraphicsRow({
   onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void;
 }) {
   const metadata = decodeGraphicsPresetMetadata(preset);
+  const imageUrl = safeCockpitImageUrl(metadata.imageUrl);
   const isLive = preset.is_active_on_stream;
   const duration = preset.duration_seconds ?? 0;
   const hasDurationTimer = duration > 0;
@@ -804,10 +822,10 @@ function GraphicsRow({
           ) : null}
         </div>
         <p className="mt-0.5 truncate font-ui text-[0.62rem] font-black uppercase text-white">
-          {preset.content_primary}
+          {scrubCockpitBranding(preset.content_primary)}
         </p>
         <p className="truncate font-body text-[0.62rem] text-white/55">
-          {metadata.mediaUrl || metadata.imageUrl || metadata.secondaryText || "No secondary copy"}
+          {metadata.mediaUrl || imageUrl || scrubCockpitBranding(metadata.secondaryText) || "No secondary copy"}
         </p>
       </div>
       <button
@@ -1001,8 +1019,7 @@ function InfrastructureFooter({ synced }: { synced: boolean }) {
           ))}
         </div>
         <div className="grid place-items-center rounded-md border border-[#00a8ff]/25 bg-black/35 text-center font-headline text-4xl leading-none text-[#00a8ff] drop-shadow-[0_0_16px_rgba(0,168,255,0.8)] sm:text-5xl">
-          300
-          <span className="font-ui text-[0.62rem] tracking-[0.1em] text-white">AWAKENING</span>
+          <Timer className="h-10 w-10" aria-hidden="true" />
         </div>
       </CockpitPanel>
     </footer>
@@ -1080,8 +1097,8 @@ export default function ProductionCockpitClient() {
         throw new Error(json.error || "Unable to load show setup.");
       }
 
-      setCountdownEventName(json.state.showTitle || "");
-      setCountdownPresenterName(json.state.presenterName || "");
+      setCountdownEventName(scrubCockpitBranding(json.state.showTitle));
+      setCountdownPresenterName(scrubCockpitBranding(json.state.presenterName));
       setCountdownTargetIso(json.state.targetDateTime || null);
       setDestinations({
         youtube: json.state.restreamDestinations?.youtube ?? DEFAULT_RESTREAM_DESTINATIONS.youtube,

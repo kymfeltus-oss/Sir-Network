@@ -1,8 +1,14 @@
 import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
 import OwnerLiveOperations from "@/components/owner/OwnerLiveOperations";
 import AutomatedSocialCycle from "../AutomatedSocialCycle";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Production Cockpit",
+  description: "Production Cockpit",
+};
 
 export default function CockpitPage() {
   return (

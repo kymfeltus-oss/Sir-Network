@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
 import { SiteFooter, SiteHeader, SiteNav } from "../_sir/SiteShell";
@@ -9,6 +10,7 @@ import DirectCameraViewer from "./players/DirectCameraViewer";
 import HlsViewer from "./players/HlsViewer";
 import GuestStage from "./GuestStage";
 import LiveOverlay from "./overlay/LiveOverlay";
+import StreamerPov from "./StreamerPov";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; mediaChannel: string | null };
@@ -17,6 +19,7 @@ function errorText(response: Response, message: string) { return response.json()
 
 export default function LiveRoom() {
   const session = useSirSession(); const owner = canProduce(session.user);
+  const router = useRouter(); const searchParams = useSearchParams();
   const [state, setState] = useState<LiveState | null>(null); const [playbackUrl, setPlaybackUrl] = useState<string | null>(null); const [cameraChannel, setCameraChannel] = useState<string | null>(null); const [loadError, setLoadError] = useState(""); const [graphics, setGraphics] = useState<{ type: string; content_primary: string; content_secondary?: string | null }[]>([]); const [viewerCount, setViewerCount] = useState<number | null>(null); const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
   // The player currently on screen, so a refresh whose sub-request fails can keep it instead of dropping it.
   const playbackUrlRef = useRef<string | null>(null); const cameraChannelRef = useRef<string | null>(null);
@@ -73,6 +76,7 @@ export default function LiveRoom() {
   }, [live]);
   const playing = live && Boolean(cameraChannel || playbackUrl);
   const guestChannel = guest?.mediaChannel ?? null;
+  if (searchParams.get("mode") === "streamer") return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} canTest={owner || process.env.NODE_ENV !== "production"} onExit={() => router.replace("/live")} />;
   const hostPlayer = cameraChannel ? <DirectCameraViewer channel={cameraChannel} framed={!guestChannel} onChannelUnavailable={load}><LiveOverlay /></DirectCameraViewer> : playbackUrl ? <HlsViewer url={playbackUrl} framed={!guestChannel}><LiveOverlay /></HlsViewer> : null;
   const player = hostPlayer && guestChannel ? <GuestStage host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} /> : hostPlayer;
   const statusLabel = live ? "ON AIR" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
@@ -90,7 +94,7 @@ export default function LiveRoom() {
             <div className={styles.meta}><div><span className={styles.liveBadge}><i />{live ? "Live now" : state ? "Offline" : "Unavailable"}</span><h2>{live ? "Watch live." : "Waiting for the live signal."}</h2><p className={styles.muted}>{loadError || (state ? `${state.playbackStatus || "offline"} · source ${sourceLabel}` : "Connecting to the SIR live service…")}</p></div>{owner ? <Link className="sir-btn sir-btn-small sir-btn-out" href="/owner/cockpit">Production Hub</Link> : null}</div>
             {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>Live is happening here.</strong><span>{loadError || (state ? "No provider-backed playback is active." : "Checking live state…")}</span></div></div></div>}
             {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
-            <div className={styles.statusLine}><span className={styles.muted}>{viewerCount == null ? "Viewer count is loading…" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"} watching now.`}</span><span className={styles.muted}>Live status refreshes every 30 seconds.</span></div>
+            <div className={styles.statusLine}><span className={styles.muted}>{viewerCount == null ? "Viewer count is loading…" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"} watching now.`}</span><span className={styles.muted}>Live status refreshes every 30 seconds.</span><Link className="sir-btn sir-btn-small sir-btn-out" href="/live?mode=streamer">Streamer POV</Link></div>
           </section>
         </div>
       </section>

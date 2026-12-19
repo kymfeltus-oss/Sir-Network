@@ -1,303 +1,104 @@
+/* The viewer room's HUD layer over the full-screen video. It lets taps through to the stage (double-tap to like)
+   except on its own controls. */
 .root {
   position: absolute;
   inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  color: #fff;
-  font-family: var(--font-sans, Arial, sans-serif);
-}
-
-.rail {
-  position: absolute;
-  inset: auto 12px 12px;
-  display: grid;
-  gap: 8px;
-  width: min(380px, calc(100% - 24px));
-  pointer-events: none;
-}
-
-.messages {
-  display: grid;
-  gap: 5px;
-  max-height: min(38vh, 300px);
+  /* Above the players' unmute pill and status note (z-index 4); taps still reach the pill through this layer. */
+  z-index: 5;
   overflow: hidden;
-  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
-}
-
-.message {
-  justify-self: start;
-  max-width: 100%;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: rgb(8 8 10 / 70%);
-  font-size: 12px;
-  line-height: 1.25;
-  text-shadow: 0 1px 2px #000;
-  overflow-wrap: anywhere;
-}
-
-.message strong { color: #d9ff52; }
-
-.controls {
-  display: grid;
-  gap: 7px;
-  pointer-events: auto;
-}
-
-.composerRow {
-  display: flex;
-  gap: 6px;
-}
-
-.composer {
-  min-width: 0;
-  flex: 1;
-  border: 1px solid rgb(255 255 255 / 30%);
-  border-radius: 999px;
-  padding: 9px 12px;
-  background: rgb(8 8 10 / 76%);
+  pointer-events: none;
   color: #fff;
-  font: inherit;
-  font-size: 13px;
-  outline: none;
+  font-family: Arial, sans-serif;
 }
 
-.composer:focus { border-color: #d9ff52; }
-
-.sendButton,
-.reactionButton,
-.giftButton,
-.coinsButton,
-.closeButton {
-  border: 0;
-  border-radius: 999px;
-  min-height: 36px;
-  padding: 8px 12px;
-  background: rgb(8 8 10 / 82%);
-  color: #fff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.sendButton:disabled,
-.reactionButton:disabled,
-.giftButton:disabled { opacity: .5; cursor: not-allowed; }
-
-.sendButton { background: #d9ff52; color: #111; }
-
-.actionRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.actionRow::-webkit-scrollbar { display: none; }
-.reactionButton { padding-inline: 10px; }
-.reactionButton span { margin-left: 3px; color: #d9ff52; }
-.giftButton { background: #ff4f7b; }
-.coinsButton { margin-left: auto; background: rgb(255 255 255 / 18%); }
-
-.supporter {
-  justify-self: start;
-  padding: 6px 10px;
-  border: 1px solid rgb(217 255 82 / 55%);
-  border-radius: 999px;
-  background: rgb(8 8 10 / 72%);
-  color: #d9ff52;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.giftTray {
+/* Bottom left, clear of the action rail on the right. */
+.chat {
   position: absolute;
-  right: 12px;
-  bottom: 120px;
-  display: grid;
-  gap: 8px;
-  width: min(360px, calc(100% - 24px));
-  max-height: min(70vh, 520px);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 10px;
-  border: 1px solid rgb(255 255 255 / 20%);
-  border-radius: 16px;
-  background: rgb(13 13 15 / 96%);
-  box-shadow: 0 16px 42px rgb(0 0 0 / 34%);
-  pointer-events: auto;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 8;
+  width: min(340px, calc(100% - 96px));
 }
 
-.trayHeader,
-.modalHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
+.chatPending { margin: 0; padding: 7px 11px; width: fit-content; max-width: min(340px, calc(100% - 96px)); border-radius: 999px; background: rgb(8 8 10 / 70%); color: rgb(255 255 255 / 80%); font-size: 12px; }
 
-.trayHeader strong,
-.modalHeader strong { font-size: 13px; }
+.picker { display: flex; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border-radius: 999px; background: rgb(8 8 10 / 76%); backdrop-filter: blur(8px); }
+.picker button { display: inline-flex; align-items: center; gap: 2px; min-width: 40px; min-height: 40px; justify-content: center; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; font: inherit; font-size: 20px; }
+.picker button:hover, .picker button:focus-visible { background: rgb(216 250 130 / 18%); outline: none; }
+.picker button span { color: var(--citron); font-size: 10px; font-weight: 800; }
 
-.trayMeta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: rgb(255 255 255 / 64%);
-  font-size: 10px;
-  line-height: 1.3;
-}
+/* Double-tap hearts, where the stage was tapped. */
+.tapHearts { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.tapHearts span { position: absolute; color: #ff4f7b; font-size: 74px; line-height: 1; filter: drop-shadow(0 6px 14px rgb(0 0 0 / 45%)); transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)); animation: tap-heart .9s ease-out both; }
 
-.walletState {
-  margin: 0;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: rgb(217 255 82 / 9%);
-  color: rgb(255 255 255 / 78%);
-  font-size: 11px;
-  line-height: 1.35;
-}
+.backdrop { position: absolute; inset: 0; z-index: 20; display: grid; place-items: end center; padding: max(14px, env(safe-area-inset-bottom)) 14px; background: rgb(0 0 0 / 58%); pointer-events: auto; }
+.sheet { display: grid; gap: 10px; width: min(420px, 100%); max-height: min(78dvh, 640px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 18px; background: #151517f5; box-shadow: 0 22px 70px rgb(0 0 0 / 50%); }
+.sheetHeader, .modalHeader { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sheetHeader strong, .modalHeader strong { font-size: 14px; }
+.closeButton { min-height: 30px; padding: 5px 11px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 12%); color: #fff; cursor: pointer; font: inherit; font-size: 12px; font-weight: 800; }
+.closeButton:hover, .closeButton:focus-visible { outline: 2px solid var(--citron); outline-offset: 1px; }
 
-.closeButton {
-  min-height: 28px;
-  padding: 5px 9px;
-  background: rgb(255 255 255 / 12%);
-}
-
-.giftGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  max-height: 190px;
-  overflow: auto;
-}
-
-.giftCard {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 4px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 12px;
-  background: rgb(255 255 255 / 7%);
-  color: #fff;
-  cursor: pointer;
-}
-
-.giftCard:hover,
-.giftCard:focus-visible { border-color: #d9ff52; outline: none; }
-.giftAsset { width: 30px; height: 30px; object-fit: contain; font-size: 27px; line-height: 30px; }
-.giftName { max-width: 100%; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.giftCost { color: #d9ff52; font-size: 10px; font-weight: 800; }
-.trayHint { color: rgb(255 255 255 / 60%); font-size: 11px; }
-
-.supporterList,
-.giftHistory {
-  display: grid;
-  gap: 5px;
-  padding-top: 4px;
-  border-top: 1px solid rgb(255 255 255 / 12%);
-}
-
-.listLabel { color: #d9ff52; font-size: 9px; font-weight: 900; letter-spacing: .12em; }
-.supporterRow,
-.historyRow { display: flex; justify-content: space-between; gap: 8px; color: rgb(255 255 255 / 78%); font-size: 10px; }
-.supporterRow b,
-.historyRow b { color: #d9ff52; white-space: nowrap; }
-
-.modalBackdrop {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 18px;
-  background: rgb(0 0 0 / 64%);
-  pointer-events: auto;
-}
-
-.modal {
-  display: grid;
-  gap: 12px;
-  width: min(360px, 100%);
-  max-height: 86%;
-  overflow: auto;
-  padding: 16px;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: 18px;
-  background: #171719;
-  box-shadow: 0 22px 70px rgb(0 0 0 / 45%);
-}
-
+.modal { display: grid; gap: 12px; align-self: center; width: min(360px, 100%); max-height: 86%; overflow: auto; padding: 16px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 18px; background: #171719; box-shadow: 0 22px 70px rgb(0 0 0 / 45%); }
 .modal p { margin: 0; color: rgb(255 255 255 / 68%); font-size: 12px; line-height: 1.45; }
+.walletState { margin: 0; padding: 7px 9px; border-radius: 9px; background: rgb(216 250 130 / 9%); color: rgb(255 255 255 / 78%); font-size: 11px; line-height: 1.35; }
 .bundleList { display: grid; gap: 7px; }
-
-.bundle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 7%);
-}
-
+.bundle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: 12px; background: rgb(255 255 255 / 7%); }
 .bundle span { display: grid; gap: 3px; min-width: 0; }
 .bundle small { color: rgb(255 255 255 / 60%); font-size: 10px; }
-.bundle a { color: #111; background: #d9ff52; text-decoration: none; }
+.walletLink { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px 12px; border-radius: 999px; background: var(--citron); color: #111; font-size: 12px; font-weight: 800; text-decoration: none; white-space: nowrap; }
 
-.status { position: absolute; left: 12px; bottom: 82px; max-width: min(360px, calc(100% - 24px)); color: #ffd1dc; font-size: 11px; pointer-events: none; }
+/* Gift and reaction animations (GiftAnimationLayer), shared by the viewer room, Streamer POV and the camera publisher. */
+.animationLayer { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
 
-.animationLayer {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
+/* Left side, between the top HUD and the chat. */
 .giftBanner {
   position: absolute;
-  top: 12px;
-  left: 50%;
+  top: max(30%, calc(max(12px, env(safe-area-inset-top)) + 124px));
+  left: max(12px, env(safe-area-inset-left));
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100% - 24px);
-  padding: 7px 11px;
+  gap: 7px;
+  max-width: calc(100% - 96px);
+  padding: 6px 12px 6px 7px;
+  border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 999px;
   background: rgb(8 8 10 / 82%);
-  font-size: 11px;
-  transform: translateX(-50%);
+  box-shadow: 0 7px 25px #0008;
+  font-size: 12px;
   animation: banner-in .3s ease-out both;
 }
 
-.giftBanner strong { color: #d9ff52; }
-.bannerAsset { width: 25px; height: 25px; object-fit: contain; font-size: 22px; }
+.giftBanner strong { color: var(--citron); }
+.bannerAsset { width: 28px; height: 28px; object-fit: contain; font-size: 24px; }
 .trails { position: absolute; inset: 0; }
 
-.visual,
-.heart {
+.visual {
   position: absolute;
-  bottom: 10%;
-  left: 18%;
+  bottom: 12%;
+  left: 22%;
   display: grid;
   place-items: center;
-  color: #ff4f7b;
   font-size: 28px;
-  animation: float-up 4.5s cubic-bezier(.2,.7,.3,1) var(--gift-delay, 0ms) both;
+  animation: float-up 4.5s cubic-bezier(.2, .7, .3, 1) var(--gift-delay, 0ms) both;
 }
 
-.visual { left: 22%; }
 .visual:nth-child(2n) { left: 45%; }
 .visual:nth-child(3n) { left: 70%; }
 .visualAsset { width: 42px; height: 42px; object-fit: contain; filter: drop-shadow(0 3px 5px rgb(0 0 0 / 30%)); }
-.visual b { position: absolute; right: -13px; top: -2px; color: #d9ff52; font-size: 13px; text-shadow: 0 1px 3px #000; }
+.visual b { position: absolute; top: -2px; right: -13px; color: var(--citron); font-size: 13px; text-shadow: 0 1px 3px #000; }
 .visual.mid .visualAsset { width: 52px; height: 52px; }
 .visual.combo .visualAsset { width: 58px; height: 58px; }
-.heart { left: 50%; color: #ff4f7b; font-size: 26px; animation-name: heart-up; }
+
+/* Floating reactions rise along the right side, above the action rail's Like button. */
+.heart {
+  position: absolute;
+  right: calc(max(10px, env(safe-area-inset-right)) + 12px);
+  bottom: 42%;
+  color: #ff4f7b;
+  font-size: 28px;
+  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 55%));
+  animation: heart-up 4s ease-out var(--gift-delay, 0ms) both;
+}
 
 .centerBurst {
   position: absolute;
@@ -315,28 +116,24 @@
   animation: burst-in 5.2s ease both;
 }
 
-.burstRing { position: absolute; inset: -15px; border: 2px solid rgb(217 255 82 / 68%); border-radius: 50%; animation: ring 1.4s ease-out infinite; }
+.burstRing { position: absolute; inset: -15px; border: 2px solid rgb(216 250 130 / 68%); border-radius: 50%; animation: ring 1.4s ease-out infinite; }
 .burstAsset { width: 84px; height: 84px; object-fit: contain; font-size: 66px; }
-.centerBurst strong { color: #d9ff52; font-size: 14px; }
+.centerBurst strong { color: var(--citron); font-size: 14px; }
 .centerBurst span { font-size: 12px; }
 
-@keyframes banner-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes tap-heart { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(.4); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1.15); } 32% { transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -140%) rotate(var(--tap-tilt, 0deg)) scale(.9); } }
+@keyframes banner-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes float-up { 0% { opacity: 0; transform: translate(0, 25px) scale(.65) rotate(-10deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gift-drift, 0px), -64vh) scale(1.2) rotate(12deg); } }
-@keyframes heart-up { 0% { opacity: 0; transform: translate(-50%, 18px) scale(.6); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--gift-drift, 0px)), -46vh) scale(1.35); } }
+@keyframes heart-up { 0% { opacity: 0; transform: translate(0, 18px) scale(.6); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--gift-drift, 0px) * -.35), -38vh) scale(1.3); } }
 @keyframes burst-in { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.65); } 10%, 84% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
 @keyframes ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.25); opacity: 0; } }
 
 @media (max-width: 430px) {
-  .root { font-size: 12px; }
-  .rail { inset-inline: 8px; bottom: 8px; width: calc(100% - 16px); }
-  .giftTray { right: 8px; bottom: 112px; width: calc(100% - 16px); }
-  .trayMeta { align-items: start; flex-direction: column; }
-  .giftGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .message { font-size: 11px; }
-  .coinsButton { padding-inline: 9px; }
-  .status { left: 8px; bottom: 78px; max-width: calc(100% - 16px); }
+  .chat { width: calc(100% - 88px); }
+  .chatPending { max-width: calc(100% - 88px); }
+  .visual { font-size: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .visual, .heart, .centerBurst, .giftBanner, .burstRing { animation-duration: .01ms; animation-iteration-count: 1; }
+  .visual, .heart, .centerBurst, .giftBanner, .burstRing, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
 }

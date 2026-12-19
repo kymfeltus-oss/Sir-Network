@@ -1,0 +1,56 @@
+/* A side sheet left of the action rail; a bottom sheet on phones. Placed against the nearest positioned ancestor:
+   the full-screen stage in every screen that uses it. */
+.drawer {
+  position: absolute;
+  right: calc(max(10px, env(safe-area-inset-right)) + 62px);
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 14;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  width: min(370px, calc(100% - 100px));
+  max-height: min(72dvh, 540px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 16px;
+  background: rgb(13 13 15 / 96%);
+  box-shadow: 0 16px 42px rgb(0 0 0 / 45%);
+  color: #fff;
+  font-family: Arial, sans-serif;
+  pointer-events: auto;
+}
+
+.header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.header strong { font-size: 14px; }
+.headerActions { display: flex; align-items: center; gap: 6px; }
+.coinsButton, .closeButton { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; border: 0; border-radius: 999px; color: #fff; cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
+.coinsButton { padding: 6px 11px; background: rgb(216 250 130 / 16%); color: var(--citron); }
+.closeButton { width: 32px; padding: 0; background: rgb(255 255 255 / 12%); }
+.coinsButton:hover, .coinsButton:focus-visible, .closeButton:hover, .closeButton:focus-visible { outline: 2px solid var(--citron); outline-offset: 1px; }
+
+.meta { display: flex; justify-content: space-between; gap: 8px; color: rgb(255 255 255 / 64%); font-size: 10px; line-height: 1.3; }
+.walletState { margin: 0; padding: 7px 9px; border-radius: 9px; background: rgb(216 250 130 / 9%); color: rgb(255 255 255 / 78%); font-size: 11px; line-height: 1.35; }
+.hint { color: rgb(255 255 255 / 60%); font-size: 11px; }
+.totals { display: flex; gap: 16px; color: rgb(255 255 255 / 70%); font-size: 12px; }
+.totals b { color: var(--citron); font-size: 18px; }
+
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.giftCard { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 8px 4px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 12px; background: rgb(255 255 255 / 7%); color: #fff; cursor: pointer; font: inherit; }
+.giftCard:hover, .giftCard:focus-visible { border-color: var(--citron); outline: none; }
+.giftCard:disabled { cursor: not-allowed; opacity: .5; }
+.giftAsset { width: 30px; height: 30px; object-fit: contain; font-size: 27px; line-height: 30px; }
+.giftName { max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.giftCost { color: var(--citron); font-size: 10px; font-weight: 800; }
+
+.list { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / 12%); }
+.listLabel { color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .12em; }
+.row { display: flex; justify-content: space-between; gap: 8px; color: rgb(255 255 255 / 78%); font-size: 11px; }
+.row span { min-width: 0; overflow-wrap: anywhere; }
+.row b { color: var(--citron); white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .drawer { right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left)); width: auto; max-height: 64dvh; }
+  .meta { flex-direction: column; }
+}

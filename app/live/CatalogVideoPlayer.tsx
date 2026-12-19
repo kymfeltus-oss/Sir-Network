@@ -20,7 +20,7 @@ function youtubeVideoId(url: string) {
 }
 
 export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children }: { url: string; sourceType?: string; title?: string; children?: ReactNode }) {
-  if (isHlsSource(url)) return <HlsViewer url={url} framed={false}>{children}</HlsViewer>;
+  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls>{children}</HlsViewer>;
   const videoId = sourceType === 'youtube' || /youtube\.com|youtu\.be/i.test(url) ? youtubeVideoId(url) : '';
   if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />{children}</div>;
   return <div className={styles.stage}>

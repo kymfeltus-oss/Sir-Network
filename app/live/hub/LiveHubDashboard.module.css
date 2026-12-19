@@ -5,7 +5,7 @@
 .backLink:hover, .backLink:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
 .header strong { display: block; margin-top: 3px; font-size: 17px; letter-spacing: .08em; }
 .eyebrow { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; }
-.liveButton, .primaryButton, .selectionNotice a, .footer a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 999px; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
+.liveButton, .primaryButton, .retryButton, .stateCard a, .footer a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 999px; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
 .liveButton { min-height: 38px; padding: 8px 13px; border: 1px solid var(--citron); color: var(--citron); }
 .liveButton:hover, .liveButton:focus-visible { background: var(--citron); color: #0a0a0a; outline: none; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .35fr); gap: 30px; align-items: center; min-height: 330px; padding: 45px 0 38px; }
@@ -28,25 +28,27 @@
 .count { color: rgb(255 255 255 / 55%); font-size: 10px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
 .featuredGrid, .replayGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .replayCard { display: grid; min-width: 0; padding: 0; border: 1px solid rgb(255 255 255 / 14%); background: #121212; color: var(--paper); cursor: pointer; font: inherit; text-align: left; text-decoration: none; transition: border-color .2s ease, transform .2s ease; }
-.replayCard:hover, .replayCard:focus-visible, .selectedCard { border-color: var(--citron); outline: none; transform: translateY(-2px); }
+.replayCard:hover, .replayCard:focus-visible { border-color: var(--citron); outline: none; transform: translateY(-2px); }
 .replayArtwork { position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: linear-gradient(135deg, #252525, #0b0b0b); }
 .replayArtwork img { width: 100%; height: 100%; object-fit: cover; }
-.replayArtwork.lime { background: radial-gradient(circle at 73% 26%, rgb(216 250 130 / 60%), transparent 18%), linear-gradient(135deg, #30411c, #10150c 72%); }
-.replayArtwork.rose { background: radial-gradient(circle at 34% 30%, rgb(255 65 104 / 65%), transparent 18%), linear-gradient(135deg, #4a1f2d, #130b0e 72%); }
-.replayArtwork.gold { background: radial-gradient(circle at 68% 35%, rgb(253 197 84 / 68%), transparent 18%), linear-gradient(135deg, #4c3819, #151108 72%); }
-.replayArtwork.blue { background: radial-gradient(circle at 72% 28%, rgb(86 184 255 / 60%), transparent 18%), linear-gradient(135deg, #193b53, #091017 72%); }
 .artworkMark { color: rgb(255 255 255 / 88%); font-size: clamp(42px, 6vw, 78px); font-weight: 900; letter-spacing: -.08em; }
 .playCircle { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid rgb(255 255 255 / 45%); border-radius: 50%; background: rgb(0 0 0 / 68%); color: var(--citron); }
 .cardBody { display: grid; gap: 7px; padding: 14px; }
 .cardTitle { overflow: hidden; font-size: 17px; font-weight: 900; letter-spacing: -.035em; text-overflow: ellipsis; white-space: nowrap; }
 .cardMeta { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
 .cardDetail { min-height: 38px; color: rgb(255 255 255 / 63%); font-size: 12px; line-height: 1.45; }
-.comingSoon, .watchLabel { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; color: rgb(255 255 255 / 48%); font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
-.watchLabel { color: var(--citron); }
-.selectionNotice { display: flex; align-items: center; gap: 14px; padding: 13px 15px; border-left: 3px solid var(--citron); background: #171717; }
-.selectionNotice strong { font-size: 13px; }
-.selectionNotice span { flex: 1; color: rgb(255 255 255 / 65%); font-size: 12px; line-height: 1.4; }
-.selectionNotice a { flex: 0 0 auto; color: var(--citron); }
+.watchLabel { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+/* Loading, empty and error states of the replay library, and the notice shown when a background refresh fails. */
+.stateCard, .refreshNotice { display: flex; align-items: center; gap: 14px; padding: 15px 16px; border-left: 3px solid var(--citron); background: #171717; }
+.stateCard { flex-wrap: wrap; }
+.stateCard strong { font-size: 14px; }
+.stateCard span, .refreshNotice span { flex: 1; color: rgb(255 255 255 / 65%); font-size: 12px; line-height: 1.4; }
+.stateCard a { flex: 0 0 auto; color: var(--citron); }
+.stateCard[role="alert"] { border-left-color: #ff4168; }
+.refreshNotice { margin-top: 24px; border-left-color: #f5b73b; }
+.retryButton { flex: 0 0 auto; min-height: 32px; padding: 7px 12px; border: 1px solid var(--citron); background: transparent; color: var(--citron); cursor: pointer; font-family: inherit; }
+.retryButton:hover, .retryButton:focus-visible { background: var(--citron); color: #0a0a0a; outline: none; }
+.retryButton:disabled { cursor: wait; opacity: .6; }
 .footer { display: flex; align-items: center; gap: 9px; margin-top: 45px; padding-top: 20px; border-top: 1px solid rgb(255 255 255 / 13%); color: rgb(255 255 255 / 57%); font-size: 11px; }
 .footer svg { flex: 0 0 auto; color: var(--citron); }
 .footer span { flex: 1; }
@@ -66,8 +68,7 @@
   .cardDetail { min-height: 48px; font-size: 11px; }
   .sectionHeader h2 { font-size: clamp(29px, 9vw, 42px); }
   .count { max-width: 80px; text-align: right; }
-  .selectionNotice { align-items: start; flex-direction: column; gap: 7px; }
-  .selectionNotice a { margin-top: 4px; }
+  .stateCard, .refreshNotice { align-items: start; flex-direction: column; gap: 7px; }
   .footer { align-items: start; flex-wrap: wrap; }
   .footer span { flex-basis: calc(100% - 32px); }
   .footer a { margin-left: 25px; }

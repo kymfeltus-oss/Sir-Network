@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbRun, type DbRow } from "@/lib/db";
-import { DIAGNOSTICS_TARGET } from "@/lib/live/direct-camera";
+import { DIAGNOSTICS_TARGET, PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
-import type { LiveStreamState, OwnerPublisherSession, PreflightCheck, PublishMode } from "@/lib/live/types";
-import { createLiveSession, endActiveLiveSession, isActiveGuestMediaChannel, transitionLiveSession } from "@/lib/live/session";
+import { LIVE_STREAM_STATE_ID, type LiveStreamState, type OwnerPublisherSession, type PreflightCheck, type PublishMode } from "@/lib/live/types";
+import { createLiveSession, endActiveLiveSession, endLapsedBrowserCameraBroadcast, isActiveGuestMediaChannel, transitionLiveSession } from "@/lib/live/session";
 import { resolveVmixApiBaseUrl } from "@/lib/owner/vmix/config";
 
 export type GoLiveMode = Exclude<PublishMode, "none">;
@@ -212,7 +212,8 @@ export async function createPublisherSession(actor: string): Promise<{ session: 
   if (state.is_live) return { session: null, state, error: "End the active broadcast before creating a camera session." };
   const sessionId = randomUUID();
   const channel = `sir-live-camera-${sessionId}`;
-  const expiresAt = Date.now() + 4 * 60 * 60 * 1000;
+  // A lease, not a fixed lifetime: the camera page renews it (renewPublisherSession) for as long as it stays open.
+  const expiresAt = Date.now() + PUBLISHER_LEASE_MS;
   const next = await updateLiveState({
     publish_mode: "browser_camera",
     publish_status: "starting",
@@ -230,12 +231,27 @@ export async function activatePublisherSession(sessionId: string, actor: string)
   if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) {
     return { state: null, error: "Publisher session is no longer active." };
   }
-  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, updated_by: actor }), error: null };
+  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, publisher_session_expires_at: Date.now() + PUBLISHER_LEASE_MS, updated_by: actor }), error: null };
+}
+
+/* The camera page's heartbeat. Extends the lease of a session that is still current; a lapsed lease is final
+   (endLapsedBrowserCameraBroadcast ends it), so the page must start a new session. */
+export async function renewPublisherSession(sessionId: string): Promise<{ expiresAt: number | null; error: string | null }> {
+  const state = await ensureLiveState();
+  const now = Date.now();
+  if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= now) {
+    return { expiresAt: null, error: "Publisher session is no longer active." };
+  }
+  const expiresAt = now + PUBLISHER_LEASE_MS;
+  await dbRun("UPDATE live_stream_state SET publisher_session_expires_at=? WHERE id=? AND publisher_session_id=? AND publisher_session_expires_at>?", [expiresAt, LIVE_STREAM_STATE_ID, sessionId, now]);
+  return { expiresAt, error: null };
 }
 
 export async function clearPublisherSession(sessionId: string | null, actor: string): Promise<LiveStreamState> {
   const state = await ensureLiveState();
-  if (sessionId && state.publisher_session_id && sessionId !== state.publisher_session_id) return state;
+  // A named session must still be the current one. The camera page's pagehide teardown can arrive from a stale tab
+  // after its session already lapsed; it must not take down whatever is on air now.
+  if (sessionId && sessionId !== state.publisher_session_id) return state;
   const wasLiveBrowserSession = state.is_live && state.publish_mode === "browser_camera";
   const next = await updateLiveState({
     ...(state.publish_mode === "browser_camera" ? { is_live: false, current_state: "offline", active_source: "offline", playback_url: null, playback_status: "unconfigured" } : {}),
@@ -252,6 +268,7 @@ export async function clearPublisherSession(sessionId: string | null, actor: str
 }
 
 export async function activeCameraChannel(): Promise<string | null> {
+  await endLapsedBrowserCameraBroadcast();
   const state = await ensureLiveState();
   if (!state.is_live || state.publish_mode !== "browser_camera") return null;
   if (!state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) return null;

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Radio, X } from "lucide-react";
+import { Gift, Radio, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
+  PUBLISHER_HEARTBEAT_MS,
   candidateInfo,
   createDirectCameraClientId,
   createDirectCameraPeer,
@@ -20,7 +21,11 @@ import {
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
+import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
+import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
+import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
+import streamerStyles from "@/app/live/StreamerPov.module.css";
 
 type OwnerCameraPublisherProps = {
   liveChannel: string;
@@ -177,6 +182,10 @@ export default function OwnerCameraPublisher({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickLive, setQuickLive] = useState(false);
   const [quickMessage, setQuickMessage] = useState("");
+  const [hostComposer, setHostComposer] = useState("");
+  const [hostChatBusy, setHostChatBusy] = useState(false);
+  const [hostChatMessage, setHostChatMessage] = useState("");
+  const [giftDrawerOpen, setGiftDrawerOpen] = useState(false);
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -187,6 +196,11 @@ export default function OwnerCameraPublisher({
   const broadcastLive = useBroadcastLive(signalingActive, broadcastRefresh);
   const localRecording = useLocalRecording();
   const quality = useSendQuality(getPeerConnections, signalingActive);
+
+  // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes
+  // from the first real feed response so the room's history never replays.
+  useEffect(() => { if (!signalingActive) setGiftDrawerOpen(false); }, [signalingActive]);
+  const closeGiftDrawer = useCallback(() => setGiftDrawerOpen(false), []);
 
   const clearQuickCountdown = useCallback(() => {
     if (quickCountdownTimerRef.current) {
@@ -574,6 +588,71 @@ export default function OwnerCameraPublisher({
     }
   }, [log, sessionId]);
 
+  // The server already ended this camera session (lease lapsed, or the page came back after pagehide ended it).
+  // Stop the camera without another DELETE and say why.
+  const handleSessionGone = useCallback((reason: string, text: string) => {
+    sessionClearedRef.current = true;
+    log(reason);
+    if (publishingActiveRef.current) stopPublishing();
+    if (mountedRef.current) {
+      setStatus("error");
+      setMessage(text);
+    }
+  }, [log, stopPublishing]);
+
+  // Heartbeat: renews the publisher lease (PUBLISHER_LEASE_MS in lib/live/direct-camera.ts) while this page is open,
+  // from session creation on, so a closed or crashed tab takes the broadcast off air instead of leaving it ON AIR.
+  const sendHeartbeat = useCallback(async () => {
+    if (sessionClearedRef.current) return;
+    try {
+      const response = await fetch("/api/owner/publisher/session", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ sessionId, action: "heartbeat" }),
+      });
+      if (response.status === 409 && !sessionClearedRef.current) {
+        handleSessionGone("publisher-lease-lost", "This camera session expired because the page stopped responding, so the broadcast was ended. Refresh this page to start a new camera session.");
+      }
+    } catch {
+      // A network blip: the next heartbeat retries well before the lease runs out.
+    }
+  }, [handleSessionGone, sessionId]);
+  const sendHeartbeatRef = useRef(sendHeartbeat);
+  useEffect(() => { sendHeartbeatRef.current = sendHeartbeat; }, [sendHeartbeat]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => void sendHeartbeatRef.current(), PUBLISHER_HEARTBEAT_MS);
+    // Background tabs throttle timers; renew as soon as the page is visible again.
+    const onVisibility = () => { if (document.visibilityState === "visible") void sendHeartbeatRef.current(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [sessionId]);
+
+  // Closing or reloading the tab ends the session (and the broadcast, if it is live) at once instead of after the
+  // lease runs out. React cleanup does not run on unload, and sendBeacon is the request that survives it; it can
+  // only POST, hence ?action=end. A page restored from the back/forward cache finds its session already ended.
+  useEffect(() => {
+    const onPageHide = () => {
+      if (sessionClearedRef.current) return;
+      sessionClearedRef.current = true;
+      navigator.sendBeacon?.("/api/owner/publisher/session?action=end", JSON.stringify({ sessionId }));
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) handleSessionGone("publisher-page-restored", "This camera session ended when you left the page. Refresh this page to start a new camera session.");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [handleSessionGone, sessionId]);
+
   const toggleMute = useCallback(() => {
     const tracks = streamRef.current?.getAudioTracks() ?? [];
     if (tracks.length === 0) return;
@@ -789,18 +868,34 @@ export default function OwnerCameraPublisher({
   }, [stopPublishing]);
 
   const displayedViewerCount = hostFeed.viewerCount ?? viewerCount;
+  const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
+  const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
-  const statusLabel = broadcastIsLive ? "LIVE" : status === "live" ? "CAMERA READY" : status.toUpperCase();
-  const statusTone = broadcastIsLive
-    ? "border-red-400/50 bg-red-500/20 text-red-100"
-    : status === "error"
-      ? "border-red-400/40 bg-red-500/10 text-red-300"
-      : status === "starting"
-        ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
-        : "border-white/20 bg-black/50 text-white/80";
+  const sendHostChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const body = hostComposer.trim();
+    if (!body || hostChatBusy || !broadcastIsLive) return;
+    setHostChatBusy(true);
+    setHostChatMessage("");
+    try {
+      const response = await fetch("/api/live/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+      });
+      if (!response.ok) throw new Error(`Chat message was not sent (${response.status}).`);
+      setHostComposer("");
+      setHostChatMessage("Message sent.");
+    } catch (error) {
+      setHostChatMessage(error instanceof Error ? error.message : "Chat message was not sent.");
+    } finally {
+      setHostChatBusy(false);
+    }
+  }, [broadcastIsLive, hostChatBusy, hostComposer]);
 
   return (
-    <main className="min-h-dvh bg-black text-white">
+    <main className={`${streamerStyles.pov} ${publisherStyles.publisherRoot}`}>
       <div className="relative min-h-dvh overflow-hidden bg-black">
         <video
           ref={videoRef}
@@ -813,13 +908,11 @@ export default function OwnerCameraPublisher({
           muted
           playsInline
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/90" />
+        <div className={streamerStyles.videoShade} aria-hidden="true" />
 
-        <header className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 px-4 py-4">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className={`rounded-full border px-3 py-1 font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] ${statusTone}`}>
-              {statusLabel}
-            </span>
+        <header className={streamerStyles.topBar}>
+          <div className={streamerStyles.statusGroup}>
+            <span className={`${streamerStyles.liveBadge} ${broadcastIsLive ? "" : streamerStyles.offlineBadge}`}><i />{broadcastIsLive ? "LIVE" : status === "live" ? "CAMERA READY" : "OFFLINE"}</span>
             {status !== "idle" ? <span className="rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs text-white/85">{formatElapsed(elapsedSeconds)}</span> : null}
             <div className={publisherStyles.quickControls} aria-label="Quick broadcast controls">
               <span className={`${publisherStyles.quickStatus} ${broadcastIsLive ? publisherStyles.quickStatusLive : publisherStyles.quickStatusOffline}`}>
@@ -837,18 +930,14 @@ export default function OwnerCameraPublisher({
               )}
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
+            <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
           </div>
-          <Link
-            href="/owner/control"
-            target="_blank"
-            rel="noopener"
-            className="rounded-full border border-white/20 bg-black/45 px-3 py-2 font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] text-white/80"
-          >
-            Control Room
-          </Link>
+          <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`}><span>Control Room</span></Link></div>
         </header>
 
-        <div className="absolute right-3 top-20 z-10 flex max-w-[11rem] flex-col gap-2">
+        {signalingActive ? <GiftAnimationLayer gifts={hostFeed.gifts} reactions={hostFeed.reactions} ready={hostFeed.available} /> : null}
+
+        <div className={publisherStyles.publisherInfoRail}>
           <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
             <p className="font-ui text-[0.55rem] font-bold uppercase tracking-[0.14em] text-white/55">Viewers</p>
             <p className="mt-0.5 font-mono text-lg font-bold text-white">{displayedViewerCount}</p>
@@ -869,7 +958,7 @@ export default function OwnerCameraPublisher({
           ) : null}
         </div>
 
-        <div className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-3">
+        <div className={publisherStyles.publisherCameraRail}>
           <button
             type="button"
             onClick={() => void flipCamera()}
@@ -890,18 +979,18 @@ export default function OwnerCameraPublisher({
           </button>
         </div>
 
-        <section className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 px-3 pb-4 pt-24">
-          {hostFeed.items.length > 0 ? (
-            <div aria-live="polite" className="max-h-[30dvh] w-[min(82vw,25rem)] overflow-y-auto [mask-image:linear-gradient(transparent,black_12%,black)]">
-              <div className="flex flex-col gap-1.5 pt-5">
-                {hostFeed.items.slice(-12).map((item) => (
-                  <p key={item.id} className={`w-fit max-w-full rounded-full px-3 py-1.5 font-body text-xs shadow-lg ${item.kind === "gift" ? "bg-brand-blue/85 text-black" : "bg-black/60 text-white"}`}>
-                    <span className="font-bold">{item.author}</span> {item.text}
-                  </p>
-                ))}
-              </div>
-            </div>
-          ) : null}
+        <section className={publisherStyles.publisherBottom}>
+          <LiveChatOverlay
+            className={publisherStyles.publisherChat}
+            limit={12}
+            lines={hostFeed.items.map((item) => ({ id: item.id, author: item.author, text: item.text, kind: item.kind }))}
+            pinned={hostFeed.pinned ? { id: `chat-${hostFeed.pinned.id}`, author: hostFeed.pinned.author, text: hostFeed.pinned.body } : null}
+            composer={{ value: hostComposer, onChange: setHostComposer, onSubmit: sendHostChat, placeholder: broadcastIsLive ? "Reply to your audience…" : "Chat is available when live…", label: "Streamer live chat message", disabled: !broadcastIsLive || hostChatBusy, sending: hostChatBusy }}
+            notice={hostFeed.error || hostChatMessage ? <>
+              {hostFeed.error ? <div className={publisherStyles.feedError} role="status">Live chat is behind: {hostFeed.error}</div> : null}
+              {hostChatMessage ? <span className={publisherStyles.hostChatMessage} role="status">{hostChatMessage}</span> : null}
+            </> : null}
+          />
 
           {status === "idle" || status === "error" ? (
             <div className="rounded-xl border border-white/15 bg-black/70 p-4 backdrop-blur">
@@ -977,6 +1066,8 @@ export default function OwnerCameraPublisher({
             </div>
           ) : null}
         </section>
+
+        {giftDrawerOpen ? <LiveGiftDrawer id="publisher-gift-drawer" onClose={closeGiftDrawer} supporters={hostFeed.supporters} gifts={hostFeed.gifts} totals={{ coins: receivedCoins, gifts: receivedGifts }} /> : null}
       </div>
     </main>
   );

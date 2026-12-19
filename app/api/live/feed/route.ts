@@ -1,12 +1,24 @@
 import { NextResponse } from "next/server";
+import { readLiveEvents } from "@/lib/live/session";
 import { readLiveFeed } from "@/lib/monetization/feed";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/* GET /api/live/feed[?after=<eventsCursor>]
+   The snapshot (chat, gifts, reactions, supporters, viewers) is always returned. Session events from
+   live_session_events (guest requests and admissions, chat settings, ...) are cursor-based: a client passes the
+   `eventsCursor` of its previous response as `after` and gets only newer events. Without `after` no event history is
+   sent and the cursor starts at the server's current time. */
+export async function GET(request: Request) {
+  const afterParam = new URL(request.url).searchParams.get("after");
+  const after = afterParam === null ? null : Number(afterParam);
+  if (after !== null && (!Number.isFinite(after) || after < 0)) return NextResponse.json({ error: "after must be a non-negative number." }, { status: 400 });
   try {
     const feed = await readLiveFeed();
+    const events = after !== null && feed.sessionId ? await readLiveEvents(feed.sessionId, after) : [];
+    const lastEvent = events.at(-1);
+    const eventsCursor = lastEvent ? Date.parse(lastEvent.createdAt) : after ?? feed.serverTime;
     return NextResponse.json({
       ...feed,
       isLive: feed.live,
@@ -15,10 +27,11 @@ export async function GET() {
       recentGifts: feed.gifts,
       fetchedAt: feed.serverTime,
       viewerCountApproximate: false,
-      events: [],
+      events,
+      eventsCursor,
     }, { headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    console.error("[api/live/feed] live feed read failed:", error);
     return NextResponse.json({ error: "Live feed is unavailable." }, { status: 503 });
   }
 }
-

@@ -163,6 +163,8 @@ export async function sendLiveGift(user: UserRow, input: Record<string, unknown>
   if (existing) return { event: eventOutput(existing), balance: await readWalletBalance(user.id), duplicate: true };
 
   const creatorUserId = broadcast.host_user_id ?? await giftRecipientFallback();
+  // Refuse before any debit: without a recipient the creator share would be taken from the viewer and credited to no one.
+  if (!creatorUserId) throw new ApiError("Gifts are unavailable for this broadcast right now. No coins were spent.", 503);
   const shareBps = await creatorShareBps();
   const creatorCoins = Math.floor(coinsTotal * shareBps / 10_000);
   const platformCoins = coinsTotal - creatorCoins;
@@ -269,13 +271,12 @@ export async function liveMonetizationEarnings(userId: number) {
   await ensureDatabaseSchema();
   const balance = await dbGet<{ earned_coins: number; lifetime_earned: number }>("SELECT earned_coins,lifetime_earned FROM creator_balances WHERE user_id=?", [userId]);
   const session = await getActiveLiveSession();
+  // "On air" figures come only from the active session's broadcast; with nothing live they are zero, never the
+  // totals of some older broadcast row that was left open.
   const activeId = await getBroadcastIdForSession(session, false);
-  const broadcast = activeId == null
-    ? await dbGet<{ id: number }>("SELECT id FROM live_broadcasts WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1")
-    : { id: activeId };
-  const live = broadcast
-    ? await dbGet<{ coins: number; gifts: number }>("SELECT COALESCE(SUM(coins_total),0) AS coins,COUNT(*) AS gifts FROM live_gift_events WHERE broadcast_id=? AND recipient_user_id=?", [broadcast.id, userId])
-    : null;
+  const live = activeId == null
+    ? null
+    : await dbGet<{ coins: number; gifts: number }>("SELECT COALESCE(SUM(coins_total),0) AS coins,COUNT(*) AS gifts FROM live_gift_events WHERE broadcast_id=? AND recipient_user_id=?", [activeId, userId]);
   const top = await dbAll<{ gift_name: string; quantity: number; coins_total: number }>(
     "SELECT gift_name,SUM(quantity) AS quantity,SUM(coins_total) AS coins_total FROM live_gift_events WHERE recipient_user_id=? GROUP BY gift_id,gift_name ORDER BY coins_total DESC LIMIT 5",
     [userId],
@@ -289,9 +290,9 @@ export async function liveMonetizationEarnings(userId: number) {
   };
 }
 
-export async function liveEarningsSummary(userId?: number) {
+/* Earnings for the Production Cockpit: the active broadcast's host while live, otherwise the signed-in owner's own
+   balance (so the panel never shows zeros for an owner who has earned coins just because nobody is live). */
+export async function liveEarningsSummary(signedInUserId: number) {
   const session = await getActiveLiveSession();
-  const resolvedUserId = Number.isSafeInteger(userId) && Number(userId) > 0 ? Number(userId) : session?.hostUserId;
-  if (!resolvedUserId) return { earnedCoins: 0, lifetimeEarnedCoins: 0, liveCoins: 0, liveGiftCount: 0, topGifts: [] };
-  return liveMonetizationEarnings(resolvedUserId);
+  return liveMonetizationEarnings(session?.hostUserId ?? signedInUserId);
 }

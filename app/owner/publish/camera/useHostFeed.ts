@@ -1,23 +1,39 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { normalizeGifts, normalizePinned, normalizeReactions, normalizeSupporters, type LiveChatItem, type LiveGiftItem, type LiveReactionItem, type Supporter } from "@/app/live/overlay/useLiveFeed";
 
-/* Chat and gifts for the host screen, read from GET /api/live/feed (Codex Gifts), falling back to
-   GET /api/live/chat while the feed is not available. The feed is still being built tonight, so every field is
-   read defensively: anything missing or shaped differently is skipped, never invented. */
+/* Chat, gifts, reactions and room events for the host screen, from GET /api/live/feed.
+   - chat, gifts and reactions come from the feed's snapshot (`chat`, `gifts`, `reactions`);
+   - room events (guest requests, admissions, chat settings) come from live_session_events through the feed's
+     cursor: each poll passes the previous `eventsCursor` as `after`, so only new events arrive and none replay;
+   - a failed poll keeps what is on screen and sets `error`, so the host can see the feed is behind.
+   `gifts`, `reactions`, `supporters`, `totals` and `pinned` are the snapshot in the viewer room's shapes, for the shared
+   overlay pieces (GiftAnimationLayer, LiveGiftDrawer, LiveChatOverlay). */
 
 export type HostFeedItem = {
   id: string;
-  kind: "chat" | "gift";
+  kind: "chat" | "gift" | "event";
   author: string;
   text: string;
   at: number;
 };
 
-export type HostFeed = { items: HostFeedItem[]; viewerCount: number | null; available: boolean };
+export type HostFeed = {
+  items: HostFeedItem[];
+  gifts: LiveGiftItem[];
+  reactions: LiveReactionItem[];
+  supporters: Supporter[];
+  totals: { coins: number; gifts: number };
+  pinned: LiveChatItem | null;
+  viewerCount: number | null;
+  available: boolean;
+  error: string | null;
+};
 
 const POLL_MS = 2_500;
 const MAX_ITEMS = 40;
+const EMPTY_HOST_FEED: HostFeed = { items: [], gifts: [], reactions: [], supporters: [], totals: { coins: 0, gifts: 0 }, pinned: null, viewerCount: null, available: false, error: null };
 
 type Json = Record<string, unknown>;
 
@@ -43,90 +59,103 @@ function chatItems(list: unknown): HostFeedItem[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((entry) => {
     const message = record(entry);
-    const body = message && text(message.body, message.text, message.message);
+    const body = message && text(message.body);
     if (!message || !body) return [];
-    return [{
-      id: `chat-${String(message.id ?? `${message.createdAt}-${body}`)}`,
-      kind: "chat" as const,
-      author: text(message.author, message.handle, message.name, message.displayName) ?? "Member",
-      text: body,
-      at: time(message.createdAt ?? message.created ?? message.at),
-    }];
+    return [{ id: `chat-${String(message.id)}`, kind: "chat" as const, author: text(message.author) ?? "Member", text: body, at: time(message.createdAt ?? message.created) }];
   });
 }
 
-/* A gift sent during the broadcast: needs a sender and a gift name, so catalog entries are never shown as sends. */
-function giftItem(entry: unknown, fallbackId: string): HostFeedItem | null {
-  const outer = record(entry);
-  if (!outer) return null;
-  const payload = record(outer.payload) ?? outer;
-  const gift = record(payload.gift);
-  const sender = text(payload.senderName, payload.senderHandle, payload.sender, payload.from, payload.author, payload.handle, record(payload.sender)?.name, record(payload.user)?.handle, record(payload.user)?.name);
-  const name = text(payload.giftName, payload.giftLabel, gift?.name, gift?.label, typeof payload.gift === "string" ? payload.gift : null);
-  if (!sender || !name) return null;
-  const quantity = Number(payload.quantity ?? payload.count ?? payload.comboCount ?? 1);
-  return {
-    id: `gift-${String(outer.id ?? payload.id ?? fallbackId)}`,
-    kind: "gift",
-    author: sender,
-    text: Number.isFinite(quantity) && quantity > 1 ? `sent ${name} ×${quantity}` : `sent ${name}`,
-    at: time(outer.createdAt ?? payload.createdAt ?? outer.created ?? payload.at),
-  };
+/* Gift events sent during the broadcast (lib/monetization/gifts.ts GiftEvent). */
+function giftItems(list: unknown): HostFeedItem[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry) => {
+    const gift = record(entry);
+    const sender = gift && text(gift.sender);
+    const name = gift && text(gift.giftName);
+    if (!gift || !sender || !name) return [];
+    const quantity = Number(gift.quantity ?? 1);
+    return [{ id: `gift-${String(gift.id)}`, kind: "gift" as const, author: sender, text: Number.isFinite(quantity) && quantity > 1 ? `sent ${name} ×${quantity}` : `sent ${name}`, at: time(gift.created ?? gift.createdAt) }];
+  });
 }
 
-function giftItems(body: Json): HostFeedItem[] {
-  const lists: unknown[] = [];
-  for (const key of ["giftEvents", "recentGifts", "giftFeed"]) if (Array.isArray(body[key])) lists.push(...(body[key] as unknown[]));
-  if (Array.isArray(body.events)) {
-    for (const event of body.events as unknown[]) {
-      const type = record(event)?.type;
-      if (typeof type === "string" && /gift/i.test(type)) lists.push(event);
+/* Room events worth a line in the host's feed. Chat, gift and reaction events are skipped: the snapshot already
+   carries them with sender names. Guest names come from the request event and are remembered for later lines. */
+function eventItem(entry: unknown, guestNames: Map<string, string>): HostFeedItem | null {
+  const event = record(entry);
+  if (!event || typeof event.type !== "string") return null;
+  const payload = record(event.payload) ?? {};
+  const participantId = typeof event.participantId === "string" ? event.participantId : "";
+  const guest = () => guestNames.get(participantId) ?? "A guest";
+  let author: string;
+  let line: string;
+  switch (event.type) {
+    case "live.guest.requested":
+      author = text(payload.displayName) ?? "A viewer";
+      if (participantId) guestNames.set(participantId, author);
+      line = "asked to join as a guest";
+      break;
+    case "live.guest.admitted": author = guest(); line = "was admitted to the stage"; break;
+    case "live.guest.connected": author = guest(); line = "joined the stage"; break;
+    case "live.guest.left": author = guest(); line = "left the stage"; break;
+    case "live.guest.removed": author = guest(); line = "was removed from the stage"; break;
+    case "live.chat.settings_changed": {
+      const slow = Number(payload.slowModeSeconds) || 0;
+      author = "Chat";
+      line = payload.enabled === false ? "was turned off" : payload.readOnly === true ? "is read-only" : slow > 0 ? `slow mode is ${slow}s` : "settings were updated";
+      break;
     }
+    default:
+      return null;
   }
-  // `gifts` holds the gift catalog today; entries only count if they look like sends (have a sender).
-  if (Array.isArray(body.gifts)) lists.push(...(body.gifts as unknown[]));
-  return lists.flatMap((entry, index) => {
-    const item = giftItem(entry, String(index));
-    return item ? [item] : [];
-  });
+  return { id: `event-${String(event.id)}`, kind: "event", author, text: line, at: time(event.createdAt) };
 }
 
 export function useHostFeed(active: boolean): HostFeed {
-  const [feed, setFeed] = useState<HostFeed>({ items: [], viewerCount: null, available: false });
+  const [feed, setFeed] = useState<HostFeed>(EMPTY_HOST_FEED);
 
   useEffect(() => {
     if (!active) {
-      setFeed({ items: [], viewerCount: null, available: false });
+      setFeed(EMPTY_HOST_FEED);
       return;
     }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let useChatOnly = false;
+    let cursor: number | null = null;
     const gifts = new Map<string, HostFeedItem>();
+    const events = new Map<string, HostFeedItem>();
+    const guestNames = new Map<string, string>();
 
     async function poll() {
       if (cancelled) return;
       try {
-        let body: Json | null = null;
-        if (!useChatOnly) {
-          const response = await fetch("/api/live/feed", { cache: "no-store", credentials: "include" });
-          if (response.status === 404 || response.status === 501) useChatOnly = true;
-          else if (response.ok) body = record(await response.json().catch(() => null));
-        }
-        if (!body) {
-          const response = await fetch("/api/live/chat", { cache: "no-store", credentials: "include" });
-          if (response.ok) body = record(await response.json().catch(() => null));
-        }
-        if (body && !cancelled) {
-          for (const item of giftItems(body)) gifts.set(item.id, item);
-          const items = [...chatItems(body.messages), ...gifts.values()]
-            .sort((a, b) => a.at - b.at)
-            .slice(-MAX_ITEMS);
+        const response = await fetch(cursor === null ? "/api/live/feed" : `/api/live/feed?after=${cursor}`, { cache: "no-store", credentials: "include" });
+        const body = record(await response.json().catch(() => null));
+        if (!response.ok || !body) throw new Error(text(body?.error, body?.detail) ?? `Live feed unavailable (HTTP ${response.status}).`);
+        if (!cancelled) {
+          if (typeof body.eventsCursor === "number" && Number.isFinite(body.eventsCursor)) cursor = body.eventsCursor;
+          for (const item of giftItems(body.gifts)) gifts.set(item.id, item);
+          if (Array.isArray(body.events)) for (const entry of body.events) {
+            const item = eventItem(entry, guestNames);
+            if (item) events.set(item.id, item);
+          }
+          const items = [...chatItems(body.chat), ...gifts.values(), ...events.values()].sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
           const count = typeof body.viewerCount === "number" && Number.isFinite(body.viewerCount) ? body.viewerCount : null;
-          setFeed({ items, viewerCount: count, available: true });
+          const totals = record(body.totals);
+          setFeed({
+            items,
+            gifts: normalizeGifts(body.gifts),
+            reactions: normalizeReactions(body.reactions),
+            supporters: normalizeSupporters(body.supporters),
+            totals: { coins: Number(totals?.coins) || 0, gifts: Number(totals?.gifts) || 0 },
+            pinned: normalizePinned(body.pinned),
+            viewerCount: count,
+            available: true,
+            error: null,
+          });
         }
-      } catch {
-        // A missed poll keeps the last messages on screen; the next poll catches up.
+      } catch (error) {
+        // Keep what is on screen, and say the feed is behind; the next poll catches up.
+        if (!cancelled) setFeed((current) => ({ ...current, error: error instanceof Error ? error.message : "Live feed unavailable." }));
       }
       if (!cancelled) timer = setTimeout(() => void poll(), POLL_MS);
     }

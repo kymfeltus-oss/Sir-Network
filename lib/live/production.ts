@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { dbAll, dbGet, dbRun } from "@/lib/db";
+import { dbAll, dbBool, dbGet, dbRun } from "@/lib/db";
 import { ensureLiveState } from "@/lib/live/state";
 
 export type CountdownConfig = {
@@ -48,6 +48,27 @@ export type GraphicsTheme = {
 
 function bool(value: unknown) { return value === true || value === 1 || value === "1"; }
 
+/* Postgres returns TIMESTAMPTZ as a Date and SQLite as ISO text; expiry comparisons need one ISO form. */
+function isoOrNull(value: unknown) {
+  if (value == null || value === "") return null;
+  const time = value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/* A graphic put on air with a duration expires on the server: setGraphicActive stamps expires_at, and every read of
+   the production config first switches expired graphics off. Closing the Production Cockpit tab (whose timer also
+   clears them) can therefore never leave a graphic stuck on air. A duration of 0 means on air until taken off. */
+async function expireGraphics(now = new Date()) {
+  await dbRun(
+    "UPDATE owner_graphics_presets SET is_active_on_stream=?,expires_at=NULL WHERE is_active_on_stream=? AND expires_at IS NOT NULL AND expires_at<=?",
+    [dbBool(false), dbBool(true), now.toISOString()],
+  );
+}
+
+export function isGraphicOnAir(preset: Pick<GraphicPreset, "is_active_on_stream" | "expires_at">, now = Date.now()) {
+  return preset.is_active_on_stream && (!preset.expires_at || Date.parse(preset.expires_at) > now);
+}
+
 function normalizeCountdown(row: Record<string, unknown> | null): CountdownConfig | null {
   if (!row) return null;
   return {
@@ -62,7 +83,7 @@ function normalizeCountdown(row: Record<string, unknown> | null): CountdownConfi
 }
 
 function normalizePreset(row: Record<string, unknown>): GraphicPreset {
-  return { id: String(row.id), type: String(row.type), content_primary: String(row.content_primary), content_secondary: row.content_secondary == null ? null : String(row.content_secondary), is_active_on_stream: bool(row.is_active_on_stream), duration_seconds: Number(row.duration_seconds) || 15, expires_at: row.expires_at == null ? null : String(row.expires_at), created_at: String(row.created_at) };
+  return { id: String(row.id), type: String(row.type), content_primary: String(row.content_primary), content_secondary: row.content_secondary == null ? null : String(row.content_secondary), is_active_on_stream: bool(row.is_active_on_stream), duration_seconds: Number(row.duration_seconds) || 15, expires_at: isoOrNull(row.expires_at), created_at: String(row.created_at) };
 }
 
 function normalizeTheme(row: Record<string, unknown> | null): GraphicsTheme | null {
@@ -72,6 +93,7 @@ function normalizeTheme(row: Record<string, unknown> | null): GraphicsTheme | nu
 
 export async function loadProductionConfig() {
   await ensureLiveState();
+  await expireGraphics();
   const countdownRow = await dbGet<Record<string, unknown>>("SELECT * FROM event_countdown_config WHERE id=?", ["current_event"]);
   const presets = await dbAll<Record<string, unknown>>("SELECT * FROM owner_graphics_presets ORDER BY created_at DESC LIMIT 100");
   const themeRow = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_global_theme WHERE id=?", ["current_event"]);
@@ -111,7 +133,11 @@ export async function saveGraphicPreset(input: Record<string, unknown>, updatedB
   const primary = typeof input.content_primary === "string" ? input.content_primary.trim() : "";
   if (!type || !primary || !["LOWER_THIRD", "OFFERING", "SCRIPTURE", "SLATE", "TICKER"].includes(type)) throw new Error("A supported graphic type and primary content are required.");
   const id = randomUUID();
-  await dbRun("INSERT INTO owner_graphics_presets(id,type,content_primary,content_secondary,is_active_on_stream,duration_seconds,expires_at,updated_by) VALUES(?,?,?,?,?,?,?,?)", [id, type, primary, typeof input.content_secondary === "string" ? input.content_secondary.trim() || null : null, input.is_active_on_stream === true ? 1 : 0, Math.max(1, Math.min(600, Number(input.duration_seconds) || 15)), typeof input.expires_at === "string" && input.expires_at ? new Date(input.expires_at).toISOString() : null, updatedBy]);
+  const active = input.is_active_on_stream === true;
+  const duration = Math.max(1, Math.min(600, Number(input.duration_seconds) || 15));
+  // An explicit expiry wins; a graphic created already on air otherwise expires after its duration, like setGraphicActive.
+  const expiresAt = typeof input.expires_at === "string" && input.expires_at ? new Date(input.expires_at).toISOString() : active ? new Date(Date.now() + duration * 1000).toISOString() : null;
+  await dbRun("INSERT INTO owner_graphics_presets(id,type,content_primary,content_secondary,is_active_on_stream,duration_seconds,expires_at,updated_by) VALUES(?,?,?,?,?,?,?,?)", [id, type, primary, typeof input.content_secondary === "string" ? input.content_secondary.trim() || null : null, active ? 1 : 0, duration, expiresAt, updatedBy]);
   const row = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_presets WHERE id=?", [id]);
   if (!row) throw new Error("Graphic preset was not saved.");
   return normalizePreset(row);
@@ -128,5 +154,12 @@ export async function saveGraphicsTheme(input: Record<string, unknown>, updatedB
 export async function setGraphicActive(id: string, active: boolean, updatedBy: string): Promise<void> {
   await ensureLiveState();
   if (!id.trim()) throw new Error("Graphic id is required.");
-  await dbRun("UPDATE owner_graphics_presets SET is_active_on_stream=?,updated_by=? WHERE id=?", [active ? 1 : 0, updatedBy, id]);
+  if (!active) {
+    await dbRun("UPDATE owner_graphics_presets SET is_active_on_stream=?,expires_at=NULL,updated_by=? WHERE id=?", [dbBool(false), updatedBy, id]);
+    return;
+  }
+  const row = await dbGet<{ duration_seconds: number | string | null }>("SELECT duration_seconds FROM owner_graphics_presets WHERE id=?", [id]);
+  const duration = Math.max(0, Number(row?.duration_seconds) || 0);
+  const expiresAt = duration > 0 ? new Date(Date.now() + duration * 1000).toISOString() : null;
+  await dbRun("UPDATE owner_graphics_presets SET is_active_on_stream=?,expires_at=?,updated_by=? WHERE id=?", [dbBool(true), expiresAt, updatedBy, id]);
 }

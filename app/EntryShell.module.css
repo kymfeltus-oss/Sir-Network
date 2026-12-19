@@ -75,7 +75,7 @@
 .liveTopline, .liveCopy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .liveTopline { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .12em; }
 .liveStatus { color: var(--rose); }
-.liveFrame { position: relative; display: block; aspect-ratio: 9 / 16; overflow: hidden; background: #101014; border: 1px solid #ffffff45; border-radius: 4px; box-shadow: 0 24px 52px #0008, inset 0 0 44px #000b; text-decoration: none; }
+.liveFrame { position: relative; display: block; width: min(100%, 280px); margin-inline: auto; aspect-ratio: 9 / 16; overflow: hidden; background: #101014; border: 1px solid #ffffff45; border-radius: 4px; box-shadow: 0 24px 52px #0008, inset 0 0 44px #000b; text-decoration: none; }
 .liveFrame:hover { border-color: var(--rose); }
 .liveFrame > div { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
 .liveFrame > div video, .liveFrame > div iframe { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -142,14 +142,17 @@
   .tickerTrack a { min-height: 42px; }
   .tickerLoop { animation-duration: 34s; }
   .stage { display: flex; align-items: flex-end; min-height: 390px; }
+  .stage::before { content: 'THE SIR NETWORK / FOUNDER'; position: absolute; top: 10px; left: 10px; z-index: 3; padding: 4px 6px; border: 1px solid #ffffff2a; background: #101011b8; color: var(--citron); font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; pointer-events: none; }
   .stageImage { inset: 0 0 auto 0; width: 100%; height: 64%; object-fit: cover; object-position: center top; }
   .stage::after { background: linear-gradient(0deg, #101011 0%, #101011 29%, #101011e8 40%, #1010111a 65%, transparent 85%); }
   .stageCopy { gap: 9px; width: 100%; max-width: 100%; padding: 18px 15px; }
+  .stageCopy .edition { display: none; }
   .stage h1 { font-size: clamp(49px, 15vw, 73px); }
   .stageCopy p { max-width: 250px; font-size: 13px; }
   .index { top: 10px; right: 10px; font-size: 9px; }
   .stageCopy :global(.sir-btn) { padding: 9px 12px; font-size: 12px; }
   .heroJoin { min-height: 58px !important; padding-inline: 23px !important; font-size: 14px; }
+  .liveFrame { width: min(100%, 220px); }
   .districts { grid-template-columns: 1.08fr 1fr 1fr; gap: 5px; }
   .sign { gap: 12px; min-height: 102px; padding: 9px; }
   .sign strong { max-width: 100%; font-size: clamp(20px, 6vw, 29px); }

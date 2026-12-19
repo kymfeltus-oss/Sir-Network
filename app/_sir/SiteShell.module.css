@@ -89,6 +89,18 @@
   white-space: nowrap;
 }
 .wallet:hover { background: var(--rose); color: var(--ink); }
+.profileAsset {
+  display: none;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--citron);
+  border-radius: 50%;
+  background: #000;
+  box-shadow: 0 0 0 2px #000, 0 0 14px #d8fa8240;
+}
+.profileAsset img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* Original paper district (the Creator Production cockpit). */
 .light { background: var(--paper); color: var(--ink); border-bottom-color: #d8d6d0; box-shadow: none; }
@@ -155,7 +167,8 @@
   .top { padding: max(9px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 9px max(12px, env(safe-area-inset-left, 0px)); }
   .logo { font-size: 38px; }
   .headtools { gap: 6px; }
-  .account, .wallet { padding: 8px 9px; font-size: 12px; }
+  .account, .wallet { display: none; }
+  .profileAsset { display: block; }
   .nav { padding-inline: max(6px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-left, 0px)); }
   .nav a { min-height: 48px; gap: 3px; font-size: clamp(9px, 2.6vw, 11px); line-height: 1.1; }
   .nav a svg { width: 20px; height: 20px; }
@@ -176,6 +189,5 @@
   .search { display: none; }
 }
 @media (max-width: 479px) {
-  .account { max-width: 34vw; }
-  .wallet { padding-inline: 8px; }
+  .profileAsset { width: 40px; height: 40px; }
 }

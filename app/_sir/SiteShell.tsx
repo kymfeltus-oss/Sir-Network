@@ -23,6 +23,9 @@ export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = fal
           <Link className={`${styles.iconbtn} ${styles.search}`} href="/social?view=people" aria-label="Search people" title="Search people"><SirIcon name="search" /></Link>
           <Link className={styles.wallet} href="/wallet">Wallet</Link>
           <Link className={styles.account} href={accountHref(session, returnTo)}>{session.user ? `You / ${session.user.handle}` : 'Sign in'}</Link>
+          <Link className={styles.profileAsset} href={accountHref(session, returnTo)} aria-label={session.user ? `Open ${session.user.handle} profile` : 'Sign in'}>
+            <img src="/assets/sir-network-gold-crown-logo.png" alt="" />
+          </Link>
           {menuItems?.length ? (
             <details className={styles.menu}>
               <summary className={`${styles.iconbtn} ${styles.menuToggle}`} aria-label={menuLabel} title={menuLabel}>☰</summary>

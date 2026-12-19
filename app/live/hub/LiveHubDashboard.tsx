@@ -145,8 +145,20 @@ export default function LiveHubDashboard() {
       </header>
 
       <section className={styles.hero} aria-labelledby="live-hub-title">
-        <div className={styles.heroCopy}><span className={styles.eyebrow}>REPLAY DASHBOARD</span><h1 id="live-hub-title">The city, on demand<span className="sir-dot">.</span></h1><p>Find a previous stream, revisit a conversation, or jump into the room when we are live.</p><div className={styles.heroActions}><Link className={styles.primaryButton} href="/live/stream">{liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><span aria-hidden="true" />{statusText}</span></div></div>
-        <div className={styles.heroArt}><img src="/assets/founder.webp" alt="Sir William G. McCray III" /><span className={styles.heroArtLabel}>SIR. NETWORK / FOUNDER</span></div>
+        <div className={styles.heroCopy}>
+          <div className={styles.heroSignal}><span className={styles.signalDot} aria-hidden="true" />{liveStatus === 'live' ? 'ON AIR NOW' : 'LIVE HUB / WATCH THE MOMENT'}<span className={styles.signalRule} aria-hidden="true" /></div>
+          <span className={styles.eyebrow}>REPLAY DASHBOARD</span>
+          <h1 id="live-hub-title">The city, <em>on demand</em><span className="sir-dot">.</span></h1>
+          <p>Find a previous stream, revisit a conversation, or jump into the room when we are live.</p>
+          <div className={styles.heroActions}><Link className={styles.primaryButton} href="/live/stream">{liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><span aria-hidden="true" />{statusText}</span></div>
+          <div className={styles.heroTags} aria-label="Live Hub features"><span>LIVE WHEN IT HAPPENS</span><span>REPLAY ANYTIME</span><span>SEARCH + SORT</span></div>
+        </div>
+        <div className={styles.heroArt}>
+          <span className={styles.heroArtTopline}>SIR. NETWORK / LIVE</span>
+          <div className={styles.heroArtFrame}><img src="/assets/founder.webp" alt="Sir William G. McCray III" /></div>
+          <span className={styles.heroArtStamp}>WATCH<br />BACK</span>
+          <span className={styles.heroArtLabel}>SIR. NETWORK / FOUNDER</span>
+        </div>
       </section>
 
       {catalogError && catalog !== null ? <div className={styles.refreshNotice} role="status"><span>{catalogError} Showing the library as it was{loadedAt ? ` at ${new Date(loadedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.</span>{retryButton}</div> : null}

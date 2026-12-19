@@ -90,9 +90,9 @@ export default function CityHome() {
   }, []);
 
   const onAir = spotlight?.mode === 'live';
-  const catalogPreview = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
-  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : catalogPreview ? 'CATALOG PREVIEW' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
-  const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : catalogPreview ? 'The live room is standing by. Playing the featured Live Hub catalog video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
+  const featuredReplay = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
+  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : featuredReplay ? 'FEATURED REPLAY' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
+  const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : featuredReplay ? 'The live room is standing by. Playing a featured replay.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
   const tickerSequence = Array.from({ length: Math.max(2, Math.ceil(12 / tickerItems.length)) }, () => tickerItems).flat();
   const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerSequence.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
@@ -153,9 +153,9 @@ export default function CityHome() {
             </div>
             <aside className={styles.liveScreen} aria-live="polite">
               <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
-              {catalogPreview ? <div className={`${styles.liveFrame} ${styles.catalogFrame}`} aria-label={`Preview ${spotlight?.title || 'Live Hub catalog video'}`}>
-                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Live Hub catalog video'} />
-                <span className={`${styles.liveMode} ${styles.catalogMode}`}>CATALOG PREVIEW</span>
+              {featuredReplay ? <div className={`${styles.liveFrame} ${styles.catalogFrame}`} aria-label={`Watch ${spotlight?.title || 'featured replay'}`}>
+                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Featured replay'} />
+                <span className={`${styles.liveMode} ${styles.catalogMode}`}>FEATURED REPLAY</span>
               </div> : <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
                 <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>
                 <span className={`${styles.liveMode} ${onAir ? styles.onAir : ''}`}>{onAir ? 'LIVE NOW' : 'LIVE SCREEN'}</span>

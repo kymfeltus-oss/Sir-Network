@@ -1,0 +1,118 @@
+.quickControls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quickStatus,
+.quickButton,
+.quickCancel,
+.quickCountdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  border-radius: 999px;
+  font-family: Arial, sans-serif;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.quickStatus {
+  padding: 7px 9px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(0 0 0 / 58%);
+  color: rgb(255 255 255 / 72%);
+}
+
+.quickStatus > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 55%);
+}
+
+.quickStatusLive {
+  border-color: rgb(255 65 104 / 62%);
+  background: rgb(255 65 104 / 24%);
+  color: #ffdbe3;
+}
+
+.quickStatusLive > span {
+  background: #ff4168;
+  box-shadow: 0 0 0 4px rgb(255 65 104 / 16%);
+}
+
+.quickButton {
+  padding: 7px 11px;
+  border: 1px solid var(--citron);
+  background: var(--citron);
+  color: #080808;
+  cursor: pointer;
+}
+
+.quickButton:hover:not(:disabled),
+.quickButton:focus-visible {
+  background: #f0ffc0;
+  outline: 2px solid var(--citron);
+  outline-offset: 2px;
+}
+
+.quickButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.quickCountdown {
+  padding: 4px 5px 4px 10px;
+  border: 1px solid rgb(216 250 130 / 75%);
+  background: rgb(0 0 0 / 72%);
+  color: var(--citron);
+}
+
+.quickCountdown strong {
+  min-width: 1.5rem;
+  color: #fff;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.quickCancel {
+  min-height: 24px;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.quickCancel:hover,
+.quickCancel:focus-visible {
+  border-color: #fff;
+  outline: none;
+}
+
+.quickMessage {
+  max-width: min(26rem, 56vw);
+  color: rgb(255 255 255 / 78%);
+  font-family: Arial, sans-serif;
+  font-size: 0.62rem;
+  line-height: 1.3;
+}
+
+@media (max-width: 640px) {
+  .quickControls {
+    align-items: flex-start;
+  }
+
+  .quickMessage {
+    flex-basis: 100%;
+    max-width: min(19rem, 72vw);
+  }
+}

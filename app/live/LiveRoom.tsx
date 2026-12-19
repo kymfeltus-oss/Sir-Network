@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { Minimize2, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
 import styles from "./LiveRoom.module.css";
 import CatalogVideoPlayer from "./CatalogVideoPlayer";
@@ -16,7 +17,6 @@ import StreamerPov from "./StreamerPov";
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
-type CatalogRow = { key: string; label: string; items: CatalogVideo[] };
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string }) => body.error || `${message} (${response.status}).`); }
 
@@ -36,6 +36,8 @@ export default function LiveRoom() {
   const [hostHandle, setHostHandle] = useState<string | null>(null);
   const [catalogVideos, setCatalogVideos] = useState<CatalogVideo[]>([]);
   const [selectedCatalogId, setSelectedCatalogId] = useState<number | null>(null);
+  const [fullscreenDismissed, setFullscreenDismissed] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const playbackUrlRef = useRef<string | null>(null);
   const cameraChannelRef = useRef<string | null>(null);
 
@@ -115,22 +117,17 @@ export default function LiveRoom() {
   const queryCatalog = Number.isSafeInteger(requestedCatalogId) && requestedCatalogId > 0 ? catalogVideos.find((video) => video.id === requestedCatalogId) : undefined;
   const chosenCatalog = selectedCatalogId ? catalogVideos.find((video) => video.id === selectedCatalogId) : queryCatalog;
   const catalogVideo = !live ? chosenCatalog ?? catalogVideos.find((video) => video.featured) ?? catalogVideos[0] : undefined;
-  const catalogRows = useMemo<CatalogRow[]>(() => {
-    const rows: CatalogRow[] = [];
-    const featured = catalogVideos.filter((video) => video.featured);
-    if (featured.length) rows.push({ key: "featured", label: "Featured on SIR", items: featured });
-    const grouped = new Map<string, CatalogVideo[]>();
-    for (const video of catalogVideos) grouped.set(video.category || "Culture", [...(grouped.get(video.category || "Culture") || []), video]);
-    for (const [category, items] of grouped) rows.push({ key: category, label: category, items });
-    return rows;
-  }, [catalogVideos]);
   const chooseCatalog = (id: number) => {
     setSelectedCatalogId(id); router.replace(`/live?catalog=${encodeURIComponent(String(id))}`, { scroll: false });
     window.requestAnimationFrame(() => heroStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
+  const browseCatalog = () => {
+    router.push("/live/hub");
+  };
   const playing = live && Boolean(cameraChannel || playbackUrl) || Boolean(catalogVideo?.playbackUrl);
   const guestChannel = guest?.mediaChannel ?? null;
-  if (searchParams.get("mode") === "streamer") return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} canTest={owner || process.env.NODE_ENV !== "production"} onExit={() => router.replace("/live")} />;
+  const streamerPovOpen = searchParams.get("mode") === "streamer";
+  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} canTest={owner || process.env.NODE_ENV !== "production"} onExit={() => router.replace("/live?browse=1")} />;
 
   const hostPlayer = live && cameraChannel
     ? <DirectCameraViewer channel={cameraChannel} framed={false} onChannelUnavailable={load}><LiveOverlay /></DirectCameraViewer>
@@ -142,6 +139,8 @@ export default function LiveRoom() {
   const statusLabel = live ? "ON AIR" : catalogVideo ? "CATALOG" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
   const sourceLabel = live ? state?.publishMode === "browser_camera" ? "browser camera" : state?.source || "live stream" : catalogVideo ? `${catalogVideo.sourceType} · ${catalogVideo.category}` : "offline";
   const pageTitle = live ? state?.title || "The live room" : catalogVideo?.title || "The live room";
+  const streamConnection = !live ? "OFFLINE" : cameraChannel ? "CAMERA FEED CONNECTED" : playbackUrl ? "READY · LIVE PLAYBACK" : "WAITING FOR PLAYBACK";
+  const fullViewportActive = live && !fullscreenDismissed && searchParams.get("browse") !== "1";
 
   return <div className={styles.page}>
     <a className={styles.skip} href="#live-stage">Skip to live stage</a>
@@ -150,24 +149,24 @@ export default function LiveRoom() {
         <div className={styles.liveChrome}>
           <Link className={styles.backButton} href="/" aria-label="Back to SIR. NETWORK home">←</Link>
           <div className={styles.identity}><span className={styles.eyebrow}>SIR. NETWORK / LIVE HUB</span><h1 className={styles.heading} id="live-title">{pageTitle}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{live ? "Live broadcast in progress." : catalogVideo?.description || "Browse the Live Hub catalog while the broadcast is standing by."}</p></div>
-          <div className={styles.chromeActions}><span className={`${styles.status} ${live ? styles.onAir : ""}`} role="status">{statusLabel}</span><span className={styles.viewerPill}>{viewerCount == null ? live ? "Viewers loading…" : "0 viewers" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"}`}</span><Link className={styles.ownerLink} href="/live?mode=streamer">Streamer POV</Link></div>
+          <div className={styles.chromeActions}><span className={`${styles.status} ${live ? styles.onAir : ""}`} role="status">{statusLabel}</span><span className={styles.viewerPill}>{viewerCount == null ? live ? "Viewers loading…" : "0 viewers" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"}`}</span><div className={styles.optionsWrap}><button className={styles.optionsButton} type="button" onClick={() => setOptionsOpen((current) => !current)} aria-expanded={optionsOpen} aria-controls="live-stream-options"><Settings size={15} aria-hidden="true" /><span>Stream options</span></button>{optionsOpen ? <div className={styles.optionsMenu} id="live-stream-options" role="status"><strong>Stream status</strong><dl><div><dt>Connection</dt><dd>{streamConnection}</dd></div><div><dt>Source</dt><dd>{sourceLabel}</dd></div><div><dt>Playback</dt><dd>{state?.playbackStatus || "standby"}</dd></div></dl></div> : null}</div><Link className={styles.ownerLink} href="/live?mode=streamer">Streamer POV</Link></div>
         </div>
         <div className={styles.layout}>
-          <section className={styles.panel} id="live-stage">
-            <div ref={heroStageRef} className={styles.playerViewport}>
-              {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>{catalogVideos.length ? "Choose a Live Hub video." : "Live is happening here."}</strong><span>{loadError || (state ? "No active catalog video is configured." : "Checking live state…")}</span></div></div></div>}
+          <section className={`${styles.panel} ${fullViewportActive ? styles.fullscreenPanel : ""}`} id="live-stage">
+            <div ref={heroStageRef} className={`${styles.playerViewport} ${fullViewportActive ? styles.fullViewport : ""}`}>
+              {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>{catalogVideos.length ? "Choose a Live Hub video." : "Live is happening here."}</strong><span>{loadError || (state ? "No active catalog video is configured." : "Checking live state…")}</span>{!live ? <Link className={styles.hubAction} href="/live/hub">Open Live Hub</Link> : null}</div></div></div>}
               {graphics.length ? <div className={styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}
-              <div className={styles.sourcePill}>{live ? `${state?.playbackStatus || "ready"} · ${sourceLabel}` : catalogVideo ? `Live Hub · ${sourceLabel}` : state ? "Offline" : "Connecting…"}</div>
+              {fullViewportActive ? <button className={styles.browseButton} type="button" onClick={browseCatalog}><Minimize2 size={15} aria-hidden="true" /> Exit fullscreen / Browse Live Hub</button> : null}
               {live ? <aside className={styles.socialOverlay} aria-label="Live social controls"><LiveSocialPanel hostHandle={hostHandle ?? undefined} liveUrl="/live" showModeration={owner} /></aside> : null}
             </div>
             {catalogVideo && !live ? <div className={styles.heroMeta}><div><span className={styles.eyebrow}>{catalogVideo.category}{catalogVideo.durationLabel ? ` · ${catalogVideo.durationLabel}` : ""}</span><h2>{catalogVideo.title}</h2><p>{catalogVideo.description || "A Live Hub selection from SIR. NETWORK."}</p></div><button className="sir-btn sir-btn-lime" type="button" onClick={() => chooseCatalog(catalogVideo.id)}>Watch Now ↗</button></div> : null}
           </section>
         </div>
-        {catalogRows.length ? <section className={styles.catalogRows} aria-label="Live Hub catalog">
-          <div className={styles.catalogHeading}><div><span className={styles.eyebrow}>LIVE HUB / CATALOG</span><h2>Watch what moves the city<span className="sir-dot">.</span></h2></div><span>{catalogVideos.length} titles</span></div>
-          {catalogRows.map((row) => <section className={styles.catalogRow} key={row.key} aria-labelledby={`catalog-row-${row.key}`}><div className={styles.rowHeader}><h3 id={`catalog-row-${row.key}`}>{row.label}</h3><span>{row.items.length} {row.items.length === 1 ? "title" : "titles"}</span></div><div className={styles.cardRail}>{row.items.map((video) => <button className={`${styles.catalogCard} ${video.id === catalogVideo?.id ? styles.catalogCardActive : ""}`} type="button" key={`${row.key}-${video.id}`} onClick={() => chooseCatalog(video.id)} aria-label={`Watch ${video.title}`}><span className={styles.cardMedia}>{video.thumbnailUrl ? <img src={video.thumbnailUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <span className={styles.cardFallback}>{video.category.slice(0, 1).toUpperCase()}</span>}{video.durationLabel ? <span className={styles.duration}>{video.durationLabel}</span> : null}</span><span className={styles.cardTitle}>{video.title}</span><span className={styles.cardMeta}>{video.category} · {video.sourceType.toUpperCase()}</span></button>)}</div></section>)}
-        </section> : null}
+        <section className={styles.hubPrompt} aria-label="Live Hub">
+          <div><span className={styles.eyebrow}>LIVE HUB / REPLAYS</span><h2>Previous streams, organized for anytime viewing<span className="sir-dot">.</span></h2><p>Browse the replay dashboard for prior broadcasts, then come back here when the city goes live.</p></div>
+          <Link className={styles.hubAction} href="/live/hub">Browse Live Hub</Link>
+        </section>
       </section>
     </main>
   </div>;

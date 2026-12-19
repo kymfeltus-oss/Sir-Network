@@ -1,6 +1,6 @@
 'use client';
 
-import { Gift, Heart, MessageCircle, Send, Share2, X } from 'lucide-react';
+import { Gift, Heart, MessageCircle, Send, Settings, Share2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import DirectCameraViewer from './players/DirectCameraViewer';
 import HlsViewer from './players/HlsViewer';
@@ -91,6 +91,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState('');
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const composerRef = useRef<HTMLInputElement>(null);
   const seenGifts = useRef(new Set<string>());
   const hydratedGifts = useRef(false);
@@ -210,6 +211,8 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
   }, []);
 
   const count = live ? Math.max(0, viewerCount ?? feed.viewerCount ?? 0) : 0;
+  const streamConnection = !live ? 'OFFLINE' : cameraChannel ? 'CAMERA FEED CONNECTED' : playbackUrl ? 'READY · LIVE PLAYBACK' : 'WAITING FOR PLAYBACK';
+  const streamSource = cameraChannel ? 'Browser camera' : playbackUrl ? 'HLS playback' : 'Offline';
   const video = live && cameraChannel
     ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive />
     : live && playbackUrl
@@ -226,7 +229,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
         <span className={styles.viewerPill}><span className={styles.viewerDot} />{count.toLocaleString()} {count === 1 ? 'viewer' : 'viewers'}</span>
         {activeGift ? <div className={styles.giftPill} role="status" aria-live="polite">{safeAsset(activeGift.senderAvatar || '') ? <img className={`${styles.avatar} ${styles.avatarImage}`} src={safeAsset(activeGift.senderAvatar || '')} alt="" /> : <span className={styles.avatar} aria-hidden="true">{activeGift.sender.slice(0, 1).toUpperCase()}</span>}<span><b>@{activeGift.sender}</b> sent a <em>{activeGift.giftName}</em></span><GiftAsset gift={activeGift} className={styles.giftIcon} /></div> : null}
       </div>
-      <button className={styles.exitButton} type="button" onClick={onExit} aria-label="Exit Streamer POV"><X size={20} aria-hidden="true" /><span>Exit</span></button>
+      <div className={styles.topActions}><div className={styles.optionsWrap}><button className={styles.optionsButton} type="button" onClick={() => setOptionsOpen((current) => !current)} aria-expanded={optionsOpen} aria-controls="streamer-stream-options"><Settings size={17} aria-hidden="true" /><span>Stream status</span></button>{optionsOpen ? <div className={styles.optionsMenu} id="streamer-stream-options" role="status"><strong>Stream options</strong><dl><div><dt>Connection</dt><dd>{streamConnection}</dd></div><div><dt>Source</dt><dd>{streamSource}</dd></div><div><dt>Viewer count</dt><dd>{count.toLocaleString()}</dd></div></dl></div> : null}</div><button className={styles.exitButton} type="button" onClick={onExit} aria-label="Exit Streamer POV and browse catalog"><X size={20} aria-hidden="true" /><span>Browse catalog</span></button></div>
     </header>
 
     {activeEffect ? <div className={styles.centerEffect} role="status" aria-live="polite"><div className={styles.effectHalo} /><GiftAsset gift={activeEffect} className={styles.effectGift} /><strong>{activeEffect.giftName}</strong><span>@{activeEffect.sender} sent a premium gift</span></div> : null}

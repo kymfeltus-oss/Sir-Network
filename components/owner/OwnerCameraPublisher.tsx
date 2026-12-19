@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Radio, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   candidateInfo,
@@ -19,6 +20,7 @@ import {
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
+import publisherStyles from "./OwnerCameraPublisher.module.css";
 
 type OwnerCameraPublisherProps = {
   liveChannel: string;
@@ -159,6 +161,7 @@ export default function OwnerCameraPublisher({
   const sessionActivationRef = useRef<Promise<void> | null>(null);
   const sessionActivatedRef = useRef(false);
   const unmountCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quickCountdownTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(false);
   const publishingActiveRef = useRef(false);
   const facingModeRef = useRef<FacingMode>("user");
@@ -170,6 +173,10 @@ export default function OwnerCameraPublisher({
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [broadcastRefresh, setBroadcastRefresh] = useState(0);
+  const [quickCountdown, setQuickCountdown] = useState<number | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickLive, setQuickLive] = useState(false);
+  const [quickMessage, setQuickMessage] = useState("");
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -180,6 +187,101 @@ export default function OwnerCameraPublisher({
   const broadcastLive = useBroadcastLive(signalingActive, broadcastRefresh);
   const localRecording = useLocalRecording();
   const quality = useSendQuality(getPeerConnections, signalingActive);
+
+  const clearQuickCountdown = useCallback(() => {
+    if (quickCountdownTimerRef.current) {
+      window.clearInterval(quickCountdownTimerRef.current);
+      quickCountdownTimerRef.current = null;
+    }
+    setQuickCountdown(null);
+  }, []);
+
+  const startQuickBroadcast = useCallback(async () => {
+    setQuickBusy(true);
+    setQuickMessage("Starting the browser camera broadcast…");
+    try {
+      const response = await fetch("/api/owner/broadcast/go-live", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ mode: "browser_camera" }),
+      });
+      const data = await response.json().catch(() => ({})) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        state?: { is_live?: boolean; publish_mode?: string };
+      };
+      setBroadcastRefresh((value) => value + 1);
+      if (response.ok && data.ok) {
+        setQuickLive(true);
+        setQuickMessage(data.message || "Broadcast is live.");
+        setMessage("Broadcast is live. Keep this publisher page open.");
+        return;
+      }
+
+      const detail = data.message || data.error || `Quick Go Live failed (${response.status}).`;
+      if (response.status === 409 && data.state?.is_live === true && data.state.publish_mode === "browser_camera") {
+        setQuickLive(true);
+        setQuickMessage("This browser camera broadcast is already live. Status synced.");
+        setMessage("This browser camera broadcast is already live. Status synced.");
+        return;
+      }
+      setQuickLive(false);
+      setQuickMessage(response.status === 409 ? detail : `Quick Go Live could not start: ${detail}`);
+      setMessage(response.status === 409 ? detail : `Quick Go Live could not start: ${detail}`);
+    } catch {
+      setQuickMessage("Quick Go Live could not reach the broadcast service. Try again.");
+      setMessage("Quick Go Live could not reach the broadcast service. Try again.");
+    } finally {
+      setQuickBusy(false);
+    }
+  }, []);
+
+  const cancelQuickGoLive = useCallback(() => {
+    clearQuickCountdown();
+    setQuickBusy(false);
+    setQuickMessage("Quick Go Live cancelled.");
+  }, [clearQuickCountdown]);
+
+  const beginQuickGoLive = useCallback(() => {
+    if (quickBusy || quickCountdown !== null) return;
+    if (broadcastLive || quickLive) {
+      setQuickLive(true);
+      setQuickMessage("The browser camera broadcast is already live.");
+      setBroadcastRefresh((value) => value + 1);
+      return;
+    }
+    if (status !== "live" || !streamRef.current || !sessionActivatedRef.current) {
+      setQuickMessage("Connect the camera first. Quick Go Live needs a ready browser camera feed.");
+      setMessage("Connect the camera first. Quick Go Live needs a ready browser camera feed.");
+      return;
+    }
+
+    let remaining = 3;
+    setQuickBusy(true);
+    setQuickMessage("Going live in 3…");
+    setQuickCountdown(remaining);
+    quickCountdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setQuickCountdown(remaining);
+        setQuickMessage(`Going live in ${remaining}…`);
+        return;
+      }
+      clearQuickCountdown();
+      void startQuickBroadcast();
+    }, 1000);
+  }, [broadcastLive, clearQuickCountdown, quickBusy, quickCountdown, quickLive, startQuickBroadcast, status]);
+
+  useEffect(() => () => {
+    if (quickCountdownTimerRef.current) window.clearInterval(quickCountdownTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (broadcastLive) setQuickLive(true);
+  }, [broadcastLive]);
 
   useEffect(() => {
     if (startedAt === null) {
@@ -522,6 +624,10 @@ export default function OwnerCameraPublisher({
   }, [localRecording.continueWith, log]);
 
   const endBroadcast = useCallback(async () => {
+    clearQuickCountdown();
+    setQuickBusy(false);
+    setQuickLive(false);
+    setQuickMessage("");
     await localRecording.stop();
     stopPublishing();
     try {
@@ -539,7 +645,7 @@ export default function OwnerCameraPublisher({
     } catch {
       setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
     }
-  }, [localRecording.stop, stopPublishing]);
+  }, [clearQuickCountdown, localRecording.stop, stopPublishing]);
 
   // One polling loop for the whole publishing session. It must not restart on the starting -> live status
   // change, or two loops briefly process the same signals and answer one offer with another peer.
@@ -683,8 +789,9 @@ export default function OwnerCameraPublisher({
   }, [stopPublishing]);
 
   const displayedViewerCount = hostFeed.viewerCount ?? viewerCount;
-  const statusLabel = broadcastLive ? "LIVE" : status === "live" ? "CAMERA READY" : status.toUpperCase();
-  const statusTone = broadcastLive
+  const broadcastIsLive = broadcastLive || quickLive;
+  const statusLabel = broadcastIsLive ? "LIVE" : status === "live" ? "CAMERA READY" : status.toUpperCase();
+  const statusTone = broadcastIsLive
     ? "border-red-400/50 bg-red-500/20 text-red-100"
     : status === "error"
       ? "border-red-400/40 bg-red-500/10 text-red-300"
@@ -708,12 +815,28 @@ export default function OwnerCameraPublisher({
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/90" />
 
-        <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 py-4">
-          <div className="flex items-center gap-2">
+        <header className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 px-4 py-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className={`rounded-full border px-3 py-1 font-ui text-[0.62rem] font-bold uppercase tracking-[0.14em] ${statusTone}`}>
               {statusLabel}
             </span>
             {status !== "idle" ? <span className="rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs text-white/85">{formatElapsed(elapsedSeconds)}</span> : null}
+            <div className={publisherStyles.quickControls} aria-label="Quick broadcast controls">
+              <span className={`${publisherStyles.quickStatus} ${broadcastIsLive ? publisherStyles.quickStatusLive : publisherStyles.quickStatusOffline}`}>
+                <span aria-hidden="true" />{broadcastIsLive ? "LIVE" : "OFFLINE"}
+              </span>
+              {quickCountdown !== null ? (
+                <div className={publisherStyles.quickCountdown} aria-live="assertive">
+                  <strong>{quickCountdown}</strong>
+                  <button className={publisherStyles.quickCancel} type="button" onClick={cancelQuickGoLive} aria-label="Cancel Quick Go Live countdown"><X size={13} aria-hidden="true" /> Cancel</button>
+                </div>
+              ) : (
+                <button className={publisherStyles.quickButton} type="button" onClick={beginQuickGoLive} disabled={quickBusy || broadcastIsLive} aria-label="Quick Go Live from the connected browser camera">
+                  <Radio size={14} aria-hidden="true" />{quickBusy ? "Starting…" : "Quick Go Live"}
+                </button>
+              )}
+              {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
+            </div>
           </div>
           <Link
             href="/owner/control"

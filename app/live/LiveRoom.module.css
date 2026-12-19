@@ -23,23 +23,36 @@
 .heading { max-width: 760px; margin: 5px 0 0; overflow: hidden; font-size: clamp(30px, 5vw, 62px); font-weight: 900; line-height: .92; letter-spacing: -.065em; text-overflow: ellipsis; white-space: nowrap; }
 .copy { max-width: 65ch; margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .chromeActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 440px; }
-.status, .viewerPill, .ownerLink, .sourcePill { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 10px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; background: #121212e8; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
+.status, .viewerPill, .ownerLink, .optionsButton { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 10px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; background: #121212e8; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
 .status.onAir { border-color: var(--rose); background: var(--rose); color: #fff; animation: live-pulse 1.7s ease-in-out infinite; }
 @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(255 65 104 / 0%); } 50% { box-shadow: 0 0 0 7px rgb(255 65 104 / 18%); } }
 .viewerPill { color: rgb(255 255 255 / 78%); }
 .ownerLink:hover, .ownerLink:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+.optionsWrap { position: relative; z-index: 12; }
+.optionsButton { gap: 6px; cursor: pointer; font: inherit; }
+.optionsButton:hover, .optionsButton:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+.optionsMenu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; width: min(270px, calc(100vw - 24px)); padding: 13px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 12px; background: #101012f5; box-shadow: 0 16px 45px rgb(0 0 0 / 50%); backdrop-filter: blur(12px); }
+.optionsMenu strong { color: var(--citron); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.optionsMenu dl { display: grid; gap: 8px; margin: 10px 0 0; }
+.optionsMenu dl div { display: flex; justify-content: space-between; gap: 14px; border-top: 1px solid rgb(255 255 255 / 10%); padding-top: 7px; }
+.optionsMenu dt { color: var(--muted); font-size: 11px; }
+.optionsMenu dd { margin: 0; color: var(--paper); font-size: 11px; font-weight: 800; text-align: right; text-transform: uppercase; }
 
 .playerViewport { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #050505; }
+.fullscreenPanel { overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.fullViewport { width: 100vw; height: 100svh; height: 100dvh; min-height: 100svh; min-height: 100dvh; margin-left: calc(50% - 50vw); aspect-ratio: auto; border-radius: 0; }
 .playerViewport > :first-child { position: relative; display: grid; width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
 .playerViewport > :first-child > video { width: 100%; height: 100%; object-fit: cover; }
 .playerShell { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; background: #090909; }
 .stageMessage { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--paper); text-align: center; background: radial-gradient(circle at 66% 40%, #ff41684a 0 2%, transparent 18%), radial-gradient(circle at 37% 58%, #d8fa8222 0 1%, transparent 20%), linear-gradient(135deg, #1d1d1d 0%, #070707 68%, #151515 100%); }
 .stageMessage strong { display: block; margin-bottom: 8px; font-size: clamp(25px, 4vw, 52px); letter-spacing: -.06em; }
 .stageMessage span { display: block; color: #c6c6ca; font-size: 13px; }
+.stageMessage .hubAction { margin: 16px auto 0; }
 .guestStage { height: 100%; border: 0; border-radius: 0; }
 .notice { position: absolute; top: 18px; left: 18px; z-index: 6; max-width: min(460px, calc(100% - 36px)); padding: 10px 13px; border-left: 3px solid var(--rose); background: rgb(8 8 10 / 78%); color: var(--paper); font-size: 12px; line-height: 1.45; pointer-events: none; backdrop-filter: blur(10px); }
 .errorNotice { position: absolute; right: 18px; bottom: 18px; left: 18px; z-index: 6; padding: 9px 12px; border: 1px solid rgb(255 79 123 / 60%); border-radius: 10px; background: rgb(8 8 10 / 82%); color: #ffd1dc; font-size: 11px; pointer-events: none; }
-.sourcePill { position: absolute; right: 18px; bottom: 18px; z-index: 6; color: rgb(255 255 255 / 68%); font-size: 9px; letter-spacing: .1em; pointer-events: none; }
+.browseButton { position: absolute; right: 18px; bottom: 18px; z-index: 8; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 7px 12px; border: 1px solid rgb(255 255 255 / 30%); border-radius: 999px; background: rgb(5 5 8 / 78%); color: var(--paper); cursor: pointer; font: inherit; font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; backdrop-filter: blur(12px); }
+.browseButton:hover, .browseButton:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
 .socialOverlay { position: absolute; top: 18px; right: 18px; z-index: 7; width: min(360px, calc(100% - 36px)); max-height: calc(100% - 36px); overflow-y: auto; scrollbar-width: thin; pointer-events: auto; }
 .socialOverlay > div { width: 100%; }
 
@@ -48,23 +61,11 @@
 .heroMeta p { max-width: 68ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .heroMeta :global(.sir-btn) { flex: 0 0 auto; }
 
-.catalogRows { display: grid; gap: 23px; min-width: 0; padding: 4px 0; }
-.catalogHeading { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
-.catalogHeading h2 { max-width: 640px; margin: 7px 0 0; font-size: clamp(30px, 4vw, 52px); line-height: .92; letter-spacing: -.065em; }
-.catalogHeading > span, .rowHeader > span { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-.catalogRow { display: grid; gap: 9px; min-width: 0; }
-.rowHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.rowHeader h3 { margin: 0; font-size: clamp(19px, 2.4vw, 28px); letter-spacing: -.04em; }
-.cardRail { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 13px; scrollbar-color: #5d5d63 #121212; scrollbar-width: thin; scroll-snap-type: x proximity; }
-.catalogCard { flex: 0 0 clamp(190px, 21vw, 260px); min-width: 0; padding: 0; border: 1px solid transparent; background: transparent; color: var(--paper); cursor: pointer; font: inherit; text-align: left; scroll-snap-align: start; }
-.catalogCard:hover, .catalogCard:focus-visible, .catalogCardActive { border-color: var(--citron); outline: none; }
-.cardMedia { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: linear-gradient(135deg, #2d2029, #151518); }
-.cardMedia img { width: 100%; height: 100%; object-fit: cover; transition: transform .25s ease; }
-.catalogCard:hover .cardMedia img, .catalogCard:focus-visible .cardMedia img { transform: scale(1.05); }
-.cardFallback { color: var(--citron); font-size: 38px; font-weight: 900; }
-.duration { position: absolute; right: 7px; bottom: 7px; padding: 4px 6px; background: rgb(0 0 0 / 82%); color: #fff; font-size: 10px; font-weight: 800; }
-.cardTitle { display: block; overflow: hidden; margin-top: 8px; font-size: 14px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-.cardMeta { display: block; overflow: hidden; margin-top: 4px; color: var(--muted); font-size: 10px; letter-spacing: .04em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.hubPrompt { display: flex; align-items: end; justify-content: space-between; gap: 22px; padding: 24px; border: 1px solid var(--line); background: linear-gradient(135deg, #161616, #0b0b0b); }
+.hubPrompt h2 { max-width: 680px; margin: 7px 0 9px; font-size: clamp(27px, 3.6vw, 47px); line-height: .95; letter-spacing: -.06em; }
+.hubPrompt p { max-width: 62ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.hubAction { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 10px 15px; border: 1px solid var(--citron); border-radius: 999px; background: var(--citron); color: #0a0a0a; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
+.hubAction:hover, .hubAction:focus-visible { background: #efffbf; outline: 2px solid var(--citron); outline-offset: 3px; }
 
 @media (max-width: 760px) {
   .wrap { padding: 0 12px calc(72px + env(safe-area-inset-bottom, 0px)); }
@@ -77,20 +78,17 @@
   .copy { margin-top: 5px; font-size: 11px; }
   .heroMeta { display: grid; align-items: start; gap: 14px; padding: 17px 15px 18px; }
   .heroMeta :global(.sir-btn) { width: 100%; justify-content: center; }
-  .catalogHeading { align-items: start; }
-  .catalogHeading h2 { font-size: clamp(28px, 9vw, 42px); }
-  .catalogHeading > span { padding-top: 4px; }
-  .catalogCard { flex-basis: 190px; }
+  .hubPrompt { display: grid; align-items: start; gap: 17px; padding: 19px 15px 20px; }
+  .hubPrompt .hubAction { width: 100%; }
   .notice { top: 10px; left: 10px; max-width: calc(100% - 20px); }
   .socialOverlay { top: 10px; right: 10px; width: min(340px, calc(100% - 20px)); max-height: calc(100% - 20px); }
-  .sourcePill { right: 10px; bottom: 10px; }
+  .browseButton { right: 10px; bottom: 10px; max-width: calc(100% - 20px); font-size: 9px; }
 }
 
 @media (max-width: 380px) {
   .copy { display: none; }
   .playerViewport { aspect-ratio: 4 / 3; }
-  .catalogCard { flex-basis: 170px; }
-  .catalogHeading h2 { font-size: 29px; }
+  .fullViewport { height: 100svh; height: 100dvh; min-height: 100svh; min-height: 100dvh; aspect-ratio: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

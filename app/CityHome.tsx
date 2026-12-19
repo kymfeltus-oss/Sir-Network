@@ -143,7 +143,7 @@ export default function CityHome() {
               <h1>Culture.<br /><em>Unfiltered<span className="sir-dot">.</span></em></h1>
               <p>Independent voices. One network. Live, publish, connect, earn.</p>
               <div className={styles.row}>
-                <Link className="sir-btn sir-btn-lime" href="/social?view=feed">Join the conversation ↗</Link>
+                <Link className="sir-btn sir-btn-lime" href="/social?view=feed">Join the conversation</Link>
                 <Link className="sir-btn sir-btn-out" href="/live">Explore live</Link>
                 <Link className="sir-btn sir-btn-rose" href="/live/join">JOIN LIVE</Link>
               </div>
@@ -157,7 +157,7 @@ export default function CityHome() {
               <p><strong>Sir William G. McCray III</strong> / Founding personality</p>
               <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about — with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
               <div className={styles.row}>
-                <Link className="sir-btn sir-btn-lime" href="/live">Enter the live room ↗</Link>
+                <Link className="sir-btn sir-btn-lime" href="/live">Enter the live room</Link>
                 <Link className={`sir-btn sir-btn-rose ${styles.liveJoin}`} href="/live/join">Join live</Link>
               </div>
             </div>
@@ -181,7 +181,7 @@ export default function CityHome() {
           </div>
 
           <section className={styles.section}>
-            <div className={styles.sectionHead}><div><div className="sir-micro">01 / CULTURE WATCH</div><h2>The latest<span className="sir-dot">.</span></h2></div><Link href="/social?view=feed">View all ↗</Link></div>
+            <div className={styles.sectionHead}><div><div className="sir-micro">01 / CULTURE WATCH</div><h2>The latest<span className="sir-dot">.</span></h2></div><Link href="/social?view=feed">View all</Link></div>
             {latest === null ? <p className="sir-muted" role="status">Loading the latest…</p> : latest.length ? (
               <div className={styles.records}>
                 {latest.slice(0, 6).map(item => {
@@ -205,7 +205,7 @@ export default function CityHome() {
           </section>
 
           <section className={styles.section}>
-            <div className={styles.sectionHead}><div><div className="sir-micro">02 / CREATOR AVENUE</div><h2>New voices<span className="sir-dot">.</span></h2></div><Link href="/social?view=people">View all ↗</Link></div>
+            <div className={styles.sectionHead}><div><div className="sir-micro">02 / CREATOR AVENUE</div><h2>New voices<span className="sir-dot">.</span></h2></div><Link href="/social?view=people">View all</Link></div>
             {channels === null ? <p className="sir-muted" role="status">Loading creators…</p> : channels.length ? (
               <div className={styles.grid}>
                 {channels.slice(0, 8).map(channel => (
@@ -226,7 +226,7 @@ export default function CityHome() {
           <section className={styles.section} id="network">
             <div className={styles.sectionHead}><div><div className="sir-micro">03 / THE NETWORK</div><h2>Explore the city<span className="sir-dot">.</span></h2></div></div>
             <div className={styles.venues}>
-              {venues.map(([href, label], index) => <Link className={styles.venue} key={href} href={href}><span>{String(index + 1).padStart(2, '0')} / ↗</span>{label}</Link>)}
+              {venues.map(([href, label], index) => <Link className={styles.venue} key={href} href={href}><span>{String(index + 1).padStart(2, '0')}</span>{label}</Link>)}
             </div>
           </section>
         </div>

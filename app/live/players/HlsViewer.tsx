@@ -19,26 +19,39 @@ type HlsStatus = { url: string; health: PlayerHealth; message: string };
    `onHealthChange` reports connecting / playing / reconnecting; the status note shows only while not playing.
    `controls` shows the browser's own controls (catalog replays need seeking). Live playback hides them; video starts
    muted so autoplay is allowed, and a small "Tap to unmute" pill turns the sound on. */
-export default function HlsViewer({ url, framed = true, immersive = false, controls = false, onHealthChange, children }: { url: string; framed?: boolean; immersive?: boolean; controls?: boolean; onHealthChange?: (health: PlayerHealth) => void; children?: ReactNode }) {
+export default function HlsViewer({ url, framed = true, immersive = false, controls = false, fitToVideo = false, onHealthChange, onAspectRatioChange, children }: { url: string; framed?: boolean; immersive?: boolean; controls?: boolean; fitToVideo?: boolean; onHealthChange?: (health: PlayerHealth) => void; onAspectRatioChange?: (ratio: number) => void; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
   const [stored, setStored] = useState<HlsStatus>({ url, health: "connecting", message: LOADING_MESSAGE });
+  const [videoAspectRatio, setVideoAspectRatio] = useState<number | null>(null);
   // A new URL starts from "connecting" without a state reset inside the effect.
   const status = stored.url === url ? stored : { url, health: "connecting" as const, message: LOADING_MESSAGE };
   const [audio, setAudio] = useState(false);
   const onHealthChangeRef = useRef(onHealthChange);
   useEffect(() => { onHealthChangeRef.current = onHealthChange; }, [onHealthChange]);
+  const onAspectRatioChangeRef = useRef(onAspectRatioChange);
+  useEffect(() => { onAspectRatioChangeRef.current = onAspectRatioChange; }, [onAspectRatioChange]);
   useEffect(() => { onHealthChangeRef.current?.(status.health); }, [status.health]);
+  useEffect(() => { if (fitToVideo) setVideoAspectRatio(null); }, [fitToVideo, url]);
 
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
     let hls: Hls | null = null; let cancelled = false; let retryTimer: number | undefined;
     const report = (health: PlayerHealth, message: string) => { if (!cancelled) setStored({ url, health, message }); };
+    const reportAspectRatio = () => {
+      if (!fitToVideo || !video.videoWidth || !video.videoHeight) return;
+      const ratio = video.videoWidth / video.videoHeight;
+      setVideoAspectRatio(ratio);
+      onAspectRatioChangeRef.current?.(ratio);
+    };
     const clearRetry = () => { if (retryTimer !== undefined) { window.clearTimeout(retryTimer); retryTimer = undefined; } };
     const retry = (action: () => void) => { clearRetry(); retryTimer = window.setTimeout(() => { retryTimer = undefined; if (!cancelled) action(); }, RETRY_MS); };
     const onPlaying = () => report("playing", "Live video playing.");
+    const onMetadata = () => { reportAspectRatio(); void video.play().catch(() => undefined); };
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("loadedmetadata", onMetadata);
+    video.addEventListener("resize", reportAspectRatio);
 
     const startHls = () => {
       hls?.destroy();
@@ -65,7 +78,6 @@ export default function HlsViewer({ url, framed = true, immersive = false, contr
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.addEventListener("error", onNativeError);
       video.src = url;
-      video.addEventListener("loadedmetadata", () => { if (!cancelled) void video.play().catch(() => undefined); }, { once: true });
     } else if (!Hls.isSupported()) {
       report("connecting", "This browser cannot play HLS live video.");
     } else {
@@ -74,9 +86,9 @@ export default function HlsViewer({ url, framed = true, immersive = false, contr
 
     return () => {
       cancelled = true; clearRetry(); hls?.destroy();
-      video.removeEventListener("playing", onPlaying); video.removeEventListener("error", onNativeError);
+      video.removeEventListener("playing", onPlaying); video.removeEventListener("loadedmetadata", onMetadata); video.removeEventListener("resize", reportAspectRatio); video.removeEventListener("error", onNativeError);
       video.pause(); video.removeAttribute("src"); video.load();
     };
-  }, [url]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline controls={controls} preload="none" />{status.health !== "playing" ? <div className={styles.note} role="status">{status.message}</div> : null}{!audio && !controls ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
+  }, [fitToVideo, url]);
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`} style={fitToVideo && videoAspectRatio ? { aspectRatio: String(videoAspectRatio) } : undefined}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline controls={controls} preload="none" />{status.health !== "playing" ? <div className={styles.note} role="status">{status.message}</div> : null}{!audio && !controls ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
 }

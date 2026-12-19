@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import HlsViewer from './players/HlsViewer';
 import styles from './players/players.module.css';
 
@@ -19,12 +19,22 @@ function youtubeVideoId(url: string) {
   } catch { return ''; }
 }
 
-export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children, onPlaybackReady, onPlaybackError }: { url: string; sourceType?: string; title?: string; children?: ReactNode; onPlaybackReady?: () => void; onPlaybackError?: () => void }) {
-  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
+export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children, onPlaybackReady, onPlaybackError, onAspectRatioChange }: { url: string; sourceType?: string; title?: string; children?: ReactNode; onPlaybackReady?: () => void; onPlaybackError?: () => void; onAspectRatioChange?: (ratio: number) => void }) {
+  const [aspectRatio, setAspectRatio] = useState<number | null>(null);
+  const onAspectRatioChangeRef = useRef(onAspectRatioChange);
+  useEffect(() => { onAspectRatioChangeRef.current = onAspectRatioChange; }, [onAspectRatioChange]);
+  useEffect(() => { setAspectRatio(null); }, [url]);
   const videoId = sourceType === 'youtube' || /youtube\.com|youtu\.be/i.test(url) ? youtubeVideoId(url) : '';
-  if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
-  return <div className={styles.stage}>
-    <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} onLoadedMetadata={onPlaybackReady} onError={onPlaybackError} />
+  useEffect(() => { if (videoId) onAspectRatioChangeRef.current?.(16 / 9); }, [videoId]);
+  const handleAspectRatio = (ratio: number) => { setAspectRatio(ratio); onAspectRatioChangeRef.current?.(ratio); };
+  const reportAspectRatio = (video: HTMLVideoElement) => {
+    if (!video.videoWidth || !video.videoHeight) return;
+    handleAspectRatio(video.videoWidth / video.videoHeight);
+  };
+  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls fitToVideo onAspectRatioChange={handleAspectRatio} onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
+  if (videoId) return <div className={styles.stage} style={{ aspectRatio: '16 / 9' }}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
+  return <div className={styles.stage} style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}>
+    <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} onLoadedMetadata={(event) => { reportAspectRatio(event.currentTarget); onPlaybackReady?.(); }} onError={onPlaybackError} style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined} />
     {children}
   </div>;
 }

@@ -71,7 +71,7 @@
 .catalogPreviewHeader > div { display: grid; gap: 5px; min-width: 0; }
 .catalogPreviewHeader strong { overflow-wrap: anywhere; }
 .catalogPreviewStage { width: min(100%, 760px); min-height: 180px; margin: 0 auto; }
-.catalogPreviewStage :global(.stage) { aspect-ratio: 16 / 9; }
+.catalogPreviewStage :global(.stage) { aspect-ratio: 9 / 16; }
 
 @media (min-width: 1280px) {
   .main { grid-template-columns: 12rem minmax(0, 1fr); }

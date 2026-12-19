@@ -25,6 +25,19 @@ export async function readLiveChat(): Promise<LiveChatMessage[]> {
   }));
 }
 
+/* The host pins at most one message per session (pinLiveChat unpins the rest). It is read on its own so it stays on
+   screen after it scrolls out of the latest-50 window above. */
+export async function readPinnedLiveChat(sessionId: string): Promise<LiveChatMessage | null> {
+  const row = await dbGet<Record<string, unknown>>(
+    `SELECT m.id,m.body,m.created,m.session_id,u.handle,u.name
+       FROM sir_live_chat_messages m LEFT JOIN users u ON u.id=m.user_id
+      WHERE m.session_id=? AND m.pinned=true AND m.hidden=false ORDER BY m.created DESC LIMIT 1`,
+    [sessionId],
+  );
+  if (!row) return null;
+  return { id: Number(row.id), author: String(row.handle || row.name || "Member"), body: String(row.body), createdAt: new Date(Number(row.created)).toISOString(), sessionId: String(row.session_id), pinned: true };
+}
+
 export async function writeLiveChat(request: Request, body: unknown): Promise<{ status: number; result: unknown }> {
   const user = await currentUser(request);
   if (!user) return { status: 401, result: { error: "Sign in required to join live chat." } };

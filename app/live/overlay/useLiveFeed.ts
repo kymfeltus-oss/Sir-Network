@@ -45,6 +45,8 @@ export type LiveFeed = {
   broadcastId: number | null;
   title: string;
   chat: LiveChatItem[];
+  /** The host's pinned message, if any; it can be older than every message in `chat`. */
+  pinned: LiveChatItem | null;
   gifts: LiveGiftItem[];
   reactions: LiveReactionItem[];
   supporters: Supporter[];
@@ -65,6 +67,7 @@ const EMPTY_FEED: LiveFeed = {
   broadcastId: null,
   title: '',
   chat: [],
+  pinned: null,
   gifts: [],
   reactions: [],
   supporters: [],
@@ -82,7 +85,8 @@ function textValue(value: unknown, fallback = '') {
   return typeof value === 'string' && value.trim() ? value.trim() : fallback;
 }
 
-function normalizeChat(value: unknown): LiveChatItem[] {
+/* Shared with the host screen's feed (app/owner/publish/camera/useHostFeed.ts), so both read the same shapes. */
+export function normalizeChat(value: unknown): LiveChatItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
@@ -99,7 +103,7 @@ function normalizeChat(value: unknown): LiveChatItem[] {
   });
 }
 
-function normalizeGifts(value: unknown): LiveGiftItem[] {
+export function normalizeGifts(value: unknown): LiveGiftItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
@@ -134,7 +138,7 @@ function normalizeGifts(value: unknown): LiveGiftItem[] {
   });
 }
 
-function normalizeReactions(value: unknown): LiveReactionItem[] {
+export function normalizeReactions(value: unknown): LiveReactionItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
@@ -145,17 +149,25 @@ function normalizeReactions(value: unknown): LiveReactionItem[] {
   });
 }
 
+export function normalizeSupporters(value: unknown): Supporter[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+    const row = entry as Record<string, unknown>;
+    return [{ sender: textValue(row.sender, 'Supporter'), coins: numberValue(row.coins), gifts: numberValue(row.gifts) }];
+  });
+}
+
+export function normalizePinned(value: unknown): LiveChatItem | null {
+  const [pinned] = normalizeChat(value && typeof value === 'object' && !Array.isArray(value) ? [value] : []);
+  return pinned ? { ...pinned, pinned: true } : null;
+}
+
 function normalizeFeed(body: Record<string, unknown>): LiveFeed {
   const chat = normalizeChat(body.chat ?? body.messages);
   const gifts = normalizeGifts(body.gifts ?? body.giftEvents ?? body.recentGifts);
   const totals = body.totals && typeof body.totals === 'object' && !Array.isArray(body.totals) ? body.totals as Record<string, unknown> : {};
-  const supporters = Array.isArray(body.supporters)
-    ? body.supporters.flatMap((entry) => {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-      const row = entry as Record<string, unknown>;
-      return [{ sender: textValue(row.sender, 'Supporter'), coins: numberValue(row.coins), gifts: numberValue(row.gifts) }];
-    })
-    : [];
+  const supporters = normalizeSupporters(body.supporters);
   return {
     live: Boolean(body.live ?? body.isLive),
     sessionStatus: textValue(body.sessionStatus, Boolean(body.live ?? body.isLive) ? 'live' : 'offline'),
@@ -163,6 +175,7 @@ function normalizeFeed(body: Record<string, unknown>): LiveFeed {
     broadcastId: body.broadcastId == null ? null : numberValue(body.broadcastId),
     title: textValue(body.title),
     chat,
+    pinned: normalizePinned(body.pinned),
     gifts,
     reactions: normalizeReactions(body.reactions),
     supporters,

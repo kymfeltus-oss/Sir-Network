@@ -1,6 +1,7 @@
 "use client";
 
 import Hls from "hls.js";
+import { VolumeX } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./players.module.css";
 import type { PlayerHealth } from "./playerHealth";
@@ -15,8 +16,10 @@ type HlsStatus = { url: string; health: PlayerHealth; message: string };
 /* Moved from app/live/LiveRoom.tsx (tonight's split: Claude B owns app/live/players/**).
    `children` render inside the player frame, on top of the video (the live-room overlay).
    `framed` (default on, since this player only shows while live): on phones the branded frame fills the screen.
-   `onHealthChange` reports connecting / playing / reconnecting; the status note shows only while not playing. */
-export default function HlsViewer({ url, framed = true, immersive = false, onHealthChange, children }: { url: string; framed?: boolean; immersive?: boolean; onHealthChange?: (health: PlayerHealth) => void; children?: ReactNode }) {
+   `onHealthChange` reports connecting / playing / reconnecting; the status note shows only while not playing.
+   `controls` shows the browser's own controls (catalog replays need seeking). Live playback hides them; video starts
+   muted so autoplay is allowed, and a small "Tap to unmute" pill turns the sound on. */
+export default function HlsViewer({ url, framed = true, immersive = false, controls = false, onHealthChange, children }: { url: string; framed?: boolean; immersive?: boolean; controls?: boolean; onHealthChange?: (health: PlayerHealth) => void; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
@@ -75,5 +78,5 @@ export default function HlsViewer({ url, framed = true, immersive = false, onHea
       video.pause(); video.removeAttribute("src"); video.load();
     };
   }, [url]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline controls preload="none" />{status.health !== "playing" ? <div className={styles.note} role="status">{status.message}</div> : null}{!audio ? <button className={styles.audioButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }}>Enable audio</button> : null}{children}</div>;
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline controls={controls} preload="none" />{status.health !== "playing" ? <div className={styles.note} role="status">{status.message}</div> : null}{!audio && !controls ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
 }

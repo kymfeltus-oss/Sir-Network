@@ -1,5 +1,6 @@
 "use client";
 
+import { VolumeX } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DIAGNOSTICS_TARGET, candidateInfo, createDirectCameraClientId, createDirectCameraPeer, createRtcLogger, createSignalCursor, describeIceServers, instrumentPeer, loadIceServers, shortId, type DirectCameraSignal, type StoredCameraSignal } from "@/lib/live/direct-camera";
 import styles from "./players.module.css";
@@ -39,6 +40,8 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
   const [phase, setPhase] = useState<ViewerPhase>("connecting");
+  // Starts muted so autoplay is allowed; the pill turns the host's microphone audio on.
+  const [audio, setAudio] = useState(false);
   // Kept in a ref so a new callback never re-runs the connection effect below (that would rebuild the peer).
   const onChannelUnavailableRef = useRef(onChannelUnavailable);
   useEffect(() => { onChannelUnavailableRef.current = onChannelUnavailable; }, [onChannelUnavailable]);
@@ -224,5 +227,5 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
       if (video) video.srcObject = null;
     };
   }, [channel]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted playsInline controls />{health !== "playing" ? <div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div> : null}{children}</div>;
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline />{health !== "playing" ? <div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div> : null}{!audio ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
 }

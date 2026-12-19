@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Gift, Radio, Send, X } from "lucide-react";
+import { Gift, Radio, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   PUBLISHER_HEARTBEAT_MS,
@@ -18,9 +18,12 @@ import {
   type DirectCameraSignal,
   type StoredCameraSignal,
 } from "@/lib/live/direct-camera";
-import { useHostFeed, useBroadcastLive, type HostFeedItem } from "@/app/owner/publish/camera/useHostFeed";
+import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
+import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
+import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
+import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
 
@@ -164,12 +167,6 @@ export default function OwnerCameraPublisher({
   const sessionActivatedRef = useRef(false);
   const unmountCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quickCountdownTimerRef = useRef<number | null>(null);
-  const hostGiftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hostGiftEffectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const seenHostGiftsRef = useRef(new Set<string>());
-  const seenHostReactionsRef = useRef(new Set<string>());
-  const hydratedHostFeedRef = useRef(false);
-  const hydratedHostReactionsRef = useRef(false);
   const mountedRef = useRef(false);
   const publishingActiveRef = useRef(false);
   const facingModeRef = useRef<FacingMode>("user");
@@ -185,12 +182,10 @@ export default function OwnerCameraPublisher({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickLive, setQuickLive] = useState(false);
   const [quickMessage, setQuickMessage] = useState("");
-  const [hostGiftNotice, setHostGiftNotice] = useState<HostFeedItem | null>(null);
-  const [hostGiftEffect, setHostGiftEffect] = useState<HostFeedItem | null>(null);
-  const [hostReactionBursts, setHostReactionBursts] = useState<{ id: string; glyph: string }[]>([]);
   const [hostComposer, setHostComposer] = useState("");
   const [hostChatBusy, setHostChatBusy] = useState(false);
   const [hostChatMessage, setHostChatMessage] = useState("");
+  const [giftDrawerOpen, setGiftDrawerOpen] = useState(false);
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -202,63 +197,10 @@ export default function OwnerCameraPublisher({
   const localRecording = useLocalRecording();
   const quality = useSendQuality(getPeerConnections, signalingActive);
 
-  useEffect(() => {
-    if (!signalingActive) {
-      setHostGiftNotice(null);
-      setHostGiftEffect(null);
-      setHostReactionBursts([]);
-      seenHostGiftsRef.current.clear();
-      seenHostReactionsRef.current.clear();
-      hydratedHostFeedRef.current = false;
-      hydratedHostReactionsRef.current = false;
-      return;
-    }
-    // Wait for the first real feed response: priming from the empty initial state would replay the room's history.
-    if (!hostFeed.available) return;
-
-    const gifts = hostFeed.items.filter((item) => item.kind === "gift");
-    if (!hydratedHostFeedRef.current) {
-      gifts.forEach((item) => seenHostGiftsRef.current.add(item.id));
-      hydratedHostFeedRef.current = true;
-    } else {
-      const fresh = gifts.filter((item) => {
-        if (seenHostGiftsRef.current.has(item.id)) return false;
-        seenHostGiftsRef.current.add(item.id);
-        return true;
-      });
-      const latest = fresh.at(-1);
-      if (latest) {
-        setHostGiftNotice(latest);
-        setHostGiftEffect(latest);
-        if (hostGiftTimerRef.current) clearTimeout(hostGiftTimerRef.current);
-        if (hostGiftEffectTimerRef.current) clearTimeout(hostGiftEffectTimerRef.current);
-        hostGiftTimerRef.current = setTimeout(() => setHostGiftNotice(null), 4200);
-        hostGiftEffectTimerRef.current = setTimeout(() => setHostGiftEffect(null), 4500);
-      }
-    }
-
-    if (!hydratedHostReactionsRef.current) {
-      hostFeed.reactions.forEach((reaction) => seenHostReactionsRef.current.add(reaction.id));
-      hydratedHostReactionsRef.current = true;
-      return;
-    }
-
-    const freshReactions = hostFeed.reactions.filter((reaction) => {
-      if (seenHostReactionsRef.current.has(reaction.id)) return false;
-      seenHostReactionsRef.current.add(reaction.id);
-      return true;
-    });
-    if (!freshReactions.length) return;
-    const glyphs: Record<string, string> = { like: "👍", heart: "❤", fire: "🔥", clap: "👏", wow: "🤯" };
-    const bursts = freshReactions.map((reaction) => ({ id: `${reaction.id}-${Date.now()}`, glyph: glyphs[reaction.reaction.toLowerCase()] || "❤" }));
-    setHostReactionBursts((current) => [...current, ...bursts].slice(-10));
-    bursts.forEach((burst) => window.setTimeout(() => setHostReactionBursts((current) => current.filter((item) => item.id !== burst.id)), 3400));
-  }, [hostFeed.available, hostFeed.items, hostFeed.reactions, signalingActive]);
-
-  useEffect(() => () => {
-    if (hostGiftTimerRef.current) clearTimeout(hostGiftTimerRef.current);
-    if (hostGiftEffectTimerRef.current) clearTimeout(hostGiftEffectTimerRef.current);
-  }, []);
+  // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes
+  // from the first real feed response so the room's history never replays.
+  useEffect(() => { if (!signalingActive) setGiftDrawerOpen(false); }, [signalingActive]);
+  const closeGiftDrawer = useCallback(() => setGiftDrawerOpen(false), []);
 
   const clearQuickCountdown = useCallback(() => {
     if (quickCountdownTimerRef.current) {
@@ -926,7 +868,8 @@ export default function OwnerCameraPublisher({
   }, [stopPublishing]);
 
   const displayedViewerCount = hostFeed.viewerCount ?? viewerCount;
-  const hostGiftCount = hostFeed.items.filter((item) => item.kind === "gift").length;
+  const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
+  const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
   const sendHostChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -987,19 +930,12 @@ export default function OwnerCameraPublisher({
               )}
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
-            <div className={streamerStyles.supportSummary} role="status"><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{hostGiftCount} gift events · {hostFeed.viewerCount ?? viewerCount} viewers</strong></span></div>
-            {hostGiftNotice ? <div className={streamerStyles.giftPill} role="status" aria-live="polite"><span className={streamerStyles.avatar} aria-hidden="true">{hostGiftNotice.author.slice(0, 1).toUpperCase()}</span><span><b>@{hostGiftNotice.author}</b> <em>{hostGiftNotice.text}</em></span><Gift size={25} aria-hidden="true" /></div> : <span className={streamerStyles.supportHint}>{broadcastIsLive ? "Incoming gifts and reactions appear here." : "Start the camera, then go live to engage your audience."}</span>}
+            <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`}><span>Control Room</span></Link></div>
         </header>
 
-        {hostReactionBursts.length > 0 ? (
-          <div className={`${publisherStyles.streamerReactionBursts} ${streamerStyles.reactionBursts}`} aria-hidden="true">
-            {hostReactionBursts.map((burst) => <span key={burst.id}>{burst.glyph}</span>)}
-          </div>
-        ) : null}
-
-        {hostGiftEffect ? <div className={streamerStyles.centerEffect} role="status" aria-live="polite"><div className={streamerStyles.effectHalo} /><Gift className={streamerStyles.effectGift} size={84} aria-hidden="true" /><strong>{hostGiftEffect.text}</strong><span>Incoming viewer support</span></div> : null}
+        {signalingActive ? <GiftAnimationLayer gifts={hostFeed.gifts} reactions={hostFeed.reactions} ready={hostFeed.available} /> : null}
 
         <div className={publisherStyles.publisherInfoRail}>
           <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
@@ -1044,17 +980,17 @@ export default function OwnerCameraPublisher({
         </div>
 
         <section className={publisherStyles.publisherBottom}>
-          <div className={publisherStyles.publisherChat}>
-            <div className={streamerStyles.chatList} aria-live="polite">
-              {hostFeed.items.slice(-12).map((item) => <div className={`${streamerStyles.chatMessage} ${item.kind === "event" ? publisherStyles.roomEvent : ""}`} key={item.id}><strong>{item.kind === "gift" ? "🎁 " : ""}{item.author}</strong><span>{item.text}</span></div>)}
+          <LiveChatOverlay
+            className={publisherStyles.publisherChat}
+            limit={12}
+            lines={hostFeed.items.map((item) => ({ id: item.id, author: item.author, text: item.text, kind: item.kind }))}
+            pinned={hostFeed.pinned ? { id: `chat-${hostFeed.pinned.id}`, author: hostFeed.pinned.author, text: hostFeed.pinned.body } : null}
+            composer={{ value: hostComposer, onChange: setHostComposer, onSubmit: sendHostChat, placeholder: broadcastIsLive ? "Reply to your audience…" : "Chat is available when live…", label: "Streamer live chat message", disabled: !broadcastIsLive || hostChatBusy, sending: hostChatBusy }}
+            notice={hostFeed.error || hostChatMessage ? <>
               {hostFeed.error ? <div className={publisherStyles.feedError} role="status">Live chat is behind: {hostFeed.error}</div> : null}
-            </div>
-            <form className={streamerStyles.composer} onSubmit={sendHostChat}>
-              <input value={hostComposer} onChange={(event) => setHostComposer(event.target.value)} maxLength={500} disabled={!broadcastIsLive || hostChatBusy} placeholder={broadcastIsLive ? "Reply to your audience…" : "Chat is available when live…"} aria-label="Streamer live chat message" />
-              <button type="submit" disabled={!hostComposer.trim() || !broadcastIsLive || hostChatBusy} aria-label="Send streamer chat message"><Send size={17} aria-hidden="true" /></button>
-            </form>
-            {hostChatMessage ? <span className={publisherStyles.hostChatMessage} role="status">{hostChatMessage}</span> : null}
-          </div>
+              {hostChatMessage ? <span className={publisherStyles.hostChatMessage} role="status">{hostChatMessage}</span> : null}
+            </> : null}
+          />
 
           {status === "idle" || status === "error" ? (
             <div className="rounded-xl border border-white/15 bg-black/70 p-4 backdrop-blur">
@@ -1130,6 +1066,8 @@ export default function OwnerCameraPublisher({
             </div>
           ) : null}
         </section>
+
+        {giftDrawerOpen ? <LiveGiftDrawer id="publisher-gift-drawer" onClose={closeGiftDrawer} supporters={hostFeed.supporters} gifts={hostFeed.gifts} totals={{ coins: receivedCoins, gifts: receivedGifts }} /> : null}
       </div>
     </main>
   );

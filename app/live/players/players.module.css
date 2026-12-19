@@ -2,11 +2,21 @@
    Phones (max 600px) while live: the branded frame fills the full screen width and exactly the height between
    the site header and the bottom menu (useFitStage measures both), and the video fills the frame's opening. */
 .stage { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #090909; border: 1px solid #3c3c42; }
-.video { display: block; width: 100%; height: 100%; object-fit: cover; background: #000; filter: saturate(1.18) contrast(1.04) brightness(1.02); }
+/* No colour filter: viewers see the picture exactly as the camera or stream sends it. */
+.video { display: block; width: 100%; height: 100%; object-fit: cover; background: #000; }
 .embed { display: block; width: 100%; height: 100%; border: 0; background: #000; }
 /* Connection status. The players render it only while the video is not playing (connecting, reconnecting). */
 .note { position: absolute; top: 50%; left: 50%; z-index: 3; max-width: calc(100% - 40px); padding: 8px 14px; transform: translate(-50%, -50%); border-radius: 999px; background: #151515e8; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-align: center; text-transform: uppercase; pointer-events: none; }
-.audioButton { position: absolute; bottom: 58px; left: 50%; z-index: 4; min-height: 44px; padding: 11px 16px; transform: translateX(-50%); border: 0; border-radius: 3px; background: var(--citron); color: var(--ink); font-weight: 800; }
+/* Live players start muted (browsers only autoplay muted video). A small pill, top right, turns the sound on; a page
+   can move it with --unmute-top / --unmute-right / --unmute-left when its own controls sit there (Streamer POV). */
+.unmuteButton { position: absolute; top: var(--unmute-top, max(12px, env(safe-area-inset-top))); right: var(--unmute-right, max(12px, env(safe-area-inset-right))); left: var(--unmute-left, auto); z-index: 4; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 11px; border: 1px solid rgb(255 255 255 / 30%); border-radius: 999px; background: rgb(8 8 10 / 72%); color: #fff; cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; letter-spacing: .03em; backdrop-filter: blur(8px); }
+.unmuteButton:hover, .unmuteButton:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+/* Phones: the short label keeps the pill clear of the creator badge and its Follow button. */
+.unmuteShort { display: none; }
+@media (max-width: 420px) {
+  .unmuteLong { display: none; }
+  .unmuteShort { display: inline; }
+}
 .immersive { width: 100%; height: 100%; aspect-ratio: auto; border: 0; }
 .immersiveVideo { object-fit: cover; }
 
@@ -43,5 +53,4 @@
     object-fit: cover;
   }
   .framed .note { top: 58%; max-width: 86%; }
-  .framed .audioButton { bottom: 16%; }
 }

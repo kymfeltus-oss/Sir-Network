@@ -230,33 +230,9 @@
   padding: 0.55rem 0.7rem;
 }
 
-.streamerReactionBursts {
-  position: absolute;
-  right: 5.5rem;
-  bottom: 7rem;
-  z-index: 11;
-  display: grid;
-  gap: 0.2rem;
-  justify-items: center;
-  pointer-events: none;
-}
-
-.streamerReactionBursts span {
-  color: #ff4168;
-  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 70%));
-  font-size: clamp(1.8rem, 4vw, 3rem);
-  animation: streamerReactionFloat 3.4s ease-out both;
-}
-
 @keyframes streamerGiftIn {
   from { opacity: 0; transform: translateY(-0.6rem) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes streamerReactionFloat {
-  0% { opacity: 0; transform: translateY(1rem) scale(0.7) rotate(-10deg); }
-  15% { opacity: 1; }
-  100% { opacity: 0; transform: translate(1.5rem, -42vh) scale(1.2) rotate(12deg); }
 }
 
 @media (max-width: 640px) {
@@ -301,11 +277,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .streamerGiftNotice,
-  .streamerReactionBursts span { animation: none; }
+  .streamerGiftNotice { animation: none; }
 }
 
-/* Host feed: room events (guest requests, chat settings) and a visible note when the feed stops updating. */
-.roomEvent { background: #1d2410c8; }
-.roomEvent strong { color: #fff; }
+/* Host feed: a visible note when the feed stops updating. */
 .feedError { width: fit-content; max-width: 100%; padding: 4px 9px; border-radius: 9px; background: #3a2a08d8; color: #ffd27a; font-size: 12px; }

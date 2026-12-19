@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { normalizeGifts, normalizePinned, normalizeReactions, normalizeSupporters, type LiveChatItem, type LiveGiftItem, type LiveReactionItem, type Supporter } from "@/app/live/overlay/useLiveFeed";
 
 /* Chat, gifts, reactions and room events for the host screen, from GET /api/live/feed.
    - chat, gifts and reactions come from the feed's snapshot (`chat`, `gifts`, `reactions`);
    - room events (guest requests, admissions, chat settings) come from live_session_events through the feed's
      cursor: each poll passes the previous `eventsCursor` as `after`, so only new events arrive and none replay;
-   - a failed poll keeps what is on screen and sets `error`, so the host can see the feed is behind. */
+   - a failed poll keeps what is on screen and sets `error`, so the host can see the feed is behind.
+   `gifts`, `reactions`, `supporters`, `totals` and `pinned` are the snapshot in the viewer room's shapes, for the shared
+   overlay pieces (GiftAnimationLayer, LiveGiftDrawer, LiveChatOverlay). */
 
 export type HostFeedItem = {
   id: string;
@@ -16,12 +19,21 @@ export type HostFeedItem = {
   at: number;
 };
 
-export type HostReaction = { id: string; reaction: string; at: number };
-export type HostFeed = { items: HostFeedItem[]; reactions: HostReaction[]; viewerCount: number | null; available: boolean; error: string | null };
+export type HostFeed = {
+  items: HostFeedItem[];
+  gifts: LiveGiftItem[];
+  reactions: LiveReactionItem[];
+  supporters: Supporter[];
+  totals: { coins: number; gifts: number };
+  pinned: LiveChatItem | null;
+  viewerCount: number | null;
+  available: boolean;
+  error: string | null;
+};
 
 const POLL_MS = 2_500;
 const MAX_ITEMS = 40;
-const EMPTY_HOST_FEED: HostFeed = { items: [], reactions: [], viewerCount: null, available: false, error: null };
+const EMPTY_HOST_FEED: HostFeed = { items: [], gifts: [], reactions: [], supporters: [], totals: { coins: 0, gifts: 0 }, pinned: null, viewerCount: null, available: false, error: null };
 
 type Json = Record<string, unknown>;
 
@@ -63,17 +75,6 @@ function giftItems(list: unknown): HostFeedItem[] {
     if (!gift || !sender || !name) return [];
     const quantity = Number(gift.quantity ?? 1);
     return [{ id: `gift-${String(gift.id)}`, kind: "gift" as const, author: sender, text: Number.isFinite(quantity) && quantity > 1 ? `sent ${name} ×${quantity}` : `sent ${name}`, at: time(gift.created ?? gift.createdAt) }];
-  });
-}
-
-function reactionItems(list: unknown): HostReaction[] {
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((entry) => {
-    const reaction = record(entry);
-    const name = reaction && text(reaction.reaction);
-    if (!reaction || !name) return [];
-    const at = time(reaction.at);
-    return [{ id: `reaction-${String(reaction.id ?? `${at}-${name}`)}`, reaction: name, at }];
   });
 }
 
@@ -139,7 +140,18 @@ export function useHostFeed(active: boolean): HostFeed {
           }
           const items = [...chatItems(body.chat), ...gifts.values(), ...events.values()].sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
           const count = typeof body.viewerCount === "number" && Number.isFinite(body.viewerCount) ? body.viewerCount : null;
-          setFeed({ items, reactions: reactionItems(body.reactions).slice(-MAX_ITEMS), viewerCount: count, available: true, error: null });
+          const totals = record(body.totals);
+          setFeed({
+            items,
+            gifts: normalizeGifts(body.gifts),
+            reactions: normalizeReactions(body.reactions),
+            supporters: normalizeSupporters(body.supporters),
+            totals: { coins: Number(totals?.coins) || 0, gifts: Number(totals?.gifts) || 0 },
+            pinned: normalizePinned(body.pinned),
+            viewerCount: count,
+            available: true,
+            error: null,
+          });
         }
       } catch (error) {
         // Keep what is on screen, and say the feed is behind; the next poll catches up.

@@ -27,7 +27,7 @@ This phase adds mountable UI under `components/live-social/**` without changing 
 
 ## Mount request
 
-Codex 1 may mount `<LiveSocialPanel hostHandle={...} liveUrl={...} showModeration={false} />` as a sibling below or beside the active player. Pass the real creator handle when the Live page has it; if omitted, the panel explicitly reports that the current Live contract did not provide one. For an owner surface, mount the same component with `showModeration` enabled, or mount `LiveModerationPanel` directly. No video/player or live-session props are required.
+The viewer room (`app/live/overlay/LiveOverlay.tsx`) mounts these pieces directly over the full-screen stage: `LiveShareButton` (`variant="rail"`) in the action rail, `LiveProfileCard` in the creator and viewer profile sheets (the creator sheet shares the badge's `useLiveProfile` state, so Follow stays in step), and, for the owner, `LiveModerationPanel` in the Moderate sheet. Chat, the pinned comment, top supporter and viewer count come from the room's one `/api/live/feed` poll; there is no separate audience panel or second feed poll.
 
 ## Mobile behavior
 

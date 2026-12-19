@@ -1,23 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Gift, Heart, MonitorPlay, Shield, SmilePlus, UserRound, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react';
+import LiveModerationPanel from '../../../components/live-social/LiveModerationPanel';
+import LiveProfileCard from '../../../components/live-social/LiveProfileCard';
+import LiveShareButton from '../../../components/live-social/LiveShareButton';
+import { useLiveProfile } from '../../../components/live-social/useLiveProfile';
 import GiftAnimationLayer from './GiftAnimationLayer';
+import LiveActionRail, { RailButton, RailLink, railItemClassName } from './LiveActionRail';
+import LiveChatOverlay, { chatAccessoryClassName, chatNoticeClassName } from './LiveChatOverlay';
+import LiveCreatorBadge from './LiveCreatorBadge';
+import LiveGiftDrawer, { type CatalogGift } from './LiveGiftDrawer';
+import { useDoubleTap } from './useDoubleTap';
 import type { LiveFeedState, LiveGiftItem } from './useLiveFeed';
 import styles from './LiveOverlay.module.css';
-
-type CatalogGift = {
-  id: string;
-  name: string;
-  coinCost: number;
-  assetType: string;
-  assetValue: string;
-  fallbackEmoji: string;
-  tier: string;
-};
 
 type Bundle = { id: string; name: string; totalCoins: number; priceCents: number; currency: string; bonusCoins: number };
 type WalletSnapshot = { balance: number; frozen: boolean; canPurchase: boolean; purchasesEnabled: boolean; purchaseMessage?: string };
 type ReactionName = 'like' | 'heart' | 'fire' | 'clap' | 'wow';
+type Sheet = { kind: 'creator' } | { kind: 'viewer'; handle: string } | { kind: 'moderation' };
+type TapHeart = { id: string; x: number; y: number; tilt: number };
 
 const REACTIONS: { name: ReactionName; glyph: string; label: string }[] = [
   { name: 'like', glyph: '👍', label: 'Like' },
@@ -28,6 +30,8 @@ const REACTIONS: { name: ReactionName; glyph: string; label: string }[] = [
 ];
 
 const COMBO_STEPS = [1, 2, 3, 5] as const;
+const STATUS_MS = 5_000;
+const TAP_HEART_MS = 900;
 
 function nextCombo(current: { giftId: string; comboId: string; count: number; expires: number } | null, giftId: string, now: number) {
   const active = current?.giftId === giftId && current.expires > now;
@@ -47,25 +51,38 @@ async function responseMessage(response: Response, fallback: string) {
   return body.detail || body.error || `${fallback} (${response.status}).`;
 }
 
-function CatalogAsset({ gift }: { gift: CatalogGift }) {
-  if (gift.assetType === 'unicode') return <span className={styles.giftAsset} aria-hidden="true">{gift.assetValue || gift.fallbackEmoji}</span>;
-  const source = gift.assetValue.startsWith('/') || gift.assetValue.startsWith('https://') ? gift.assetValue : '';
-  return source ? <img className={styles.giftAsset} src={source} alt="" /> : <span className={styles.giftAsset} aria-hidden="true">{gift.fallbackEmoji}</span>;
-}
-
 function money(cents: number, currency: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100);
 }
 
-/* The feed comes from LiveRoom, which polls it once for both the overlay and its own live-status check, so the video
-   and the chat/gift layer always read the same snapshot. */
-export default function LiveOverlay({ feedState }: { feedState: LiveFeedState }) {
-  const { feed, loaded, refresh } = feedState;
+type LiveOverlayProps = {
+  /* The room's one feed (LiveRoom polls it once for this overlay and its own live-status check). */
+  feedState: LiveFeedState;
+  /* The full-screen stage, for double-tap to like anywhere on the video. */
+  stageRef: RefObject<HTMLElement | null>;
+  creatorHandle: string | null;
+  fallbackName: string;
+  viewerCount: number | null;
+  reconnecting: boolean;
+  owner: boolean;
+  onExit: () => void;
+};
+
+/* The viewer room's HUD over the full-screen video: creator badge (top left), chat with the pinned comment (bottom
+   left), the action rail (right), gift drawer, and gift / reaction animations. The badge and rail stay up whenever
+   the room is live, so there is always a way out, even while the chat feed is still loading or failing. */
+export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallbackName, viewerCount, reconnecting, owner, onExit }: LiveOverlayProps) {
+  const { feed, loaded, error: feedError, refresh } = feedState;
+  const creatorProfile = useLiveProfile(creatorHandle);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const likeButtonRef = useRef<HTMLButtonElement>(null);
   const [catalog, setCatalog] = useState<CatalogGift[]>([]);
   const [bundles, setBundles] = useState<Bundle[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
-  const [trayOpen, setTrayOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [coinsOpen, setCoinsOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState('');
@@ -74,7 +91,16 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
   const [walletMessage, setWalletMessage] = useState('');
   const [bundlesLoaded, setBundlesLoaded] = useState(false);
   const [purchasesEnabled, setPurchasesEnabled] = useState<boolean | null>(null);
+  const [tapHearts, setTapHearts] = useState<TapHeart[]>([]);
   const combo = useRef<{ giftId: string; comboId: string; count: number; expires: number } | null>(null);
+  const reactionInFlight = useRef(false);
+
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(''), STATUS_MS);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  useEffect(() => { if (creatorProfile.followError) setStatus(creatorProfile.followError); }, [creatorProfile.followError]);
 
   const loadWallet = useCallback(async () => {
     setWalletLoading(true);
@@ -118,12 +144,15 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
     return () => { cancelled = true; };
   }, [feed.live]);
 
+  // The wallet is read while the gift drawer or Get Coins is open, not polled for every viewer all broadcast long.
   useEffect(() => {
     if (!feed.live) {
+      setDrawerOpen(false);
       setWallet(null);
       setWalletMessage('');
       return;
     }
+    if (!drawerOpen && !coinsOpen) return;
     let cancelled = false;
     let timer: number | undefined;
     const poll = async () => {
@@ -135,9 +164,19 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [feed.live, loadWallet]);
+  }, [coinsOpen, drawerOpen, feed.live, loadWallet]);
 
-  const sendChat = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    if (!sheet && !coinsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (coinsOpen) setCoinsOpen(false); else setSheet(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [coinsOpen, sheet]);
+
+  const sendChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const body = composer.trim();
     if (!body || busy) return;
@@ -155,20 +194,39 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
     }
   }, [busy, composer, refresh]);
 
-  const sendReaction = useCallback(async (reaction: string) => {
-    if (busy) return;
-    setBusy(`reaction:${reaction}`);
-    setStatus('');
+  /* Reactions are sent one at a time; a tap while one is on its way still shows its heart but is not sent again. */
+  const sendReaction = useCallback(async (reaction: ReactionName) => {
+    if (!feed.live || reactionInFlight.current) return;
+    reactionInFlight.current = true;
     try {
       const response = await fetch('/api/live/reactions', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reaction, clientRequestId: requestId() }) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Reaction was not sent'));
-      await refresh();
+      void refresh();
     } catch (cause) {
       setStatus(cause instanceof Error ? cause.message : 'Reaction was not sent.');
     } finally {
-      setBusy('');
+      reactionInFlight.current = false;
     }
-  }, [busy, refresh]);
+  }, [feed.live, refresh]);
+
+  const showTapHeart = useCallback((x: number, y: number) => {
+    const heart = { id: requestId(), x, y, tilt: Math.round((Math.random() - 0.5) * 36) };
+    setTapHearts(current => [...current, heart].slice(-12));
+    window.setTimeout(() => setTapHearts(current => current.filter(item => item.id !== heart.id)), TAP_HEART_MS);
+  }, []);
+
+  const like = useCallback((point?: { x: number; y: number }) => {
+    if (!feed.live) return;
+    if (point) showTapHeart(point.x, point.y);
+    else {
+      // From the rail: the heart pops just left of the Like button.
+      const root = rootRef.current?.getBoundingClientRect();
+      const button = likeButtonRef.current?.getBoundingClientRect();
+      if (root && button) showTapHeart(button.left - root.left - 28, button.top - root.top + button.height / 2);
+    }
+    void sendReaction('heart');
+  }, [feed.live, sendReaction, showTapHeart]);
+  useDoubleTap(stageRef, like, feed.live);
 
   const sendGift = useCallback(async (gift: CatalogGift) => {
     if (busy) return;
@@ -177,21 +235,18 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
       return;
     }
     if (wallet && wallet.balance < gift.coinCost) {
-      setStatus(`You need ${gift.coinCost.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. Open ＋ Coins to top up.`);
+      setStatus(`You need ${gift.coinCost.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. Tap Get coins to top up.`);
       return;
     }
     const now = Date.now();
-    const current = combo.current;
-    const next = nextCombo(current, gift.id, now);
-    const nextCount = next.count;
-    const comboId = next.comboId;
-    combo.current = { giftId: gift.id, comboId, count: nextCount, expires: now + 7000 };
+    const next = nextCombo(combo.current, gift.id, now);
+    combo.current = { giftId: gift.id, comboId: next.comboId, count: next.count, expires: now + 7000 };
     setBusy(`gift:${gift.id}`);
     setStatus('');
     try {
-      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity: 1, comboId, comboCount: nextCount, clientRequestId: requestId() }) });
+      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity: 1, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Gift was not sent'));
-      setStatus(`${gift.name} sent${nextCount > 1 ? ` · x${nextCount} combo` : ''}.`);
+      setStatus(`${gift.name} sent${next.count > 1 ? ` · x${next.count} combo` : ''}.`);
       await Promise.all([refresh(), loadWallet()]);
     } catch (cause) {
       combo.current = null;
@@ -203,7 +258,6 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
 
   const openCoins = useCallback(async () => {
     setCoinsOpen(true);
-    void loadWallet();
     if (bundlesLoaded) return;
     try {
       const response = await fetch('/api/coins/bundles', { cache: 'no-store' });
@@ -215,61 +269,79 @@ export default function LiveOverlay({ feedState }: { feedState: LiveFeedState })
     } catch (cause) {
       setStatus(cause instanceof Error ? cause.message : 'Coin bundles unavailable.');
     }
-  }, [bundlesLoaded, loadWallet]);
+  }, [bundlesLoaded]);
 
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const reactionCounts = useMemo(() => feed.reactions.reduce<Record<string, number>>((counts, reaction) => {
     counts[reaction.reaction] = (counts[reaction.reaction] || 0) + 1;
     return counts;
   }, {}), [feed.reactions]);
   const walletNotice = wallet?.purchaseMessage || walletMessage;
+  const notice = status || (feedError && loaded ? `Live chat is behind: ${feedError}` : '');
+  const shownViewers = viewerCount ?? (loaded ? feed.viewerCount : null);
 
-  if (!feed.live) return null;
+  return <div className={styles.root} ref={rootRef} aria-label="Live engagement overlay">
+    {feed.live ? <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
+    <div className={styles.tapHearts} aria-hidden="true">{tapHearts.map(heart => <span key={heart.id} style={{ left: heart.x, top: heart.y, '--tap-tilt': `${heart.tilt}deg` } as CSSProperties}>❤</span>)}</div>
 
-  return <div className={styles.root} aria-label="Live engagement overlay">
-    <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} />
+    <LiveCreatorBadge handle={creatorHandle} fallbackName={fallbackName} profile={creatorProfile} reconnecting={reconnecting} viewerCount={shownViewers} topSupporter={feed.supporters[0] ?? null} onOpenProfile={() => setSheet({ kind: 'creator' })} />
 
-    {feed.supporters[0] ? <div className={styles.supporter}>Top supporter · @{feed.supporters[0].sender} · {feed.supporters[0].coins.toLocaleString()} coins</div> : null}
+    {feed.live
+      ? <LiveChatOverlay
+        className={styles.chat}
+        lines={feed.chat.map(message => ({ id: message.id, author: message.author, text: message.body }))}
+        pinned={feed.pinned ? { id: feed.pinned.id, author: feed.pinned.author, text: feed.pinned.body } : null}
+        onAuthor={author => setSheet({ kind: 'viewer', handle: author })}
+        composer={{ value: composer, onChange: setComposer, onSubmit: sendChat, placeholder: 'Say something…', label: 'Live chat message', sending: busy === 'chat' }}
+        notice={notice ? <p className={chatNoticeClassName} role="status">{notice}</p> : null}
+        above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{REACTIONS.map(reaction => <button type="button" key={reaction.name} onClick={() => void sendReaction(reaction.name)} aria-label={`Send ${reaction.label} reaction`}>{reaction.glyph}{reactionCounts[reaction.name] ? <span>{reactionCounts[reaction.name]}</span> : null}</button>)}</div> : null}
+        accessory={<button className={chatAccessoryClassName} type="button" onClick={() => setPickerOpen(current => !current)} aria-expanded={pickerOpen} aria-controls="live-reaction-picker" aria-label="More reactions"><SmilePlus size={17} aria-hidden="true" /></button>}
+      />
+      : <p className={`${styles.chat} ${styles.chatPending}`} role="status">{feedError ? `Live chat is unavailable: ${feedError}` : 'Connecting to live chat…'}</p>}
 
-    <div className={styles.rail}>
-      <div className={styles.messages} aria-live="polite">
-        {feed.chat.slice(-8).map(message => <div className={styles.message} key={message.id}><strong>@{message.author}</strong> {message.body}</div>)}
-      </div>
-      <div className={styles.controls}>
-        <form className={styles.composerRow} onSubmit={sendChat}>
-          <input className={styles.composer} value={composer} onChange={event => setComposer(event.target.value)} maxLength={500} placeholder="Say something…" aria-label="Live chat message" />
-          <button className={styles.sendButton} type="submit" disabled={!composer.trim() || Boolean(busy)}>Send</button>
-        </form>
-        <div className={styles.actionRow}>
-          {REACTIONS.map(reaction => <button className={styles.reactionButton} type="button" key={reaction.name} onClick={() => void sendReaction(reaction.name)} disabled={Boolean(busy)} aria-label={`Send ${reaction.label} reaction`}>{reaction.glyph}<span>{reactionCounts[reaction.name] || ''}</span></button>)}
-          <button className={styles.giftButton} type="button" onClick={() => setTrayOpen(current => !current)} disabled={Boolean(busy)}>🎁 Gift</button>
-          <button className={styles.coinsButton} type="button" onClick={() => void openCoins()}>＋ Coins</button>
-        </div>
-      </div>
-    </div>
+    <LiveActionRail label="Live actions">
+      <RailButton icon={Heart} label="Like" ariaLabel="Like this live stream" onClick={() => like()} disabled={!feed.live} buttonRef={likeButtonRef} />
+      <RailButton icon={Gift} label="Gift" ariaLabel={drawerOpen ? 'Close the gift drawer' : 'Send a gift'} onClick={() => setDrawerOpen(current => !current)} disabled={!feed.live} active={drawerOpen} expanded={drawerOpen} controls="live-gift-drawer" />
+      <LiveShareButton variant="rail" className={railItemClassName} onStatus={setStatus} />
+      <RailButton icon={UserRound} label="Profile" ariaLabel="Open the creator's profile" onClick={() => setSheet({ kind: 'creator' })} disabled={!creatorHandle} />
+      {owner ? <RailButton icon={Shield} label="Moderate" ariaLabel="Open live chat moderation" onClick={() => setSheet({ kind: 'moderation' })} /> : null}
+      {owner ? <RailLink icon={MonitorPlay} label="POV" href="/live/stream?mode=streamer" ariaLabel="Open Streamer POV" /> : null}
+      <RailButton icon={X} label="Close" ariaLabel="Leave the live stream and browse the Live Hub" onClick={onExit} />
+    </LiveActionRail>
 
-    {status ? <div className={styles.status} role="status">{status}</div> : null}
+    {drawerOpen && feed.live ? <LiveGiftDrawer
+      id="live-gift-drawer"
+      onClose={closeDrawer}
+      supporters={feed.supporters}
+      gifts={feed.gifts}
+      send={{
+        catalog,
+        loading: catalogLoading,
+        walletLine: walletLoading && !wallet ? 'Checking wallet…' : wallet ? `${wallet.balance.toLocaleString()} coins available` : 'Wallet balance unavailable',
+        notice: walletNotice,
+        disabled: Boolean(busy),
+        onSend: gift => void sendGift(gift),
+        onGetCoins: () => void openCoins(),
+      }}
+    /> : null}
 
-    {trayOpen ? <section className={styles.giftTray} aria-label="Gift tray">
-      <div className={styles.trayHeader}><strong>Send a gift</strong><button className={styles.closeButton} type="button" onClick={() => setTrayOpen(false)}>Close</button></div>
-      <div className={styles.trayMeta}>
-        <span>{walletLoading ? 'Checking wallet…' : wallet ? `${wallet.balance.toLocaleString()} coins available` : 'Wallet balance unavailable'}</span>
-        <span>Combo taps: x1 → x2 → x3 → x5</span>
-      </div>
-      {walletNotice ? <p className={styles.walletState} role="status">{walletNotice}</p> : null}
-      {catalogLoading ? <span className={styles.trayHint}>Loading gifts…</span> : catalog.length ? <div className={styles.giftGrid}>{catalog.map(gift => <button className={styles.giftCard} type="button" key={gift.id} onClick={() => void sendGift(gift)} disabled={Boolean(busy)}><CatalogAsset gift={gift} /><span className={styles.giftName}>{gift.name}</span><span className={styles.giftCost}>{gift.coinCost.toLocaleString()} coins</span></button>)}</div> : <span className={styles.trayHint}>Gifts are unavailable right now.</span>}
-      {feed.supporters.length ? <div className={styles.supporterList}><span className={styles.listLabel}>TOP SUPPORTERS</span>{feed.supporters.slice(0, 3).map((supporter, index) => <div className={styles.supporterRow} key={`${supporter.sender}-${index}`}><span>#{index + 1} @{supporter.sender}</span><b>{supporter.coins.toLocaleString()} coins</b></div>)}</div> : null}
-      {feed.gifts.length ? <div className={styles.giftHistory}><span className={styles.listLabel}>RECENT GIFTS</span>{feed.gifts.slice(-5).reverse().map(gift => <div className={styles.historyRow} key={gift.id}><span>@{gift.sender} · {gift.giftName}{gift.quantity > 1 ? ` ×${gift.quantity}` : ''}</span><b>{gift.coinsTotal.toLocaleString()}</b></div>)}</div> : null}
-    </section> : null}
-
-    {coinsOpen ? <div className={styles.modalBackdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
+    {coinsOpen ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="get-coins-title">
         <div className={styles.modalHeader}><strong id="get-coins-title">Get Coins</strong><button className={styles.closeButton} type="button" onClick={() => setCoinsOpen(false)}>Close</button></div>
         <p>Use your verified SIR wallet for live gifts. Stripe checkout opens securely from the wallet page; no payment is simulated here.</p>
-        <div className={styles.walletState}>{walletLoading ? 'Checking wallet…' : wallet ? `Current balance: ${wallet.balance.toLocaleString()} coins` : walletNotice || 'Sign in to view your wallet balance.'}</div>
+        <div className={styles.walletState}>{walletLoading && !wallet ? 'Checking wallet…' : wallet ? `Current balance: ${wallet.balance.toLocaleString()} coins` : walletNotice || 'Sign in to view your wallet balance.'}</div>
         {purchasesEnabled === false ? <p className={styles.walletState}>Coin purchases are not configured yet. Existing legitimate wallet balances remain usable.</p> : null}
-        {bundles.length ? <div className={styles.bundleList}>{bundles.map(bundle => <div className={styles.bundle} key={bundle.id}><span><b>{bundle.totalCoins.toLocaleString()} coins</b><small>{bundle.name}{bundle.bonusCoins ? ` · ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span><a className={styles.coinsButton} href="/wallet">{purchasesEnabled === false ? 'Open wallet' : money(bundle.priceCents, bundle.currency)}</a></div>)}</div> : <p>Coin checkout is not configured yet. You can still use an existing legitimate wallet balance.</p>}
-        <a className={styles.coinsButton} href="/wallet">Open wallet</a>
+        {bundles.length ? <div className={styles.bundleList}>{bundles.map(bundle => <div className={styles.bundle} key={bundle.id}><span><b>{bundle.totalCoins.toLocaleString()} coins</b><small>{bundle.name}{bundle.bonusCoins ? ` · ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span><a className={styles.walletLink} href="/wallet">{purchasesEnabled === false ? 'Open wallet' : money(bundle.priceCents, bundle.currency)}</a></div>)}</div> : <p>Coin checkout is not configured yet. You can still use an existing legitimate wallet balance.</p>}
+        <a className={styles.walletLink} href="/wallet">Open wallet</a>
       </section>
+    </div> : null}
+
+    {sheet ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setSheet(null); }}>
+      <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={sheet.kind === 'moderation' ? 'Live chat moderation' : sheet.kind === 'creator' ? "Creator's profile" : 'Viewer profile'}>
+        {sheet.kind === 'creator' && creatorHandle ? <LiveProfileCard handle={creatorHandle} eyebrow="CREATOR" state={creatorProfile} onClose={() => setSheet(null)} /> : null}
+        {sheet.kind === 'viewer' ? <LiveProfileCard handle={sheet.handle} onClose={() => setSheet(null)} /> : null}
+        {sheet.kind === 'moderation' ? <><div className={styles.sheetHeader}><strong>Moderation</strong><button className={styles.closeButton} type="button" onClick={() => setSheet(null)}>Close</button></div><LiveModerationPanel /></> : null}
+      </div>
     </div> : null}
   </div>;
 }

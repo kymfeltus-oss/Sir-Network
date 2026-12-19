@@ -1,5 +1,6 @@
 'use client';
 
+import { Share2 } from 'lucide-react';
 import { useState } from 'react';
 import styles from './LiveSocial.module.css';
 
@@ -7,17 +8,22 @@ type LiveShareButtonProps = {
   liveUrl?: string;
   title?: string;
   compact?: boolean;
+  /** `rail`: one icon button for the Live room's right-side rail; its result goes to `onStatus` instead of inline text. */
+  variant?: 'buttons' | 'rail';
+  className?: string;
+  onStatus?: (message: string) => void;
 };
 
+/* Always an absolute link: a relative one copied to the clipboard is useless outside this site. */
 function currentLiveUrl(liveUrl?: string) {
-  if (liveUrl) return liveUrl;
-  if (typeof window !== 'undefined') return `${window.location.origin}/live/stream`;
-  return '/live/stream';
+  if (typeof window === 'undefined') return liveUrl || '/live/stream';
+  return new URL(liveUrl || '/live/stream', window.location.origin).toString();
 }
 
-export default function LiveShareButton({ liveUrl, title = 'SIR. NETWORK Live', compact = false }: LiveShareButtonProps) {
+export default function LiveShareButton({ liveUrl, title = 'SIR. NETWORK Live', compact = false, variant = 'buttons', className, onStatus }: LiveShareButtonProps) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const report = (next: string) => { setMessage(next); onStatus?.(next); };
 
   const share = async () => {
     const url = currentLiveUrl(liveUrl);
@@ -26,16 +32,16 @@ export default function LiveShareButton({ liveUrl, title = 'SIR. NETWORK Live', 
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({ title, text: 'Watch SIR. NETWORK Live.', url });
-        setMessage('Shared.');
+        report('Shared.');
       } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(url);
-        setMessage('Live link copied.');
+        report('Live link copied.');
       } else {
-        setMessage('Sharing is unavailable in this browser.');
+        report('Sharing is unavailable in this browser.');
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setMessage('Sharing is unavailable right now.');
+      report('Sharing is unavailable right now.');
     } finally {
       setBusy(false);
     }
@@ -43,16 +49,18 @@ export default function LiveShareButton({ liveUrl, title = 'SIR. NETWORK Live', 
 
   const copy = async () => {
     if (typeof navigator === 'undefined' || !navigator.clipboard) {
-      setMessage('Copy is unavailable in this browser.');
+      report('Copy is unavailable in this browser.');
       return;
     }
     try {
       await navigator.clipboard.writeText(currentLiveUrl(liveUrl));
-      setMessage('Live link copied.');
+      report('Live link copied.');
     } catch {
-      setMessage('Copy is unavailable right now.');
+      report('Copy is unavailable right now.');
     }
   };
+
+  if (variant === 'rail') return <button className={className} type="button" onClick={() => void share()} disabled={busy} aria-label="Share this live stream"><Share2 size={26} aria-hidden="true" /><span>Share</span></button>;
 
   return <div className={styles.shareActions} aria-label="Share Live">
     <button className={styles.shareButton} type="button" onClick={() => void share()} disabled={busy}>{compact ? 'Share' : 'Share Live'}</button>

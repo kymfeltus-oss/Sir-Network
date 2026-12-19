@@ -53,7 +53,10 @@ export type LiveFeed = {
   serverTime: number;
 };
 
-export type LiveFeedState = { feed: LiveFeed; loading: boolean; error: string; refresh: () => Promise<void> };
+/* `loaded` turns true with the first snapshot read from the server (and back to false while disabled). Until then
+   `feed` is EMPTY_FEED, so consumers must not treat it as the room's history: gifts and reactions already in the
+   first real snapshot happened before this viewer arrived and are marked seen, never replayed. */
+export type LiveFeedState = { feed: LiveFeed; loaded: boolean; loading: boolean; error: string; refresh: () => Promise<void> };
 
 const EMPTY_FEED: LiveFeed = {
   live: false,
@@ -171,21 +174,27 @@ function normalizeFeed(body: Record<string, unknown>): LiveFeed {
 
 export function useLiveFeed(enabled = true): LiveFeedState {
   const [feed, setFeed] = useState<LiveFeed>(EMPTY_FEED);
+  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const refresh = useCallback(async () => {
     if (!enabled) {
       setFeed(EMPTY_FEED);
+      setLoaded(false);
       setError('');
       return;
     }
     setLoading(true);
     try {
       const response = await fetch('/api/live/feed', { cache: 'no-store', credentials: 'include' });
-      if (!response.ok) throw new Error('Live feed unavailable.');
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string; detail?: string };
+        throw new Error(body.error || body.detail || `Live feed unavailable (HTTP ${response.status}).`);
+      }
       const body = await response.json() as Record<string, unknown>;
       setFeed(normalizeFeed(body));
+      setLoaded(true);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Live feed unavailable.');
@@ -217,5 +226,5 @@ export function useLiveFeed(enabled = true): LiveFeedState {
     };
   }, [refresh]);
 
-  return { feed, loading, error, refresh };
+  return { feed, loaded, loading, error, refresh };
 }

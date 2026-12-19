@@ -12,6 +12,12 @@ export type StoredCameraSignal = { id: string; senderId: string; targetId: strin
 /** Diagnostic records are stored as signals addressed to this id, so no client ever receives them. */
 export const DIAGNOSTICS_TARGET = "sir-diagnostics";
 
+/** Browser-camera publisher sessions run on a lease (live_stream_state.publisher_session_expires_at). The owner camera
+ *  page renews it every PUBLISHER_HEARTBEAT_MS; once PUBLISHER_LEASE_MS pass with no renewal the page is gone (tab
+ *  closed or crashed, device asleep, network lost) and the server ends the broadcast (lib/live/session.ts). */
+export const PUBLISHER_LEASE_MS = 30_000;
+export const PUBLISHER_HEARTBEAT_MS = 10_000;
+
 const DEFAULT_STUN_URL = "stun:stun.l.google.com:19302";
 
 /** Build-time fallback, used only if /api/live/ice-servers cannot be reached. */

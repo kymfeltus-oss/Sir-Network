@@ -5,6 +5,28 @@
   color: var(--paper, #fff);
 }
 
+.restoreButton {
+  min-height: 34px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 999px;
+  background: rgb(13 13 15 / 92%);
+  color: var(--paper, #fff);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.restoreButton:hover, .restoreButton:focus-visible {
+  border-color: var(--citron, #d9ff52);
+  color: var(--citron, #d9ff52);
+  outline: none;
+}
+
 .panel {
   display: grid;
   gap: 12px;

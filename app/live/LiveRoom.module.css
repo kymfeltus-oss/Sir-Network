@@ -25,6 +25,7 @@
 .chromeActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 440px; }
 .status, .viewerPill, .ownerLink, .optionsButton { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 10px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; background: #121212e8; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
 .status.onAir { border-color: var(--rose); background: var(--rose); color: #fff; animation: live-pulse 1.7s ease-in-out infinite; }
+.status.reconnecting { border-color: #f5b73b; background: #3a2a08; color: #ffd27a; }
 @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(255 65 104 / 0%); } 50% { box-shadow: 0 0 0 7px rgb(255 65 104 / 18%); } }
 .viewerPill { color: rgb(255 255 255 / 78%); }
 .ownerLink:hover, .ownerLink:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }

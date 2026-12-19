@@ -11,8 +11,8 @@ type LiveShareButtonProps = {
 
 function currentLiveUrl(liveUrl?: string) {
   if (liveUrl) return liveUrl;
-  if (typeof window !== 'undefined') return `${window.location.origin}/live`;
-  return '/live';
+  if (typeof window !== 'undefined') return `${window.location.origin}/live/stream`;
+  return '/live/stream';
 }
 
 export default function LiveShareButton({ liveUrl, title = 'SIR. NETWORK Live', compact = false }: LiveShareButtonProps) {

@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
+import { PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { ensureLiveState } from "@/lib/live/state";
-import type { LiveChatSettings, LiveParticipant, LiveParticipantStatus, LiveSession, LiveSessionEvent } from "@/lib/live/types";
+import { LIVE_STREAM_STATE_ID, type LiveChatSettings, type LiveParticipant, type LiveParticipantStatus, type LiveSession, type LiveSessionEvent } from "@/lib/live/types";
 
 export class LiveSessionError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -15,6 +16,11 @@ type ParticipantRow = DbRow;
 
 const ACTIVE_SESSION_STATUSES = ["starting", "live", "ending"] as const;
 const ACTIVE_PARTICIPANT_STATUSES = ["requested", "admitted", "connected"] as const;
+
+/* The publisher-lease lapse check (endLapsedBrowserCameraBroadcast) runs on reads viewers poll often; check at most
+   this often per server instance. */
+const LEASE_CHECK_INTERVAL_MS = 5_000;
+let lastLeaseCheck = 0;
 
 function guestMediaContract() {
   return { ready: true, architecture: "direct_p2p" as const, maxGuests: 1, blocker: null };
@@ -131,6 +137,8 @@ async function reconcileActiveBrowserCameraSession(): Promise<SessionRow | null>
     if (existing) return;
     const state = await ensureLiveState();
     if (!state.is_live || state.publish_mode !== "browser_camera" || !state.updated_by) return;
+    // A lapsed publisher lease means the camera page is gone: never revive a session for it.
+    if ((state.publisher_session_expires_at ?? 0) <= now) return;
     const host = await userByEmail(state.updated_by);
     if (!host) return;
     await insertLiveSessionRows(id, host, state.concert_title, state.publish_mode, "live", now, state.publisher_channel);
@@ -140,6 +148,7 @@ async function reconcileActiveBrowserCameraSession(): Promise<SessionRow | null>
 }
 
 async function activeSessionRow(): Promise<SessionRow | null> {
+  await endLapsedBrowserCameraBroadcast();
   const row = await findActiveSessionRow();
   return row ?? reconcileActiveBrowserCameraSession();
 }
@@ -277,26 +286,66 @@ export async function createLiveSession(actorEmail: string, title: string, mode:
   return sessionFromRow((await sessionRowById(id))!);
 }
 
+/* Gifts are booked against a live_broadcasts row that lib/monetization/broadcasts.ts opens lazily for the active
+   session. Only one session can be active, so once it ends every row still open is over: close them all. That also
+   closes rows left open by broadcasts that ended before this existed. Times are epoch milliseconds, like started_at. */
+async function closeOpenGiftBroadcasts(now: number) {
+  await dbRun("UPDATE live_broadcasts SET ended_at=?,open_slot=NULL WHERE ended_at IS NULL", [now]);
+}
+
 export async function transitionLiveSession(sessionId: string, status: "live" | "failed", actorEmail: string) {
   const session = await sessionRowById(sessionId);
   if (!session) throw new LiveSessionError("Live session is unavailable.", 404);
   const actor = await assertHost(session, actorEmail);
   const now = Date.now();
   await dbRun("UPDATE live_sessions SET status=?,revision=revision+1,updated_at=? WHERE id=?", [status, now, sessionId]);
+  if (status === "failed") await closeOpenGiftBroadcasts(now);
   await publishLiveEvent(sessionId, status === "live" ? "live.session.started" : "live.session.failed", actor.id, null, {});
+}
+
+async function endSessionRow(session: SessionRow, actorUserId: number | null, payload: Record<string, unknown> = {}) {
+  const now = Date.now();
+  await dbTransaction(async () => {
+    await dbRun("UPDATE live_sessions SET status=?,ended_at=?,revision=revision+1,updated_at=? WHERE id=?", ["ended", now, now, session.id]);
+    await dbRun("UPDATE live_session_participants SET status=?,left_at=?,updated_at=? WHERE session_id=? AND status IN (?,?,?)", ["left", now, now, session.id, ...ACTIVE_PARTICIPANT_STATUSES]);
+    await closeOpenGiftBroadcasts(now);
+    await publishLiveEvent(String(session.id), "live.session.ended", actorUserId, null, payload);
+  });
 }
 
 export async function endActiveLiveSession(actorEmail: string) {
   const session = await activeSessionRow();
   if (!session) return null;
   const actor = await assertHost(session, actorEmail);
-  const now = Date.now();
-  await dbTransaction(async () => {
-    await dbRun("UPDATE live_sessions SET status=?,ended_at=?,revision=revision+1,updated_at=? WHERE id=?", ["ended", now, now, session.id]);
-    await dbRun("UPDATE live_session_participants SET status=?,left_at=?,updated_at=? WHERE session_id=? AND status IN (?,?,?)", ["left", now, now, session.id, ...ACTIVE_PARTICIPANT_STATUSES]);
-    await publishLiveEvent(String(session.id), "live.session.ended", actor.id, null, {});
-  });
+  await endSessionRow(session, actor.id);
   return sessionFromRow((await sessionRowById(String(session.id)))!);
+}
+
+/* Ends a browser-camera broadcast whose publisher lease has lapsed (see PUBLISHER_LEASE_MS): takes it off air,
+   clears the publisher session and ends the live session, so viewers never sit in an ON AIR room with no camera.
+   Called from the reads viewers poll (status, feed, camera channel). Once lapsed, a lease cannot be renewed, so this
+   cannot race the owner's heartbeat; the WHERE clause only guards against a new session created in the meantime. */
+export async function endLapsedBrowserCameraBroadcast(): Promise<void> {
+  const nowMs = Date.now();
+  if (nowMs - lastLeaseCheck < LEASE_CHECK_INTERVAL_MS) return;
+  lastLeaseCheck = nowMs;
+  const state = await ensureLiveState();
+  if (state.publish_mode !== "browser_camera" || !state.publisher_session_id) return;
+  if ((state.publisher_session_expires_at ?? 0) > nowMs) return;
+  const wasLive = state.is_live;
+  await dbRun(
+    `UPDATE live_stream_state SET is_live=?,current_state=?,active_source=?,playback_url=NULL,playback_status=?,publish_mode=?,publish_status=?,
+       publish_error_message=?,publisher_session_id=NULL,publisher_channel=NULL,publisher_session_expires_at=NULL,updated_at=?
+     WHERE id=? AND publisher_session_id=? AND (publisher_session_expires_at IS NULL OR publisher_session_expires_at<=?)`,
+    [
+      hasConfiguredProductionDatabase() ? false : 0, "offline", "offline", "unconfigured", "none", "offline",
+      wasLive ? `The owner camera stopped responding for ${PUBLISHER_LEASE_MS / 1000} seconds, so the broadcast ended automatically.` : null,
+      new Date(nowMs).toISOString(), LIVE_STREAM_STATE_ID, state.publisher_session_id, nowMs,
+    ],
+  );
+  if (!wasLive) return;
+  const session = await findActiveSessionRow();
+  if (session) await endSessionRow(session, Number(session.host_user_id) || null, { reason: "publisher-heartbeat-lost" });
 }
 
 function hashInviteToken(token: string) {

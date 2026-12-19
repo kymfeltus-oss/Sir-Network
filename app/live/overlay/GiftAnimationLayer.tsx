@@ -17,13 +17,20 @@ function reactionGlyph(reaction: string) {
   return ({ like: '👍', heart: '❤', fire: '🔥', clap: '👏', wow: '🤯' } as Record<string, string>)[reaction] || '❤';
 }
 
-export default function GiftAnimationLayer({ gifts, reactions }: { gifts: LiveGiftItem[]; reactions: LiveReactionItem[] }) {
+const giftKey = (event: LiveGiftItem) => `gift:${event.clientRequestId || event.id}`;
+const reactionKey = (reaction: LiveReactionItem) => `reaction:${reaction.id}`;
+
+/* `ready` is the feed's `loaded` flag. The first real snapshot is the room's history (up to 30 gifts and 10 seconds of
+   reactions sent before this viewer arrived): it is marked seen without animating, so only what happens after the
+   viewer joins plays. */
+export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts: LiveGiftItem[]; reactions: LiveReactionItem[]; ready: boolean }) {
   const [visuals, setVisuals] = useState<Visual[]>([]);
   const [hearts, setHearts] = useState<Heart[]>([]);
   const [banner, setBanner] = useState<LiveGiftItem | null>(null);
   const [high, setHigh] = useState<LiveGiftItem | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const seen = useRef(new Set<string>());
+  const primed = useRef(false);
   const highQueue = useRef<LiveGiftItem[]>([]);
   const highPlaying = useRef(false);
 
@@ -57,7 +64,7 @@ export default function GiftAnimationLayer({ gifts, reactions }: { gifts: LiveGi
   }, [finishHigh]);
 
   const addGift = useCallback((event: LiveGiftItem) => {
-    const key = `gift:${event.clientRequestId || event.id}`;
+    const key = giftKey(event);
     if (seen.current.has(key)) return;
     seen.current.add(key);
     setBanner(event);
@@ -80,7 +87,7 @@ export default function GiftAnimationLayer({ gifts, reactions }: { gifts: LiveGi
   }, [playHigh, reducedMotion]);
 
   const addReaction = useCallback((reaction: LiveReactionItem) => {
-    const key = `reaction:${reaction.id}`;
+    const key = reactionKey(reaction);
     if (seen.current.has(key)) return;
     seen.current.add(key);
     if (reducedMotion) return;
@@ -89,8 +96,17 @@ export default function GiftAnimationLayer({ gifts, reactions }: { gifts: LiveGi
     window.setTimeout(() => setHearts(current => current.filter(item => item.id !== heart.id)), 4000 + heart.delay);
   }, [reducedMotion]);
 
-  useEffect(() => { gifts.forEach(addGift); }, [addGift, gifts]);
-  useEffect(() => { reactions.forEach(addReaction); }, [addReaction, reactions]);
+  useEffect(() => {
+    if (!ready) return;
+    if (!primed.current) {
+      primed.current = true;
+      gifts.forEach((event) => seen.current.add(giftKey(event)));
+      reactions.forEach((reaction) => seen.current.add(reactionKey(reaction)));
+      return;
+    }
+    gifts.forEach(addGift);
+    reactions.forEach(addReaction);
+  }, [addGift, addReaction, gifts, reactions, ready]);
   useEffect(() => {
     if (seen.current.size <= 1000) return;
     seen.current = new Set(Array.from(seen.current).slice(-400));

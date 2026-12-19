@@ -5,7 +5,8 @@ import { getActiveLiveSession } from '@/lib/live/session';
 import { broadcastIdForSession, broadcastTotals, recentGiftEvents, topSupporters, type GiftEvent } from './gifts';
 
 /* One shared snapshot of the live room for every viewer (chat, gifts, reactions, top supporters). It holds no
-   per-user data, so the CDN can serve it to everyone for a second; clients de-duplicate items by id. */
+   per-user data; clients de-duplicate items by id. A failed read throws: the route answers 503 and clients show the
+   error, rather than an empty room or a zero viewer count that looks real. */
 
 export type LiveReactionItem = { id: string; reaction: string; at: number };
 
@@ -38,8 +39,8 @@ export async function readLiveFeed(): Promise<LiveFeed> {
     broadcastId ? recentGiftEvents(broadcastId, 30) : Promise.resolve([]),
     broadcastId ? topSupporters(broadcastId, 3) : Promise.resolve([]),
     broadcastId ? broadcastTotals(broadcastId) : Promise.resolve({ coins: 0, hostCoins: 0, gifts: 0, supporters: 0 }),
-    recentLiveReactions(session.id, serverTime - REACTION_WINDOW_MS).catch(() => []),
-    countLiveViewers(session.id).catch(() => 0),
+    recentLiveReactions(session.id, serverTime - REACTION_WINDOW_MS),
+    countLiveViewers(session.id),
   ]);
   return {
     live: true,

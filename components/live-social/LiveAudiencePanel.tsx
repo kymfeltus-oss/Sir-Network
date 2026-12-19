@@ -9,6 +9,7 @@ import styles from './LiveSocial.module.css';
 type LiveAudiencePanelProps = {
   hostHandle?: string;
   liveUrl?: string;
+  onHide?: () => void;
 };
 
 const EMPTY_FEED: LiveSocialFeed = { live: false, chat: [], supporters: [], viewerCount: 0 };
@@ -55,7 +56,7 @@ function timeLabel(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export default function LiveAudiencePanel({ hostHandle, liveUrl }: LiveAudiencePanelProps) {
+export default function LiveAudiencePanel({ hostHandle, liveUrl, onHide }: LiveAudiencePanelProps) {
   const [feed, setFeed] = useState<LiveSocialFeed>(EMPTY_FEED);
   const [open, setOpen] = useState(true);
   const [profileHandle, setProfileHandle] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export default function LiveAudiencePanel({ hostHandle, liveUrl }: LiveAudienceP
   return <section className={styles.panel} aria-label="Live audience and social controls">
     <div className={styles.panelHeader}>
       <div><span className={styles.eyebrow}>LIVE SOCIAL</span><h2>Audience.</h2></div>
-      <button className={styles.iconButton} type="button" onClick={() => setOpen(current => !current)} aria-expanded={open}>{open ? 'Hide' : 'Show'}</button>
+      <button className={styles.iconButton} type="button" onClick={() => onHide ? onHide() : setOpen(current => !current)} aria-expanded={onHide ? true : open} aria-label={onHide ? 'Hide live social panel' : open ? 'Hide audience details' : 'Show audience details'}>{onHide ? 'Hide' : open ? 'Hide' : 'Show'}</button>
     </div>
     {open ? <>
       <div className={styles.metrics}>
@@ -94,7 +95,7 @@ export default function LiveAudiencePanel({ hostHandle, liveUrl }: LiveAudienceP
         <div className={styles.metric}><span>Status</span><strong>{feed.live ? 'LIVE' : 'OFF'}</strong></div>
       </div>
       <LiveShareButton liveUrl={liveUrl} compact />
-      {hostHandle ? <LiveProfileCard handle={hostHandle} compact /> : <p className={styles.hint}>Creator follow is ready when the live session supplies the creator handle. The current public Live contract exposes title and status, but not the host handle.</p>}
+      {hostHandle ? <LiveProfileCard handle={hostHandle} compact /> : <p className={styles.hint}>Loading the creator&apos;s profile…</p>}
       {topSupporter ? <div className={styles.notice}><span aria-hidden="true">★</span><span><strong>Top supporter</strong> @{topSupporter.sender} · {topSupporter.coins.toLocaleString()} coins</span></div> : null}
       {pinned.length ? <div><div className={styles.tag}>PINNED COMMENTS</div><div className={styles.commentList}>{pinned.map(message => <Comment key={message.id} message={message} onProfile={() => setProfileHandle(message.author)} />)}</div></div> : null}
       <div><div className={styles.tag}>LIVE CHAT</div>{error ? <p className={styles.error}>{error}</p> : null}{recent.length ? <div className={styles.commentList}>{recent.map(message => <Comment key={message.id} message={message} onProfile={() => setProfileHandle(message.author)} />)}</div> : <p className={styles.empty}>No live comments yet.</p>}</div>

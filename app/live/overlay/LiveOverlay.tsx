@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GiftAnimationLayer from './GiftAnimationLayer';
-import { useLiveFeed, type LiveGiftItem } from './useLiveFeed';
+import type { LiveFeedState, LiveGiftItem } from './useLiveFeed';
 import styles from './LiveOverlay.module.css';
 
 type CatalogGift = {
@@ -57,8 +57,10 @@ function money(cents: number, currency: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100);
 }
 
-export default function LiveOverlay() {
-  const { feed, refresh } = useLiveFeed(true);
+/* The feed comes from LiveRoom, which polls it once for both the overlay and its own live-status check, so the video
+   and the chat/gift layer always read the same snapshot. */
+export default function LiveOverlay({ feedState }: { feedState: LiveFeedState }) {
+  const { feed, loaded, refresh } = feedState;
   const [catalog, setCatalog] = useState<CatalogGift[]>([]);
   const [bundles, setBundles] = useState<Bundle[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -224,7 +226,7 @@ export default function LiveOverlay() {
   if (!feed.live) return null;
 
   return <div className={styles.root} aria-label="Live engagement overlay">
-    <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} />
+    <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} />
 
     {feed.supporters[0] ? <div className={styles.supporter}>Top supporter · @{feed.supporters[0].sender} · {feed.supporters[0].coins.toLocaleString()} coins</div> : null}
 

@@ -1,8 +1,8 @@
 'use client';
 
-import { ArrowUpRight, CalendarDays, Play, Radio, Sparkles } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Play, Radio, RotateCw, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from './LiveHubDashboard.module.css';
 
 type CatalogVideo = {
@@ -16,105 +16,127 @@ type CatalogVideo = {
   featured: boolean;
 };
 
-type PlaceholderReplay = {
-  id: string;
-  title: string;
-  category: string;
-  detail: string;
-  duration: string;
-  tone: 'lime' | 'rose' | 'gold' | 'blue';
-};
+type LiveStatus = 'checking' | 'live' | 'standby' | 'unknown';
 
-const placeholderReplays: PlaceholderReplay[] = [
-  { id: 'city-conversations', title: 'City Conversations', category: 'Culture', detail: 'A roundtable on the people and ideas moving the city forward.', duration: '42 min', tone: 'lime' },
-  { id: 'sunday-service', title: 'Sunday Service Replay', category: 'Gospel', detail: 'A full community worship experience, ready to revisit.', duration: '1 hr 18 min', tone: 'rose' },
-  { id: 'community-briefing', title: 'Community Briefing', category: 'Church News', detail: 'The latest updates, announcements, and local voices.', duration: '28 min', tone: 'gold' },
-  { id: 'night-market', title: 'Night Market Live', category: 'Culture', detail: 'Music, food, and neighborhood energy after dark.', duration: '56 min', tone: 'blue' },
-  { id: 'founder-session', title: 'Founder Session', category: 'Conversations', detail: 'An honest conversation about building with purpose.', duration: '35 min', tone: 'gold' },
-  { id: 'week-in-review', title: 'The Week in Review', category: 'News', detail: 'A quick, clear look at what shaped the week.', duration: '24 min', tone: 'lime' },
-];
+/* Published rows from live_catalog_videos (GET /api/live/catalog), refreshed in the background. */
+const REFRESH_MS = 60_000;
 
-const placeholderRows = [
-  { key: 'culture', label: 'Culture & community', items: placeholderReplays.slice(0, 3) },
-  { key: 'conversations', label: 'Conversations worth replaying', items: placeholderReplays.slice(3) },
-];
-
-async function readJson<T>(url: string) {
-  const response = await fetch(url, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`${response.status}`);
+/* Viewers see plain copy with the HTTP status; the server's own reason (which can be a raw database message) goes to
+   the console for debugging only. */
+async function readJson<T>(url: string, label: string) {
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: 'no-store' });
+  } catch {
+    throw new Error(`${label} (no connection).`);
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { detail?: string; error?: string };
+    console.warn(`[live hub] ${url} failed (HTTP ${response.status}):`, body.detail || body.error || 'no detail');
+    throw new Error(`${label} (HTTP ${response.status}).`);
+  }
   return response.json() as Promise<T>;
 }
 
-function ReplayArtwork({ tone, thumbnailUrl, title }: { tone?: PlaceholderReplay['tone']; thumbnailUrl?: string; title: string }) {
-  return <span className={`${styles.replayArtwork} ${tone ? styles[tone] : ''}`}>
+function ReplayArtwork({ thumbnailUrl, title }: { thumbnailUrl?: string; title: string }) {
+  return <span className={styles.replayArtwork}>
     {thumbnailUrl ? <img src={thumbnailUrl} alt="" /> : <span className={styles.artworkMark}>{title.slice(0, 1)}</span>}
     <span className={styles.playCircle}><Play size={16} fill="currentColor" aria-hidden="true" /></span>
   </span>;
 }
 
-function PlaceholderCard({ replay, selected, onSelect }: { replay: PlaceholderReplay; selected: boolean; onSelect: () => void }) {
-  return <button className={`${styles.replayCard} ${selected ? styles.selectedCard : ''}`} type="button" onClick={onSelect} aria-pressed={selected}>
-    <ReplayArtwork tone={replay.tone} title={replay.title} />
-    <span className={styles.cardBody}><span className={styles.cardTitle}>{replay.title}</span><span className={styles.cardMeta}>{replay.category} · {replay.duration}</span><span className={styles.cardDetail}>{replay.detail}</span><span className={styles.comingSoon}>Replay coming soon</span></span>
-  </button>;
-}
-
 function CatalogCard({ video }: { video: CatalogVideo }) {
-  return <Link className={styles.replayCard} href={`/live?catalog=${encodeURIComponent(String(video.id))}`}>
+  return <Link className={styles.replayCard} href={`/live/stream?catalog=${encodeURIComponent(String(video.id))}`}>
     <ReplayArtwork thumbnailUrl={video.thumbnailUrl} title={video.title} />
-    <span className={styles.cardBody}><span className={styles.cardTitle}>{video.title}</span><span className={styles.cardMeta}>{video.category} · {video.durationLabel || video.sourceType.toUpperCase()}</span><span className={styles.cardDetail}>{video.description || 'A published Live Hub replay.'}</span><span className={styles.watchLabel}>Watch replay <ArrowUpRight size={13} aria-hidden="true" /></span></span>
+    <span className={styles.cardBody}><span className={styles.cardTitle}>{video.title}</span><span className={styles.cardMeta}>{video.category} · {video.durationLabel || video.sourceType.toUpperCase()}</span>{video.description ? <span className={styles.cardDetail}>{video.description}</span> : null}<span className={styles.watchLabel}>Watch replay <ArrowUpRight size={13} aria-hidden="true" /></span></span>
   </Link>;
 }
 
-export default function LiveHubDashboard() {
-  const [catalog, setCatalog] = useState<CatalogVideo[]>([]);
-  const [isLive, setIsLive] = useState(false);
-  const [selectedPlaceholder, setSelectedPlaceholder] = useState<string | null>(null);
+function slug(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'replays';
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      readJson<{ items?: CatalogVideo[] }>('/api/live/catalog').catch(() => ({ items: [] })),
-      readJson<{ isLive?: boolean }>('/api/stream/status').catch(() => ({ isLive: false })),
-    ]).then(([catalogBody, statusBody]) => {
-      if (cancelled) return;
-      setCatalog(Array.isArray(catalogBody.items) ? catalogBody.items : []);
-      setIsLive(Boolean(statusBody.isLive));
-    });
-    return () => { cancelled = true; };
+export default function LiveHubDashboard() {
+  // null until the first catalog response; never filled with stand-in rows.
+  const [catalog, setCatalog] = useState<CatalogVideo[] | null>(null);
+  const [catalogError, setCatalogError] = useState('');
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>('checking');
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    const [catalogResult, statusResult] = await Promise.allSettled([
+      readJson<{ items?: CatalogVideo[] }>('/api/live/catalog', 'The catalog request failed'),
+      readJson<{ isLive?: boolean }>('/api/stream/status', 'The live status request failed'),
+    ]);
+    if (catalogResult.status === 'fulfilled') {
+      setCatalog(Array.isArray(catalogResult.value.items) ? catalogResult.value.items : []);
+      setCatalogError('');
+      setLoadedAt(Date.now());
+    } else {
+      setCatalogError(catalogResult.reason instanceof Error ? catalogResult.reason.message : 'The catalog request failed.');
+    }
+    setLiveStatus(statusResult.status === 'fulfilled' ? statusResult.value.isLive ? 'live' : 'standby' : 'unknown');
+    setRefreshing(false);
   }, []);
 
-  const featured = useMemo(() => catalog.filter((video) => video.featured).slice(0, 3), [catalog]);
-  const featuredPlaceholders = featured.length ? placeholderReplays.slice(0, Math.max(0, 3 - featured.length)) : placeholderReplays.slice(0, 3);
-  const selectedReplay = placeholderReplays.find((replay) => replay.id === selectedPlaceholder);
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0);
+    const timer = window.setInterval(() => void load(), REFRESH_MS);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, [load]);
+
+  const featured = useMemo(() => (catalog ?? []).filter((video) => video.featured).slice(0, 3), [catalog]);
+  // One row per category, in the order the catalog lists them (featured first, then sort order).
+  const categories = useMemo(() => {
+    const groups = new Map<string, CatalogVideo[]>();
+    for (const video of catalog ?? []) {
+      const category = video.category.trim() || 'Replays';
+      groups.set(category, [...(groups.get(category) ?? []), video]);
+    }
+    return Array.from(groups, ([label, items]) => ({ label, key: slug(label), items }));
+  }, [catalog]);
+
+  const statusText = liveStatus === 'live' ? 'Live now' : liveStatus === 'standby' ? 'Standby · replays available anytime' : liveStatus === 'unknown' ? 'Live status unavailable' : 'Checking live status…';
+  const countText = catalog === null ? catalogError ? 'Unavailable' : 'Loading' : `${catalog.length} published`;
+  const retryButton = <button className={styles.retryButton} type="button" onClick={() => void load()} disabled={refreshing}><RotateCw size={13} aria-hidden="true" /> {refreshing ? 'Retrying…' : 'Retry'}</button>;
 
   return <div className={styles.page}>
     <main className={styles.wrap}>
       <header className={styles.header}>
         <Link className={styles.backLink} href="/" aria-label="Back to SIR. NETWORK home">←</Link>
         <div><span className={styles.eyebrow}>SIR. NETWORK / LIVE</span><strong>LIVE HUB<span className="sir-dot">.</span></strong></div>
-        <Link className={styles.liveButton} href="/live"><Radio size={16} aria-hidden="true" /> Go to live stream <ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link className={styles.liveButton} href="/live/stream"><Radio size={16} aria-hidden="true" /> Go to live stream <ArrowUpRight size={15} aria-hidden="true" /></Link>
       </header>
 
       <section className={styles.hero} aria-labelledby="live-hub-title">
-        <div className={styles.heroCopy}><span className={styles.eyebrow}>REPLAY DASHBOARD</span><h1 id="live-hub-title">The city, on demand<span className="sir-dot">.</span></h1><p>Find a previous stream, revisit a conversation, or jump into the room when we are live.</p><div className={styles.heroActions}><Link className={styles.primaryButton} href="/live">{isLive ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${isLive ? styles.statusLive : ''}`}><span aria-hidden="true" />{isLive ? 'Live now' : 'Standby · replays available anytime'}</span></div></div>
+        <div className={styles.heroCopy}><span className={styles.eyebrow}>REPLAY DASHBOARD</span><h1 id="live-hub-title">The city, on demand<span className="sir-dot">.</span></h1><p>Find a previous stream, revisit a conversation, or jump into the room when we are live.</p><div className={styles.heroActions}><Link className={styles.primaryButton} href="/live/stream">{liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><span aria-hidden="true" />{statusText}</span></div></div>
         <div className={styles.heroArt} aria-hidden="true"><Sparkles size={30} /><span>WATCH<br />BACK</span><small>SELECT · PLAY · REPEAT</small></div>
       </section>
 
-      <section className={styles.librarySection} aria-labelledby="featured-title">
-        <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>START HERE</span><h2 id="featured-title">Featured replays<span className="sir-dot">.</span></h2></div><span className={styles.count}>{catalog.length ? `${catalog.length} published` : 'Placeholders'}</span></div>
-        <div className={styles.featuredGrid}>
-          {featured.map((video) => <CatalogCard key={video.id} video={video} />)}
-          {featuredPlaceholders.map((replay) => <PlaceholderCard key={replay.id} replay={replay} selected={selectedPlaceholder === replay.id} onSelect={() => setSelectedPlaceholder(replay.id)} />)}
-        </div>
-        {selectedReplay ? <div className={styles.selectionNotice} role="status"><strong>{selectedReplay.title}</strong><span>This replay placeholder is selected. Its recorded video will be connected here when the archive is published.</span><Link href="/live">Go to live stream <ArrowUpRight size={13} aria-hidden="true" /></Link></div> : null}
-      </section>
+      {catalogError && catalog !== null ? <div className={styles.refreshNotice} role="status"><span>{catalogError} Showing the library as it was{loadedAt ? ` at ${new Date(loadedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.</span>{retryButton}</div> : null}
 
-      {catalog.length ? <section className={styles.librarySection} aria-labelledby="published-title"><div className={styles.sectionHeader}><div><span className={styles.eyebrow}>LIVE HUB LIBRARY</span><h2 id="published-title">Published live streams<span className="sir-dot">.</span></h2></div><span className={styles.count}>{catalog.length} available</span></div><div className={styles.replayGrid}>{catalog.map((video) => <CatalogCard key={video.id} video={video} />)}</div></section> : null}
+      {catalog === null ? <section className={styles.librarySection} aria-labelledby="library-state-title" aria-busy={!catalogError}>
+        <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>LIVE HUB LIBRARY</span><h2 id="library-state-title">Replays<span className="sir-dot">.</span></h2></div><span className={styles.count}>{countText}</span></div>
+        {catalogError
+          ? <div className={styles.stateCard} role="alert"><strong>The replay library is unavailable right now.</strong><span>{catalogError}</span>{retryButton}</div>
+          : <div className={styles.stateCard} role="status"><strong>Loading the replay library…</strong></div>}
+      </section> : catalog.length === 0 ? <section className={styles.librarySection} aria-labelledby="library-state-title">
+        <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>LIVE HUB LIBRARY</span><h2 id="library-state-title">Replays<span className="sir-dot">.</span></h2></div><span className={styles.count}>{countText}</span></div>
+        <div className={styles.stateCard} role="status"><strong>No replays have been published yet.</strong><span>Recorded broadcasts appear here as soon as they are published to the Live Hub.</span><Link href="/live/stream">Go to the live room <ArrowUpRight size={13} aria-hidden="true" /></Link></div>
+      </section> : <>
+        {featured.length ? <section className={styles.librarySection} aria-labelledby="featured-title">
+          <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>START HERE</span><h2 id="featured-title">Featured replays<span className="sir-dot">.</span></h2></div><span className={styles.count}>{countText}</span></div>
+          <div className={styles.featuredGrid}>{featured.map((video) => <CatalogCard key={video.id} video={video} />)}</div>
+        </section> : null}
+        {categories.map((row) => <section className={styles.librarySection} key={row.key} aria-labelledby={`category-${row.key}-title`}>
+          <div className={styles.sectionHeader}><div><span className={styles.eyebrow}>LIVE HUB LIBRARY</span><h2 id={`category-${row.key}-title`}>{row.label}<span className="sir-dot">.</span></h2></div><span className={styles.count}>{row.items.length} {row.items.length === 1 ? 'replay' : 'replays'}</span></div>
+          <div className={styles.replayGrid}>{row.items.map((video) => <CatalogCard key={video.id} video={video} />)}</div>
+        </section>)}
+      </>}
 
-      {placeholderRows.map((row) => <section className={styles.librarySection} key={row.key} aria-labelledby={`${row.key}-title`}><div className={styles.sectionHeader}><div><span className={styles.eyebrow}>LIVE HUB LIBRARY</span><h2 id={`${row.key}-title`}>{row.label}<span className="sir-dot">.</span></h2></div><span className={styles.count}>{row.items.length} selections</span></div><div className={styles.replayGrid}>{row.items.map((replay) => <PlaceholderCard key={replay.id} replay={replay} selected={selectedPlaceholder === replay.id} onSelect={() => setSelectedPlaceholder(replay.id)} />)}</div></section>)}
-
-      <footer className={styles.footer}><CalendarDays size={16} aria-hidden="true" /><span>New recordings will be organized here after they are published to the Live Hub catalog.</span><Link href="/live">Back to the live room <ArrowUpRight size={13} aria-hidden="true" /></Link></footer>
+      <footer className={styles.footer}><CalendarDays size={16} aria-hidden="true" /><span>New recordings are organized here by category after they are published to the Live Hub catalog.</span><Link href="/live/stream">Back to the live room <ArrowUpRight size={13} aria-hidden="true" /></Link></footer>
     </main>
   </div>;
 }

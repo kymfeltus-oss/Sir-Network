@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DIAGNOSTICS_TARGET, candidateInfo, createDirectCameraClientId, createDirectCameraPeer, createRtcLogger, createSignalCursor, describeIceServers, instrumentPeer, loadIceServers, shortId, type DirectCameraSignal, type StoredCameraSignal } from "@/lib/live/direct-camera";
 import styles from "./players.module.css";
+import type { PlayerHealth } from "./playerHealth";
 import { useFitStage } from "./useFitStage";
 
 /* Moved from app/live/LiveRoom.tsx (tonight's split: Claude B owns app/live/players/**).
@@ -16,6 +17,13 @@ const VIEWER_PHASE_TEXT: Record<ViewerPhase, string> = {
   reconnecting: "Reconnecting…",
   unavailable: "Camera unavailable. Retrying…",
 };
+const VIEWER_PHASE_HEALTH: Record<ViewerPhase, PlayerHealth> = {
+  connecting: "connecting",
+  negotiating: "connecting",
+  connected: "playing",
+  reconnecting: "reconnecting",
+  unavailable: "reconnecting",
+};
 /* Same grace as the camera page: a dropped ("disconnected") connection often recovers on its own, so wait before rebuilding it. */
 const VIEWER_DISCONNECT_GRACE_MS = 15_000;
 /* At most one early live-status recheck per window while the signaling channel refuses this viewer. */
@@ -26,7 +34,7 @@ type CameraAttempt = { number: number; peer: RTCPeerConnection; viewerId: string
 /* Watches the owner's camera over WebRTC. One peer connection per attempt, created inside this effect only, so
    status polling and re-renders never rebuild it. "Camera feed connected" is shown only once the peer is
    connected, a remote track has arrived and the video element is actually playing frames. */
-export default function DirectCameraViewer({ channel, onChannelUnavailable, framed = true, immersive = false, children }: { channel: string; onChannelUnavailable?: () => void; framed?: boolean; immersive?: boolean; children?: ReactNode }) {
+export default function DirectCameraViewer({ channel, onChannelUnavailable, onHealthChange, framed = true, immersive = false, children }: { channel: string; onChannelUnavailable?: () => void; onHealthChange?: (health: PlayerHealth) => void; framed?: boolean; immersive?: boolean; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
@@ -34,6 +42,10 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, fram
   // Kept in a ref so a new callback never re-runs the connection effect below (that would rebuild the peer).
   const onChannelUnavailableRef = useRef(onChannelUnavailable);
   useEffect(() => { onChannelUnavailableRef.current = onChannelUnavailable; }, [onChannelUnavailable]);
+  const onHealthChangeRef = useRef(onHealthChange);
+  useEffect(() => { onHealthChangeRef.current = onHealthChange; }, [onHealthChange]);
+  const health = VIEWER_PHASE_HEALTH[phase];
+  useEffect(() => { onHealthChangeRef.current?.(health); }, [health]);
   useEffect(() => {
     let cancelled = false;
     let lastChannelRecheck = 0;
@@ -212,5 +224,5 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, fram
       if (video) video.srcObject = null;
     };
   }, [channel]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted playsInline controls /><div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div>{children}</div>;
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted playsInline controls />{health !== "playing" ? <div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div> : null}{children}</div>;
 }

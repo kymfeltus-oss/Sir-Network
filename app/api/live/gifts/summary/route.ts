@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
   try {
-    return NextResponse.json(await liveEarningsSummary(), { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(await liveEarningsSummary(auth.user.id), { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleError(error);
   }

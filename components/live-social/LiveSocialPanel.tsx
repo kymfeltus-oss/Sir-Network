@@ -1,6 +1,7 @@
 'use client';
 
 import { canProduce, useSirSession } from '../../app/_sir/session';
+import { useState } from 'react';
 import LiveAudiencePanel from './LiveAudiencePanel';
 import LiveModerationPanel from './LiveModerationPanel';
 import styles from './LiveSocial.module.css';
@@ -18,8 +19,10 @@ type LiveSocialPanelProps = {
 export default function LiveSocialPanel({ hostHandle, liveUrl, showModeration = true }: LiveSocialPanelProps) {
   const session = useSirSession();
   const owner = canProduce(session.user);
+  const [visible, setVisible] = useState(true);
+  if (!visible) return <button className={styles.restoreButton} type="button" onClick={() => setVisible(true)} aria-label="Show live social panel">Show</button>;
   return <div className={styles.suite} data-live-social="true">
-    <LiveAudiencePanel hostHandle={hostHandle} liveUrl={liveUrl} />
+    <LiveAudiencePanel hostHandle={hostHandle} liveUrl={liveUrl} onHide={() => setVisible(false)} />
     {showModeration && owner ? <LiveModerationPanel /> : null}
   </div>;
 }

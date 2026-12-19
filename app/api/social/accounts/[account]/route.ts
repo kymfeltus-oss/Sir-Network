@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { dbGet } from '@/lib/db';
 import { handleError, jsonError } from '@/lib/http';
-import { socialAccountPayload } from '@/lib/sir';
+import { getProfileByHandle, socialHandleParam } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
@@ -11,8 +10,8 @@ export async function GET(request: Request, context: { params: Promise<{ account
   try {
     const { account } = await context.params;
     const viewer = await currentUser(request);
-    const target = await dbGet('SELECT * FROM users WHERE LOWER(handle)=LOWER(?)', [account.slice(0, 60)]);
-    if (!target) return jsonError('Account unavailable.', 404);
-    return NextResponse.json(await socialAccountPayload(target, viewer));
+    const profile = await getProfileByHandle(socialHandleParam(account), viewer);
+    if (!profile) return jsonError('Account unavailable.', 404);
+    return NextResponse.json(profile);
   } catch (error) { return handleError(error); }
 }

@@ -11,10 +11,10 @@ type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?
 type Channel = { id: number; name: string; handle: string; bio?: string; category?: string; followers?: number };
 type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string };
 
-const socialViews = new Set(['feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels', 'circles', 'drafts', 'scheduling', 'polls', 'creator']);
+const socialViews = new Set(['feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels', 'circles', 'drafts', 'scheduling', 'polls']);
 const legacySocialViews: Record<string, string> = {
   all: 'feed', following: 'feed', trending: 'feed', tea: 'feed', saved: 'feed', reposts: 'feed', compose: 'feed', profile: 'feed',
-  shorts: 'reels', notices: 'activity', explore: 'people', directory: 'people', command: 'creator', schedule: 'scheduling'
+  shorts: 'reels', notices: 'activity', explore: 'people', directory: 'people', command: 'feed', schedule: 'scheduling'
 };
 
 /** Old hash links (#live, #social/messages, …) land on the real routes; the home itself is never hash-rendered. */
@@ -24,7 +24,7 @@ function legacyRoute(hash: string) {
   if (!route || ['discover', 'network', 'main'].includes(route)) return null;
   if (route === 'live') return param === 'join' ? '/live/join' : '/live';
   if (route === 'studio' || value === 'admin/production') return '/owner/cockpit';
-  if (route === 'creator') return '/social?view=creator';
+  if (route === 'creator') return '/social?view=feed';
   if (['login', 'account', 'you', 'profile'].includes(route)) return '/account?mode=login';
   if (route === 'register') return '/account?mode=register';
   if (route === 'record') return '/social?view=feed';
@@ -39,14 +39,20 @@ function mediaUrl(id: unknown) { const value = String(id || ''); return value.st
 function excerpt(value: unknown, length: number) { const text = String(value || '').trim(); return text.length > length ? `${text.slice(0, length)}…` : text; }
 function formatOf(item: FeedItem) { return String(item.social?.format || item.extra?.format || 'post'); }
 function formatLabel(item: FeedItem) { const format = formatOf(item); return format === 'text' ? 'post' : format; }
-function routeFor(item: FeedItem) { const format = formatOf(item); return format === 'poll' ? '/social?view=polls' : ['reel', 'video'].includes(format) ? '/social?view=reels' : '/social?view=feed'; }
+/** A post with a record id opens its detail page; without one it falls back to the Social view for its format. */
+function routeFor(item: FeedItem) {
+  const id = Number(item.id);
+  if (Number.isSafeInteger(id) && id > 0) return `/social/post/${encodeURIComponent(String(id))}`;
+  const format = formatOf(item);
+  return format === 'poll' ? '/social?view=polls' : ['reel', 'video'].includes(format) ? '/social?view=reels' : '/social?view=feed';
+}
 function imageOf(item: FeedItem) {
   if (formatOf(item) !== 'photo') return '';
   const media = item.social?.media_ids?.[0] || item.social?.media || item.extra?.media;
   return media ? mediaUrl(media) : '';
 }
 
-const fallbackTicker: Array<[string, string]> = [['/live', 'Explore the live room'], ['/social?view=feed', 'Join the conversation'], ['/social?view=creator', 'Open creator tools']];
+const fallbackTicker: Array<[string, string]> = [['/live', 'Explore the live room'], ['/social?view=feed', 'Join the conversation'], ['/social?view=people', 'Find your people']];
 
 export default function CityHome() {
   const router = useRouter();
@@ -86,11 +92,12 @@ export default function CityHome() {
   const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
   const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No provider-backed live video is active.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
+  const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
   const producer = canProduce(session.user);
   const venues: Array<[string, string]> = [
     ['/social?view=feed', 'The Social Strip'], ['/social?view=people', 'People'], ['/social?view=messages', 'Messages'], ['/social?view=activity', 'Activity'],
     ['/social?view=stories', 'Stories'], ['/social?view=highlights', 'Highlights'], ['/social?view=reels', 'Reels'], ['/social?view=circles', 'Circles'],
-    ['/social?view=drafts', 'Drafts'], ['/social?view=scheduling', 'Scheduling'], ['/social?view=polls', 'Polls'], ['/social?view=creator', 'Creator tools'],
+    ['/social?view=drafts', 'Drafts'], ['/social?view=scheduling', 'Scheduling'], ['/social?view=polls', 'Polls'],
     ['/live', 'The live room'],
     ...(producer ? [['/owner/cockpit', 'Production Hub'] as [string, string]] : []),
     ...(session.user ? [] : [['/account?mode=login', 'Your world'] as [string, string]])
@@ -106,7 +113,7 @@ export default function CityHome() {
           <div className={styles.ticker}>
             <div className={styles.tickerLabel}>{latest && latest.length ? 'LATEST' : 'EXPLORE'}</div>
             <div className={styles.tickerWindow} tabIndex={0} aria-label={latest && latest.length ? 'Latest published content' : 'Network destinations'}>
-              <div className={styles.tickerTrack}>{tickerItems.map(([href, label], index) => <Link key={`${href}-${index}`} href={href}>{label}</Link>)}</div>
+              <div className={styles.tickerLoop}>{renderTickerTrack()}{renderTickerTrack(true)}</div>
             </div>
           </div>
 
@@ -120,7 +127,18 @@ export default function CityHome() {
           </nav>
 
           <section className={styles.stage} aria-label="Founding personality">
-            <img className={styles.stageImage} src="/assets/city-stage.webp" alt="Sir William G. McCray III, founding personality" width={1249} height={631} fetchPriority="high" />
+            {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a ~250px-tall
+                band on phones and a ≥440px-tall stage on wider screens, so both are wider than their box. */}
+            <img
+              className={styles.stageImage}
+              src="/assets/city-stage-1249.webp"
+              srcSet="/assets/city-stage-640.webp 640w, /assets/city-stage-960.webp 960w, /assets/city-stage-1249.webp 1249w"
+              sizes="(max-width: 520px) 495px, (max-width: 700px) calc(100vw - 26px), 912px"
+              alt="Sir William G. McCray III, founding personality"
+              width={1249}
+              height={631}
+              fetchPriority="high"
+            />
             <span className={styles.index}>01 / SPOTLIGHT</span>
             <div className={styles.stageCopy}>
               <div className={styles.edition}>THE SIR NETWORK / FOUNDER</div>
@@ -158,7 +176,7 @@ export default function CityHome() {
           <div className={styles.districts}>
             <Link className={`${styles.sign} ${styles.signRose}`} href="/live"><small>01 / Live district</small><strong>The<br />live room.</strong></Link>
             <Link className={`${styles.sign} ${styles.signLime}`} href="/social?view=feed"><small>02 / Social strip</small><strong>The<br />social strip.</strong></Link>
-            <Link className={`${styles.sign} ${styles.signPaper}`} href="/social?view=creator"><small>03 / Create</small><strong>Own your<br />voice.</strong></Link>
+            <Link className={`${styles.sign} ${styles.signPaper}`} href="/social?view=feed&compose=1"><small>03 / Create</small><strong>Own your<br />voice.</strong></Link>
           </div>
 
           <section className={styles.section}>
@@ -199,7 +217,7 @@ export default function CityHome() {
                 ))}
               </div>
             ) : (
-              <div className={styles.empty}><p>Build your own independent voice on SIR. NETWORK.</p><Link className="sir-btn sir-btn-small sir-btn-lime" href="/social?view=creator">Get started</Link></div>
+              <div className={styles.empty}><p>Build your own independent voice on SIR. NETWORK.</p><Link className="sir-btn sir-btn-small sir-btn-lime" href="/social?view=feed&compose=1">Get started</Link></div>
             )}
           </section>
 

@@ -3,7 +3,7 @@ import { currentUser } from '@/lib/auth';
 import { handleError } from '@/lib/http';
 import { pageParams } from '@/lib/http';
 import { listRecords } from '@/lib/sir';
-import { listCircleRecords, publishDueSchedules, socialItemWithPoll } from '@/lib/social';
+import { listCircleRecords, publishDueSchedules, socialItemWithPoll, withOwnerProfiles } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       if (!circleId) throw new Error('A circle is required.');
       const { before, limit } = pageParams(request);
       const result = await listCircleRecords(user, circleId, before, limit);
-      return NextResponse.json(result);
+      return NextResponse.json({ ...result, items: await withOwnerProfiles(result.items.filter(item => item !== null)) });
     }
     // View filters follow the legacy social_feed(): stories are posts with format 'story' and never mix into other views.
     const filter = view === 'stories' ? { kinds: ['post'], format: 'story' }
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     const scope = ['following', 'saved', 'mine', 'reposts'].includes(view) ? view : 'public';
     const { before, limit } = pageParams(request);
     const result = await listRecords(user, { ...filter, scope, q: params.get('q') || '', before, limit });
-    const items = await Promise.all(result.items.map(item => socialItemWithPoll(user, item)));
+    const items = await withOwnerProfiles(await Promise.all(result.items.map(item => socialItemWithPoll(user, item))));
     return NextResponse.json({ items, next: result.next, has_more: result.has_more, limit: result.limit });
   } catch (error) { return handleError(error); }
 }

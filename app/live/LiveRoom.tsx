@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
 import styles from "./LiveRoom.module.css";
@@ -9,6 +10,7 @@ import HlsViewer from "./players/HlsViewer";
 import GuestStage from "./GuestStage";
 import LiveOverlay from "./overlay/LiveOverlay";
 import LiveSocialPanel from "../../components/live-social/LiveSocialPanel";
+import StreamerPov from "./StreamerPov";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
@@ -18,6 +20,8 @@ function errorText(response: Response, message: string) { return response.json()
 export default function LiveRoom() {
   const session = useSirSession();
   const owner = canProduce(session.user);
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [state, setState] = useState<LiveState | null>(null);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [cameraChannel, setCameraChannel] = useState<string | null>(null);
@@ -117,6 +121,7 @@ export default function LiveRoom() {
 
   const playing = live && Boolean(cameraChannel || playbackUrl);
   const guestChannel = guest?.mediaChannel ?? null;
+  if (searchParams.get("mode") === "streamer") return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} canTest={owner || process.env.NODE_ENV !== "production"} onExit={() => router.replace("/live")} />;
   const hostPlayer = cameraChannel
     ? <DirectCameraViewer channel={cameraChannel} framed={false} onChannelUnavailable={load}><LiveOverlay /></DirectCameraViewer>
     : playbackUrl
@@ -142,6 +147,7 @@ export default function LiveRoom() {
           <div className={styles.chromeActions}>
             <span className={`${styles.status} ${live ? styles.onAir : ""}`} role="status">{statusLabel}</span>
             <span className={styles.viewerPill}>{viewerCount == null ? "Viewers loading…" : `${viewerCount.toLocaleString()} ${viewerCount === 1 ? "viewer" : "viewers"}`}</span>
+            <Link className={styles.ownerLink} href="/live?mode=streamer">Streamer POV</Link>
             {owner ? <Link className={styles.ownerLink} href="/owner/cockpit">Production Hub</Link> : null}
           </div>
         </div>

@@ -10,3 +10,12 @@ node_modules/
 .next/
 .vercel/
 *.tsbuildinfo
+.vercel
+
+.env.local
+.claude/
+tmp/
+
+.env.local
+.claude/
+tmp/

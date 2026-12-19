@@ -145,7 +145,7 @@ export const DEFAULT_GRAPHICS_PRESET_METADATA: OwnerGraphicsPresetMetadata = {
   heightPercent: 20,
   zIndex: 10,
   mediaUrl: null,
-  imageUrl: "/assets/logos/300-awakening-logo.png",
+  imageUrl: null,
 };
 
 export function cleanGraphicsUuid(value: unknown): string | null {
@@ -404,8 +404,8 @@ export function getGraphicsTypeHelp(type: GraphicsPresetType): {
       return {
         primary: "Ticker Lead",
         secondary: "Ticker Sequence",
-        placeholderPrimary: "WELCOME TO 300 AWAKENING",
-        placeholderSecondary: "FOLLOW US @300AWAKENING",
+        placeholderPrimary: "WELCOME IN",
+        placeholderSecondary: "LIVE UPDATES",
       };
   }
 }

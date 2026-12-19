@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import postgres from 'postgres';
 import path from 'node:path';
 import fs from 'node:fs';
+import { seedOfficialSocialAccounts as seedOfficialSocial, type OfficialDb } from './official-social.mjs';
 
 export type DbRow = Record<string, unknown>;
 
@@ -68,6 +69,11 @@ CREATE INDEX IF NOT EXISTS live_camera_signals_channel_created ON live_camera_si
 CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline TEXT NOT NULL,eyebrow TEXT NOT NULL,subtitle TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,schedule_timezone TEXT NOT NULL DEFAULT 'America/Chicago',status_label TEXT NOT NULL,cta_label_waiting TEXT NOT NULL,cta_label_live TEXT NOT NULL,helper_text TEXT NOT NULL,outro_headline TEXT NOT NULL DEFAULT 'THANK YOU FOR JOINING',outro_subtitle TEXT NOT NULL DEFAULT 'STAY CONNECTED FOR THE NEXT GATHERING.',outro_status_label TEXT NOT NULL DEFAULT 'EVENT COMPLETE',hero_background_url TEXT NOT NULL DEFAULT '',countdown_frame_url TEXT NOT NULL DEFAULT '',waiting_pill_url TEXT NOT NULL DEFAULT '',button_frame_url TEXT NOT NULL DEFAULT '',is_active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT, is_active_on_stream INTEGER NOT NULL DEFAULT 0,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_by TEXT);
+-- Profile, post and feed reads: posts by owner, comments and likes per post, followers per account.
+CREATE INDEX IF NOT EXISTS records_owner_created ON records(owner,created DESC);
+CREATE INDEX IF NOT EXISTS v6_comments_record ON comments(record_id,hidden,id DESC);
+CREATE INDEX IF NOT EXISTS v6_action_record ON actions(record_id,kind,user_id);
+CREATE INDEX IF NOT EXISTS follows_following_idx ON follows(following_id);
 ${sqliteMonetizationSchema()}
 `;
 
@@ -164,11 +170,18 @@ CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline T
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT,is_active_on_stream BOOLEAN NOT NULL DEFAULT FALSE,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_automated BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_label TEXT;
 ALTER TABLE social_circles ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public';
 ALTER TABLE social_circle_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT '';
 ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS shared_record_id BIGINT;
+-- Profile, post and feed reads: posts by owner, comments and likes per post, followers per account.
+CREATE INDEX IF NOT EXISTS records_owner_created ON records(owner,created DESC);
+CREATE INDEX IF NOT EXISTS v6_comments_record ON comments(record_id,hidden,id DESC);
+CREATE INDEX IF NOT EXISTS v6_action_record ON actions(record_id,kind,user_id);
+CREATE INDEX IF NOT EXISTS follows_following_idx ON follows(following_id);
 ${postgresMonetizationSchema()}
 `;
 
@@ -192,6 +205,10 @@ function ensureSqliteSocialColumns() {
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
+  // Official and automated community accounts: is_automated marks them, badge_label is what visitors see.
+  const userColumns = new Set((database.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(column => column.name));
+  if (!userColumns.has('is_automated')) database.exec('ALTER TABLE users ADD COLUMN is_automated INTEGER NOT NULL DEFAULT 0');
+  if (!userColumns.has('badge_label')) database.exec('ALTER TABLE users ADD COLUMN badge_label TEXT');
 }
 
 function ensureLivePlatformSqliteSchema(database: DatabaseSync) {
@@ -434,8 +451,37 @@ export async function ensureDatabaseSchema() {
     getSqlite();
     ensureSqliteSocialColumns();
     ensureLivePlatformSqliteSchema(getSqlite());
+    // Local SQLite provisions the official accounts here; PostgreSQL does it in `npm run db:migrate`.
+    await (sqliteSeeding ??= seedOfficialSocialAccounts().catch(error => {
+      console.error('Official social account seeding failed:', error instanceof Error ? error.message : error);
+    }));
   }
   schemaReady = true;
+}
+
+let sqliteSeeding: Promise<unknown> | null = null;
+
+/** The `?`-placeholder adapter official-social.mjs runs against, backed by the active engine. */
+export function officialSocialDb(): OfficialDb {
+  return {
+    get: (statement, params = []) => dbGet(statement, params),
+    all: (statement, params = []) => dbAll(statement, params),
+    run: async (statement, params = []) => {
+      const result = await dbRun(statement, params) as { changes?: number | bigint; count?: number } | undefined;
+      return { changes: Number(result?.changes ?? result?.count ?? 0) };
+    },
+    insert: (statement, params = []) => dbInsert(statement, params),
+    bool: dbBool
+  };
+}
+
+/**
+ * Provision SIR Network's official and automated community accounts (ordinary users rows with is_automated and a
+ * badge_label) and their starter content, once. Idempotent: a network_settings marker makes every later run a no-op.
+ * Called from local SQLite setup above; scripts/migrate-postgres.mjs runs the same official-social.mjs code.
+ */
+export async function seedOfficialSocialAccounts() {
+  return dbTransaction(() => seedOfficialSocial(officialSocialDb()));
 }
 
 export function databaseMode() {

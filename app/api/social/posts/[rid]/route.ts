@@ -3,17 +3,17 @@ import { currentUser } from '@/lib/auth';
 import { dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson, safeUrl, text } from '@/lib/http';
 import { authRequired } from '@/lib/http';
-import { deleteOwnedRecord, findRecord, socialItem } from '@/lib/sir';
-import { validateSocialPost } from '@/lib/social';
+import { deleteOwnedRecord } from '@/lib/sir';
+import { getPostById, validateSocialPost } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
 export async function GET(request: Request, context: { params: Promise<{ rid: string }> }) {
   try {
     const { rid } = await context.params;
-    const record = await findRecord(Number(rid), await currentUser(request));
-    if (!record || record.kind !== 'post') throw new Error('Content unavailable.');
-    return NextResponse.json(socialItem(record));
+    const post = await getPostById(Number(rid), await currentUser(request));
+    if (!post) throw new Error('Content unavailable.');
+    return NextResponse.json(post);
   } catch (error) { return handleError(error); }
 }
 

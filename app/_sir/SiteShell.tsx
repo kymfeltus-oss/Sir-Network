@@ -5,13 +5,14 @@ import { canAdmin, type SirSession } from './session';
 import styles from './SiteShell.module.css';
 
 export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | 'wallet' | 'admin' | null;
+export type SiteMenuItem = { href: string; label: string; active?: boolean };
 
 function accountHref(session: SirSession, returnTo: string) {
-  return session.user ? '/social?view=creator' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
+  return session.user ? '/social/profile' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
 }
 
 /** The original sticky SIR. NETWORK header: wordmark, network menu, search, account. */
-export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; children?: ReactNode }) {
+export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, menuItems, menuLabel = 'Explore all network pages', children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; menuItems?: SiteMenuItem[]; menuLabel?: string; children?: ReactNode }) {
   return (
     <>
       <a className={styles.skip} href="#main">Skip to content</a>
@@ -19,10 +20,18 @@ export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = fal
         <Link className={styles.logo} href="/" aria-label="SIR. NETWORK home">SIR<span className={styles.dot}>.</span><small>NETWORK</small></Link>
         {children ? <div className={styles.extra}>{children}</div> : null}
         <div className={styles.headtools}>
-          <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>
           <Link className={`${styles.iconbtn} ${styles.search}`} href="/social?view=people" aria-label="Search people" title="Search people"><SirIcon name="search" /></Link>
           <Link className={styles.wallet} href="/wallet">Wallet</Link>
           <Link className={styles.account} href={accountHref(session, returnTo)}>{session.user ? `You / ${session.user.handle}` : 'Sign in'}</Link>
+          {menuItems?.length ? (
+            <details className={styles.menu}>
+              <summary className={`${styles.iconbtn} ${styles.menuToggle}`} aria-label={menuLabel} title={menuLabel}>☰</summary>
+              <div className={styles.menuPanel}>
+                <span className={styles.menuTitle}>{menuLabel}</span>
+                {menuItems.map(item => <Link key={item.href} href={item.href} aria-current={item.active ? 'page' : undefined}>{item.label}</Link>)}
+              </div>
+            </details>
+          ) : <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>}
         </div>
       </header>
     </>

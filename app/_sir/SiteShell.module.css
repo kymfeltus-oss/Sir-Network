@@ -36,6 +36,14 @@
 .dot { display: inline-block; width: .21em; height: .21em; margin-left: .025em; overflow: hidden; border-radius: 50%; background: var(--rose); color: transparent; vertical-align: baseline; }
 .extra { display: flex; flex: 1; justify-content: center; min-width: 0; }
 .headtools { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.menu { position: relative; flex: none; }
+.menu summary { list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu[open] summary { border-color: var(--citron); background: var(--citron); color: var(--ink); }
+.menuPanel { position: absolute; top: calc(100% + 10px); right: 0; z-index: 30; display: grid; gap: 3px; width: min(270px, calc(100vw - 24px)); padding: 10px; background: var(--district); color: var(--paper); border: 1px solid var(--line); box-shadow: 0 18px 40px #000b; }
+.menuTitle { padding: 6px 9px 8px; color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; }
+.menuPanel a { display: flex; align-items: center; min-height: 42px; padding: 9px 10px; color: var(--paper); font-size: 13px; font-weight: 750; text-decoration: none; }
+.menuPanel a:hover, .menuPanel a[aria-current='page'] { background: var(--citron); color: var(--ink); }
 .iconbtn {
   display: grid;
   place-items: center;
@@ -131,15 +139,14 @@
     z-index: 22;
     gap: 2px;
     width: auto;
-    padding: 13px 8px 12px;
+    padding: 11px 8px;
     transform: translateX(-50%);
     background: transparent;
     border: 0;
     pointer-events: none;
   }
-  .nav a { flex: none; flex-direction: row; gap: 7px; max-width: none; min-height: 44px; padding: 9px 13px; font-size: 12px; white-space: nowrap; pointer-events: auto; }
-  .nav a svg { display: none; }
-  .nav a[aria-current='page'] { border-bottom: 3px solid var(--rose); }
+  /* Same items as the mobile tab bar: icon above label, active icon in rose. */
+  .nav a { flex: none; max-width: none; padding: 0 12px; white-space: nowrap; pointer-events: auto; }
 }
 @media (min-width: 1920px) {
   .top { padding-left: max(26px, env(safe-area-inset-left, 0px), calc((100vw - 1200px) / 2)); padding-right: max(26px, env(safe-area-inset-right, 0px), calc((100vw - 1200px) / 2)); }

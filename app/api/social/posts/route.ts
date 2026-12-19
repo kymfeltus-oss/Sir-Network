@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { authRequired, handleError, readJson } from '@/lib/http';
 import { pageParams } from '@/lib/http';
-import { createSocialRecord, socialItemWithPoll, socialRecord } from '@/lib/social';
+import { createLivePost, socialItemWithPoll, socialRecord } from '@/lib/social';
 import { listRecords } from '@/lib/sir';
 
 export const runtime = 'nodejs';
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   try {
     const data = await readJson(request);
     const user = authRequired(await currentUser(request));
-    const result = await createSocialRecord(user, data);
+    const result = await createLivePost(user, data);
     return NextResponse.json({ ...result, ok: true }, { status: 201 });
   } catch (error) { return handleError(error); }
 }

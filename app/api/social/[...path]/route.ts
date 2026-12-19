@@ -31,7 +31,8 @@ import {
   setMessageMode,
   socialRecord,
   storyArchive,
-  voteOnPoll
+  voteOnPoll,
+  withOwnerProfiles
 } from '@/lib/social';
 import { findRecord, listRecords, recordOutput, socialItem } from '@/lib/sir';
 
@@ -84,7 +85,7 @@ export async function GET(request: Request, context: Context) {
     if (path[0] === 'stories') {
       const result = await listRecords(user, { kinds: ['post'], format: 'story', scope: 'public', before: Number(params.get('before') || 0), limit: Number(params.get('limit') || 24) });
       const items = await Promise.all(result.items.map(async item => ({ ...socialItem(item), viewed: Boolean(user && await dbGet('SELECT 1 AS ok FROM social_story_views WHERE story_id=? AND user_id=?', [item.id, user.id])) })));
-      return NextResponse.json({ ...result, items });
+      return NextResponse.json({ ...result, items: await withOwnerProfiles(items) });
     }
     if (path[0] === 'highlights') {
       if (path[1]) {
@@ -111,7 +112,7 @@ export async function GET(request: Request, context: Context) {
     }
     if (path[0] === 'reels') {
       const result = await listRecords(user, { kinds: ['post'], format: 'reel', scope: 'public', before: Number(params.get('before') || 0), limit: Number(params.get('limit') || 24) });
-      return NextResponse.json({ ...result, items: result.items.map(socialItem) });
+      return NextResponse.json({ ...result, items: await withOwnerProfiles(result.items.map(socialItem)) });
     }
     if (path[0] === 'analytics') return NextResponse.json(await analytics(authRequired(user)));
     if (path[0] === 'polls' && path[1]) {

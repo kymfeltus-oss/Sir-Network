@@ -1,21 +1,27 @@
-# Codex 4 — Restream distribution status
+# Codex 4 — Restream distribution and owner controls status
 
 `CODEX4_RESTREAM_DISTRIBUTION=PASS`
+
+`CODEX_4_OWNER_CONTROLS=PARTIAL`
 
 ## Owned files
 
 - `app/api/owner/restream/**`
 - `lib/owner/restream.ts`
 - `components/owner/OwnerLiveOperations.tsx`
-- `components/owner/ProductionCockpitClient.tsx` (removed the old visible hardcoded Restream state)
+- `components/owner/ProductionCockpitClient.tsx`
+- `app/owner/cockpit/page.tsx`
+- `app/owner/control/page.tsx`
+- `app/live/GuestStage.tsx`
+- `app/live/GuestStage.module.css`
+- `app/live/guest/page.tsx`
+- `app/live/guest/GuestJoinClient.tsx`
 - `docs/restream-distribution.md`
 - `docs/tonight/codex-4.md`
 
-## Current task
+## Restream distribution
 
-Finish owner-facing SIR Live external distribution through Restream, with truthful YouTube and TikTok states, provider health, destination toggles, destination metadata, delivery state, and failure isolation.
-
-## What changed
+The owner-facing SIR Live external distribution work provides truthful YouTube and TikTok states, provider health, destination toggles, destination metadata, delivery state, and failure isolation.
 
 - Updated channel listing to Restream's current `/v2/user/channels` response shape while retaining compatibility with array-shaped responses.
 - Added per-channel metadata reads/writes through `/v2/user/channel-meta/{channelId}`.
@@ -25,22 +31,31 @@ Finish owner-facing SIR Live external distribution through Restream, with truthf
 - Added title editing, health cards, YouTube/TikTok provider-state cards, enable/disable controls, delivery status, and failure-isolated error messaging to the owner UI.
 - Removed the old visible cockpit claim that Restream was always connected and routed owners to the provider-backed health panel.
 
-## Dependencies / integration requests
+## Owner controls and guest stage
 
-- No LiveRoom, WebRTC, TURN, auth, gifts, coins, guest, or database files were changed.
-- SIR broadcast lifecycle must remain independent of these owner-only Restream calls.
-- Restream credentials must be supplied through server environment/database settings; do not add them to client code or `.env` files in this worktree.
+- Owner-only operations surface is mounted in both Cockpit and Control.
+- Guest invite creation, private URL copy, request polling, admit, reject/remove, mute, and unmute use Codex 1 APIs.
+- Chat moderation reads persisted messages and supports hide/restore, block/unblock, read-only mode, slow mode, and blocked-word updates.
+- Restream destinations are read from the real provider API. Unconfigured Restream is shown as `not configured`; no provider state is faked.
+- `/live/guest?token=...` validates the invite, previews local camera/microphone, submits a real guest request, polls live events for admission/removal, and exposes waiting/admitted/ended states.
+- `GuestStage` supports host-only and host-plus-one-guest layouts, collapses safely when the guest leaves, and switches to a vertical layout on mobile.
 
-## Validation
+## Dependencies and remaining integration notes
 
-- `npx tsc --noEmit`: PASS.
-- `git diff --check`: PASS.
-- `npm run build`: PASS on Next.js 16.5.1; `/api/owner/restream`, `/api/owner/restream/health`, and `/api/owner/restream/metadata` compiled as dynamic routes.
-- Secrets exposure check: PASS; Restream credential references are confined to server-side Restream code and are not returned to client code.
-- Targeted ESLint: BLOCKED because this SHA has no ESLint 9 flat config (`eslint.config.js/mjs/cjs`).
-- Live YouTube/TikTok provider smoke test: BLOCKED until the user supplies/configures Restream credentials in the target environment. No production `.env` values were copied.
-- Production checkout remained untouched; implementation is isolated to `C:\Users\kymfe\.codex\worktrees\codex-4-restream\SIR_Network_Application`.
+- No provider credentials are stored in client code or `.env` files in this worktree.
+- SIR broadcast lifecycle remains independent of owner-only Restream calls.
+- The live-room merge retains the guest-stage mount, the live social panel, and the Streamer POV mode.
+- `LiveMonetizationPanel.tsx` was not present when this pass ran, so it was not imported or duplicated.
+- Live YouTube/TikTok provider smoke testing remains blocked until Restream credentials are supplied in the target environment.
 
-## Final report
+## Current Social UI pass
 
-`CODEX4_RESTREAM_DISTRIBUTION=PASS` pending live credentials/provider smoke test.
+- The Social page's pill-style module strip was moved into the rightmost three-line menu.
+- The shared header now orders search, wallet, account, then the three-line menu at the far right. Social passes its module list into a native disclosure menu with the active module marked; no provider or production credentials are involved.
+- No files were overwritten or deleted by that Social UI pass. Existing unrelated dirty files remain untouched.
+
+## Validation history
+
+- Restream distribution: `CODEX4_RESTREAM_DISTRIBUTION=PASS` pending live credentials/provider smoke test.
+- Owner controls: `CODEX_4_OWNER_CONTROLS=PARTIAL`; guest media and provider smoke tests require the configured target environment.
+- Targeted ESLint was blocked because this repository has no ESLint 9 flat config (`eslint.config.js`, `eslint.config.mjs`, or `eslint.config.cjs`).

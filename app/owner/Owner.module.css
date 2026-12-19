@@ -43,6 +43,9 @@
 .button, .link { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 17px; border: 1px solid var(--ink); border-radius: 3px; background: transparent; color: var(--ink); font-size: 13px; font-weight: 750; text-decoration: none; cursor: pointer; }
 .button:hover:not(:disabled), .link:hover { background: var(--citron); border-color: var(--ink); }
 .primary { background: var(--ink); color: var(--paper); }
+.cyclePanel { color: var(--ink); }
+.cycleButton { background: var(--citron); border-color: var(--citron); color: var(--ink); }
+.cycleButton:hover:not(:disabled) { border-color: var(--ink); }
 .primary:hover:not(:disabled) { color: var(--ink); }
 .danger { background: var(--rose); border-color: var(--rose); color: var(--ink); }
 .check .button { min-height: 44px; }

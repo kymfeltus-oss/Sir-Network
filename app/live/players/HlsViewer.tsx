@@ -8,7 +8,7 @@ import { useFitStage } from "./useFitStage";
 /* Moved from app/live/LiveRoom.tsx (tonight's split: Claude B owns app/live/players/**).
    `children` render inside the player frame, on top of the video (the live-room overlay).
    `framed` (default on, since this player only shows while live): on phones the branded frame fills the screen. */
-export default function HlsViewer({ url, framed = true, children }: { url: string; framed?: boolean; children?: ReactNode }) {
+export default function HlsViewer({ url, framed = true, immersive = false, children }: { url: string; framed?: boolean; immersive?: boolean; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
@@ -28,5 +28,5 @@ export default function HlsViewer({ url, framed = true, children }: { url: strin
     void start();
     return () => { cancelled = true; hls?.destroy(); video.pause(); video.removeAttribute("src"); video.load(); };
   }, [url]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""}`}><video ref={videoRef} className={styles.video} autoPlay muted={!audio} playsInline controls preload="none" /><div className={styles.note} role="status">{message}</div>{!audio ? <button className={styles.audioButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }}>Enable audio</button> : null}{children}</div>;
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline controls preload="none" /><div className={styles.note} role="status">{message}</div>{!audio ? <button className={styles.audioButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }}>Enable audio</button> : null}{children}</div>;
 }

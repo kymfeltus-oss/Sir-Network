@@ -24,6 +24,11 @@ export const SESSION_COOKIE = 'sir_session';
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
 const LOCAL_TEST_USER_EMAIL = 'local-test-admin@sir.local';
 const LOCAL_TEST_USER_HANDLE = 'local_test_admin';
+export const RESERVED_HANDLES = new Set(['post', 'profile', 'creator']);
+
+export function isReservedHandle(handle: string) {
+  return RESERVED_HANDLES.has(String(handle || '').trim().replace(/^@/, '').toLowerCase());
+}
 
 export function now() {
   return Math.floor(Date.now() / 1000);

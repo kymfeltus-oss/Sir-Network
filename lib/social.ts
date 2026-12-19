@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import { databaseMode, dbAll, dbGet, dbInsert, dbRun, dbTransaction, type DbRow } from './db';
+import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, officialSocialDb, type DbRow } from './db';
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
-import { extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type RecordRow } from './sir';
+import { commentOutput, extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
+import { CYCLE_COMMENT_TEMPLATES, CYCLE_POST_TEMPLATES, CYCLE_STORY_TEMPLATES, insertOfficialRecord, officialArtDataUri } from './official-social.mjs';
 
 export const SOCIAL_PAGE_LIMIT = 24;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -77,7 +78,23 @@ export async function accountCard(target: DbRow, viewer: UserRow | null) {
   const request = viewer && Number(viewer.id) !== Number(target.id)
     ? await dbGet('SELECT 1 AS ok FROM social_follow_requests WHERE requester=? AND target=? AND status=?', [viewer.id, target.id, 'pending'])
     : null;
-  return { ...card, private: privateAccount, follow_request_pending: Boolean(request) };
+  const { badge: _badge, badge_label: _badgeLabel, is_automated: _automated, ...cleanCard } = card as typeof card & { badge?: unknown; badge_label?: unknown; is_automated?: unknown };
+  return { ...cleanCard, bio: target.is_automated ? '' : String(cleanCard.bio || ''), private: privateAccount, follow_request_pending: Boolean(request) };
+}
+
+/**
+ * Feed, Story and Reel cards: add each owner's avatar with one batched lookup.
+ * (socialItem() leaves owner_avatar empty so per-record reads stay light.)
+ */
+export async function withOwnerProfiles<T extends { owner?: unknown }>(items: T[]) {
+  const ids = [...new Set(items.map(item => Number(item.owner || 0)).filter(id => Number.isSafeInteger(id) && id > 0))];
+  const rows = ids.length ? await dbAll<{ id: number; avatar_url: string }>(`SELECT id,avatar_url FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [];
+  const byId = new Map(rows.map(row => [Number(row.id), row]));
+  return items.map(item => {
+    const row = byId.get(Number(item.owner || 0));
+    const { owner_badge: _ownerBadge, owner_badge_label: _ownerBadgeLabel, owner_is_automated: _ownerAutomated, ...cleanItem } = item as T & { owner_badge?: unknown; owner_badge_label?: unknown; owner_is_automated?: unknown };
+    return { ...cleanItem, owner_avatar: String(row?.avatar_url || '') };
+  });
 }
 
 export async function searchAccounts(viewer: UserRow | null, query: string, before = 0, limit = SOCIAL_PAGE_LIMIT) {
@@ -393,4 +410,156 @@ export async function analytics(user: UserRow) {
 export async function storyArchive(user: UserRow) {
   const rows = await dbAll<RecordRow>(`SELECT r.*,u.name AS owner_name,u.handle AS owner_handle FROM records r JOIN users u ON u.id=r.owner WHERE r.owner=? AND r.kind='post' AND r.state='archived' AND COALESCE(${extraText('format')},'text')='story' ORDER BY r.created DESC`, [user.id]);
   return rows.map(row => recordOutput(row, user));
+}
+
+export type AutomatedCycleSummary = { postsCreated: number; storiesCreated: number; commentsCreated: number; likesCreated: number; accounts: string[] };
+
+function shuffled<T>(items: readonly T[], random: () => number) {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const pick = Math.floor(random() * (index + 1));
+    [copy[index], copy[pick]] = [copy[pick], copy[index]];
+  }
+  return copy;
+}
+
+/**
+ * One run of the automated community workflow (app/api/social/automated-cycle).
+ *
+ * - Content: 1–3 random is_automated accounts each publish a feed post or a 24-hour Story from the curated templates in
+ *   official-social.mjs, skipping any template an automated account used in the last 48 hours.
+ * - Engagement: one automated account likes or comments on one recent post by a member. Only published, public,
+ *   non-circle posts by public (non-private) human accounts qualify; never an item that account already liked, saved,
+ *   reposted or commented on, never across a block, and never a follow or a DM.
+ * Everything is an ordinary row (records, social_details, actions, comments, social_notices) owned by the seeded account.
+ */
+export async function runAutomatedSocialCycle(random: () => number = Math.random): Promise<AutomatedCycleSummary> {
+  const summary: AutomatedCycleSummary = { postsCreated: 0, storiesCreated: 0, commentsCreated: 0, likesCreated: 0, accounts: [] };
+  const accounts = await dbAll<{ id: number; handle: string }>('SELECT id,handle FROM users WHERE is_automated=? ORDER BY id', [dbBool(true)]);
+  if (!accounts.length) return summary;
+  const at = now();
+  const recent = await dbAll<{ extra: unknown }>('SELECT r.extra FROM records r JOIN users u ON u.id=r.owner WHERE u.is_automated=? AND r.created>?', [dbBool(true), at - 48 * 3600]);
+  const used = new Set(recent.map(row => String(parseExtra(row.extra).template || '')).filter(Boolean));
+  const posts = shuffled(CYCLE_POST_TEMPLATES.filter(template => !used.has(template.key)), random);
+  const stories = shuffled(CYCLE_STORY_TEMPLATES.filter(template => !used.has(template.key)), random);
+  const db = officialSocialDb();
+
+  await dbTransaction(async () => {
+    for (const [index, author] of shuffled(accounts, random).slice(0, 1 + Math.floor(random() * 3)).entries()) {
+      const preferStory = random() < 0.35;
+      const story = preferStory ? stories.shift() : undefined;
+      const post = story ? undefined : posts.shift();
+      const fallbackStory = !story && !post ? stories.shift() : undefined;
+      const storyTemplate = story || fallbackStory;
+      if (storyTemplate) {
+        await insertOfficialRecord(db, Number(author.id), { body: storyTemplate.body, format: 'story', media: officialArtDataUri(author.handle, storyTemplate.art, 'story', at + index), created: at, template: storyTemplate.key });
+        summary.storiesCreated += 1;
+      } else if (post) {
+        const media = post.art ? officialArtDataUri(author.handle, post.art, 'post', at + index) : '';
+        await insertOfficialRecord(db, Number(author.id), { title: post.title, body: post.body, format: post.format || 'text', media, options: post.options, created: at, template: post.key });
+        summary.postsCreated += 1;
+      } else continue; // Every template was used in the last 48 hours.
+      summary.accounts.push(author.handle);
+    }
+  });
+
+  const engager = accounts[Math.floor(random() * accounts.length)];
+  const candidates = await dbAll<{ id: number; owner: number }>(
+    `SELECT r.id,r.owner FROM records r JOIN users o ON o.id=r.owner LEFT JOIN social_details d ON d.record_id=r.id
+     WHERE r.kind='post' AND r.state='published' AND r.visibility='public' AND r.created>? AND r.owner<>?
+       AND o.is_automated=? AND o.is_private=? AND d.circle_id IS NULL AND COALESCE(d.format,'text')<>'story'
+       AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.user_id=? AND a.record_id=r.id)
+       AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.owner=? AND c.record_id=r.id)
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=r.owner AND b.blocked_id=?) OR (b.user_id=? AND b.blocked_id=r.owner))
+     ORDER BY r.created DESC LIMIT 20`,
+    [at - 7 * 86400, engager.id, dbBool(false), dbBool(false), engager.id, engager.id, engager.id, engager.id]
+  );
+  const target = candidates.length ? candidates[Math.floor(random() * candidates.length)] : null;
+  if (target) {
+    const recentBodies = new Set((await dbAll<{ body: string }>('SELECT body FROM comments WHERE owner=? AND created>?', [engager.id, at - 48 * 3600])).map(row => String(row.body)));
+    const comment = random() < 0.5 ? shuffled(CYCLE_COMMENT_TEMPLATES.filter(body => !recentBodies.has(body)), random)[0] : undefined;
+    if (comment) {
+      await dbInsert('INSERT INTO comments(record_id,owner,body,created) VALUES(?,?,?,?)', [target.id, engager.id, comment, at]);
+      await createNotice(Number(target.owner), Number(engager.id), 'comment', Number(target.id));
+      summary.commentsCreated += 1;
+    } else {
+      await dbRun('INSERT INTO actions(user_id,record_id,kind,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [engager.id, target.id, 'like', at]);
+      await createNotice(Number(target.owner), Number(engager.id), 'like', Number(target.id));
+      summary.likesCreated += 1;
+    }
+    if (!summary.accounts.includes(engager.handle)) summary.accounts.push(engager.handle);
+  }
+  return summary;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Profile and post pages (/social/[handle], /social/post/[id]). Same tables and access rules as the feed:
+// automated and human accounts go through exactly the same code.
+
+/** Static segments under /social that shadow a handle of the same name. Profile links use /social/@handle for these. */
+export const RESERVED_SOCIAL_SEGMENTS = ['post', 'profile'] as const;
+
+/** A route's [account] / [handle] segment as a handle: decoded at most once (never throws), leading @ removed. */
+export function socialHandleParam(raw: string) {
+  let value = String(raw || '');
+  if (value.includes('%')) { try { value = decodeURIComponent(value); } catch { /* keep the raw segment */ } }
+  return value.trim().replace(/^@/, '').slice(0, 60);
+}
+
+/** Profile header payload: strips a leading @, matches case-insensitively, refuses reserved segments. Counts come from socialAccountPayload. */
+export async function getProfileByHandle(handle: string, viewer: UserRow | null) {
+  const clean = socialHandleParam(handle);
+  // Reserved: /social/post and /social/profile are pages, so these handles never resolve to a profile here.
+  // (Signup still accepts them; blocking them belongs in a separate lib/auth.ts pass.)
+  if (!clean || (RESERVED_SOCIAL_SEGMENTS as readonly string[]).includes(clean.toLowerCase())) return null;
+  await ensureDatabaseSchema();
+  const target = await dbGet('SELECT * FROM users WHERE LOWER(handle)=LOWER(?)', [clean]);
+  return target ? accountCard(target, viewer) : null;
+}
+
+/** Hydrate cards in batches: like/comment counts and liked state come from listRecords' single query, owners in one IN (...). */
+async function hydrateCards(viewer: UserRow | null, items: ReturnType<typeof recordOutput>[]) {
+  return withOwnerProfiles(await Promise.all(items.map(item => socialItemWithPoll(viewer, item))));
+}
+
+/** A member's published posts, newest first (keyset paging on id, like every other list here). */
+export async function getPostsByUser(userId: number, viewer: UserRow | null, limit = 18, before = 0, format: 'reel' | null = null) {
+  const result = await listRecords(viewer, { kinds: ['post', 'article', 'live'], ...(format === 'reel' ? { format: 'reel' } : { excludeFormat: 'story' }), owner: userId, scope: 'public', before, limit });
+  return { items: await hydrateCards(viewer, result.items), next: result.next, has_more: result.has_more, limit: result.limit };
+}
+
+type CommentWithAvatarRow = CommentRow;
+
+/** commentOutput() plus the commenter's avatar. */
+export function commentWithAvatar(row: CommentWithAvatarRow) {
+  const output = commentOutput(row);
+  return { ...output, author: { ...output.author, avatar: String(row.avatar_url || '') } };
+}
+
+// Compatibility export for the existing comments route; the serialized author no longer contains any badge field.
+export const commentWithBadge = commentWithAvatar;
+
+export const COMMENT_SELECT = 'SELECT m.id,m.record_id,m.body,m.created,m.owner,u.name,u.handle,u.avatar_url FROM comments m JOIN users u ON u.id=m.owner';
+
+/** One post (with the viewer's access rules) and its visible comments, oldest first, joined with each commenter. */
+export async function getPostById(postId: number, viewer: UserRow | null) {
+  const record = await findRecord(postId, viewer);
+  if (!record || record.kind !== 'post') return null;
+  const [item] = await hydrateCards(viewer, [record]);
+  const uid = Number(viewer?.id || 0);
+  const rows = await dbAll<CommentWithAvatarRow>(`${COMMENT_SELECT} WHERE m.record_id=? AND NOT m.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner)) ORDER BY m.id ASC LIMIT 200`, [record.id, uid, uid]);
+  return { ...item, comment_items: rows.map(commentWithAvatar) };
+}
+
+/**
+ * The composer's write path: createSocialRecord() (length limits, media ownership, @mention notices) plus the
+ * hydrated card, so the client can prepend it without reloading. Text posts need a title or a body.
+ */
+export async function createLivePost(user: UserRow, input: Parameters<typeof createSocialRecord>[1]) {
+  const format = String(input.format || 'text');
+  if (format === 'text' && !String(input.body ?? '').trim() && !String(input.title ?? '').trim()) throw new ApiError('Write something before posting.', 400);
+  const result = await createSocialRecord(user, input);
+  const record = result.state === 'published' ? await findRecord(result.id, user) : null;
+  const [item] = record ? await hydrateCards(user, [record]) : [null];
+  return { ...result, item };
 }

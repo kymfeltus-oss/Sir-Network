@@ -15,6 +15,7 @@ export type LiveGiftItem = {
   broadcastId: number;
   senderId: number;
   sender: string;
+  senderAvatar?: string;
   recipientId: number | null;
   giftId: string;
   giftName: string;
@@ -108,6 +109,7 @@ function normalizeGifts(value: unknown): LiveGiftItem[] {
       broadcastId: numberValue(row.broadcastId),
       senderId: numberValue(row.senderId ?? row.senderUserId),
       sender: textValue(row.sender, 'Viewer'),
+      senderAvatar: textValue(row.senderAvatar ?? row.avatarUrl ?? row.avatar),
       recipientId: row.recipientId == null ? null : numberValue(row.recipientId),
       giftId: textValue(row.giftId),
       giftName,

@@ -20,6 +20,49 @@
 .list span, .muted, .status { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .error { margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--rose); background: #3a1d28; color: #ffdce4; }
 .status { padding: 22px 0; }
+.catalog { display: grid; gap: 16px; margin: 18px 0; }
+.catalogHeader { display: flex; align-items: end; justify-content: space-between; gap: 18px; padding: 20px; border: 1px solid var(--line); background: #1b1b1d; }
+.catalogHeader h2 { margin: 7px 0; font-size: clamp(28px, 4vw, 48px); line-height: .95; letter-spacing: -.06em; }
+.catalogHeader p { max-width: 62ch; margin: 0; }
+.catalogCount { flex: 0 0 auto; padding: 8px 11px; border: 1px solid var(--citron); border-radius: 999px; color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.catalogSuccess { margin: 0; padding: 10px 13px; border-left: 3px solid var(--citron); background: #d8fa8214; color: var(--citron); font-size: 13px; }
+.catalogForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 20px; border: 1px solid var(--line); background: #19191b; }
+.catalogFormHeading { display: grid; grid-column: 1 / -1; gap: 6px; }
+.catalogFormHeading strong { font-size: 22px; letter-spacing: -.03em; }
+.catalogField { display: grid; gap: 7px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.catalogInput, .catalogTextarea { width: 100%; min-width: 0; border: 1px solid #ffffff2e; border-radius: 2px; background: #101012; color: var(--paper); padding: 11px 12px; font: inherit; font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; outline: none; }
+.catalogHint { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; line-height: 1.4; text-transform: none; }
+.catalogInput:focus, .catalogTextarea:focus { border-color: var(--citron); box-shadow: 0 0 0 2px #d8fa8228; }
+.catalogTextarea { resize: vertical; line-height: 1.45; }
+.catalogSource { display: grid; grid-template-columns: minmax(170px, .35fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+.catalogWide { grid-column: 1 / -1; }
+.catalogToggles { display: flex; flex-wrap: wrap; gap: 16px; }
+.catalogToggle { display: inline-flex; align-items: center; gap: 8px; color: var(--paper); font-size: 13px; }
+.catalogToggle input { width: 16px; height: 16px; accent-color: var(--citron); }
+.catalogActions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.catalogActions :global(.sir-btn) { display: inline-flex; align-items: center; gap: 7px; }
+.catalogList { display: grid; gap: 10px; }
+.catalogItem { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 15px; min-width: 0; padding: 13px; border: 1px solid var(--line); background: #1b1b1d; }
+.catalogThumb { display: grid; place-items: center; min-height: 98px; overflow: hidden; background: linear-gradient(135deg, #2d2029, #151518); color: var(--citron); font-size: 36px; font-weight: 900; }
+.catalogThumb img { width: 100%; height: 100%; object-fit: cover; }
+.catalogDetails { display: grid; gap: 9px; min-width: 0; }
+.catalogDetails p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.catalogItemTop { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.catalogItemTop > div:first-child { display: grid; gap: 5px; min-width: 0; }
+.catalogItemTop strong { overflow-wrap: anywhere; font-size: 17px; }
+.catalogItemTop span:not(.catalogBadge) { overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
+.catalogBadges { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.catalogBadge { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 999px; font-size: 9px; font-weight: 900; letter-spacing: .08em; white-space: nowrap; }
+.catalogBadgeActive { background: #d8fa8226; color: var(--citron); }
+.catalogBadgeHidden { background: #ffffff16; color: #bdbdc2; }
+.catalogBadgeFeatured { background: #ff416829; color: #ff8aa4; }
+.catalogSourceBadge { background: #ffffff14; color: #f2f2f2; }
+.catalogButtons { display: flex; flex-wrap: wrap; gap: 7px; }
+.catalogAction { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 6px 9px; border: 1px solid #ffffff2e; border-radius: 2px; background: #ffffff0a; color: var(--paper); cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
+.catalogAction:hover, .catalogAction:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+.catalogDanger:hover, .catalogDanger:focus-visible { border-color: var(--rose); color: var(--rose); }
+.catalogEmpty { display: grid; gap: 6px; padding: 22px; border: 1px dashed #ffffff35; color: var(--paper); }
+.catalogEmpty span { color: var(--muted); font-size: 13px; }
 
 @media (min-width: 1280px) {
   .main { grid-template-columns: 12rem minmax(0, 1fr); }
@@ -38,4 +81,12 @@
   .grid { grid-template-columns: 1fr; }
   .wide { grid-column: auto; }
   .panel, .notice { padding: 15px; }
+  .catalogHeader { display: grid; align-items: start; padding: 15px; }
+  .catalogForm { grid-template-columns: 1fr; padding: 15px; }
+  .catalogWide { grid-column: auto; }
+  .catalogSource { grid-template-columns: 1fr; }
+  .catalogItem { grid-template-columns: 1fr; }
+  .catalogThumb { min-height: 150px; }
+  .catalogItemTop { display: grid; }
+  .catalogBadges { justify-content: flex-start; }
 }

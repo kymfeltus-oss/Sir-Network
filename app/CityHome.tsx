@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav } from './_sir/SiteShell';
-import { canProduce, useSirSession } from './_sir/session';
+import { useSirSession } from './_sir/session';
+import CatalogVideoPlayer from './live/CatalogVideoPlayer';
 import styles from './EntryShell.module.css';
 
 type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number };
 type Channel = { id: number; name: string; handle: string; bio?: string; category?: string; followers?: number };
-type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string };
+type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string; playback_url?: string; poster_url?: string; source_type?: string };
 
 const socialViews = new Set(['feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels', 'circles', 'drafts', 'scheduling', 'polls']);
 const legacySocialViews: Record<string, string> = {
@@ -37,6 +38,7 @@ function legacyRoute(hash: string) {
 
 function mediaUrl(id: unknown) { const value = String(id || ''); return value.startsWith('http') || value.startsWith('/') ? value : `/api/social/media/${encodeURIComponent(value)}`; }
 function excerpt(value: unknown, length: number) { const text = String(value || '').trim(); return text.length > length ? `${text.slice(0, length)}…` : text; }
+function cleanTitle(value: unknown) { return String(value || '').trim().replace(/[.。]+$/, ''); }
 function formatOf(item: FeedItem) { return String(item.social?.format || item.extra?.format || 'post'); }
 function formatLabel(item: FeedItem) { const format = formatOf(item); return format === 'text' ? 'post' : format; }
 /** A post with a record id opens its detail page; without one it falls back to the Social view for its format. */
@@ -89,18 +91,14 @@ export default function CityHome() {
   }, []);
 
   const onAir = spotlight?.mode === 'live';
-  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
-  const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No provider-backed live video is active.';
+  const catalogPreview = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
+  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : catalogPreview ? 'CATALOG PREVIEW' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
+  const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : catalogPreview ? 'The live room is standing by. Playing the featured Live Hub catalog video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
   const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
-  const producer = canProduce(session.user);
   const venues: Array<[string, string]> = [
     ['/social?view=feed', 'The Social Strip'], ['/social?view=people', 'People'], ['/social?view=messages', 'Messages'], ['/social?view=activity', 'Activity'],
-    ['/social?view=stories', 'Stories'], ['/social?view=highlights', 'Highlights'], ['/social?view=reels', 'Reels'], ['/social?view=circles', 'Circles'],
-    ['/social?view=drafts', 'Drafts'], ['/social?view=scheduling', 'Scheduling'], ['/social?view=polls', 'Polls'],
-    ['/live', 'The live room'],
-    ...(producer ? [['/owner/cockpit', 'Production Hub'] as [string, string]] : []),
-    ...(session.user ? [] : [['/account?mode=login', 'Your world'] as [string, string]])
+    ['/social?view=stories', 'Stories'], ['/social?view=reels', 'Reels'], ['/live', 'The live room'],
   ];
 
   return (
@@ -165,10 +163,13 @@ export default function CityHome() {
             </div>
             <aside className={styles.liveScreen} aria-live="polite">
               <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
-              <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
+              {catalogPreview ? <div className={styles.liveFrame} aria-label={`Preview ${spotlight?.title || 'Live Hub catalog video'}`}>
+                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Live Hub catalog video'} />
+                <span className={`${styles.liveMode} ${styles.catalogMode}`}>CATALOG PREVIEW</span>
+              </div> : <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
                 <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>
                 <span className={`${styles.liveMode} ${onAir ? styles.onAir : ''}`}>{onAir ? 'LIVE NOW' : 'LIVE SCREEN'}</span>
-              </Link>
+              </Link>}
               <div className={styles.liveCopy}><strong>{spotlight?.title || 'The live room is standing by.'}</strong><span>{spotlight?.owner_name || 'SIR. NETWORK'}</span></div>
             </aside>
           </section>
@@ -185,12 +186,13 @@ export default function CityHome() {
               <div className={styles.records}>
                 {latest.slice(0, 6).map(item => {
                   const image = imageOf(item);
+                  const title = cleanTitle(item.title || item.body);
                   return (
                     <Link className={styles.record} key={item.id} href={routeFor(item)}>
-                      {image ? <img loading="lazy" src={image} alt="" /> : null}
+                      {image ? <img loading="lazy" src={image} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; event.currentTarget.parentElement?.classList.add(styles.recordImageFailed); }} /> : null}
                       <div className={styles.recordBody}>
                         <span className="sir-micro">{formatLabel(item)} /{item.owner_name || item.owner_handle || 'SIR. NETWORK'}</span>
-                        <h3>{excerpt(item.title || item.body, 80) || 'Untitled'}<span className="sir-dot">.</span></h3>
+                        <h3>{excerpt(title, 80) || 'Untitled'}<span className="sir-dot">.</span></h3>
                         {item.title && item.body ? <span className="sir-muted">{excerpt(item.body, 90)}</span> : null}
                       </div>
                     </Link>

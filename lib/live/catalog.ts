@@ -1,0 +1,250 @@
+import { ApiError } from '@/lib/http';
+import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
+
+export type LiveCatalogSourceType = 'mux' | 'youtube' | 'mp4' | 'hls';
+
+export type LiveCatalogVideo = {
+  id: number;
+  title: string;
+  category: string;
+  description: string;
+  durationLabel: string;
+  sourceType: LiveCatalogSourceType;
+  playbackUrl: string;
+  muxPlaybackId: string;
+  thumbnailUrl: string;
+  status: 'active' | 'hidden';
+  active: boolean;
+  featured: boolean;
+  archived: boolean;
+  sortOrder: number;
+  createdBy: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type LiveCatalogInput = {
+  title?: unknown;
+  category?: unknown;
+  description?: unknown;
+  durationLabel?: unknown;
+  source?: unknown;
+  sourceType?: unknown;
+  playbackUrl?: unknown;
+  muxPlaybackId?: unknown;
+  thumbnailUrl?: unknown;
+  status?: unknown;
+  active?: unknown;
+  featured?: unknown;
+  archived?: unknown;
+  sortOrder?: unknown;
+  createdBy?: unknown;
+};
+
+type CatalogRow = DbRow & {
+  id: number;
+  title: string;
+  category: string;
+  description: string;
+  duration_label?: string | null;
+  source_type?: string | null;
+  playback_url: string;
+  mux_playback_id: string;
+  thumbnail_url: string;
+  status: string;
+  featured: unknown;
+  archived: unknown;
+  is_featured?: unknown;
+  is_active?: unknown;
+  sort_order: number;
+  created_by: number | null;
+  created_at: number;
+  updated_at: number;
+};
+
+function booleanValue(value: unknown) {
+  return value === true || value === 1 || value === '1' || value === 'true' || value === 't';
+}
+
+function cleanText(value: unknown, field: string, max: number, required = false) {
+  if (value === undefined && !required) return '';
+  if (typeof value !== 'string') throw new ApiError(`${field} must be text.`, 400);
+  const clean = value.trim();
+  if (required && !clean) throw new ApiError(`${field} is required.`, 400);
+  if (clean.length > max) throw new ApiError(`${field} is too long.`, 400);
+  return clean;
+}
+
+function cleanBoolean(value: unknown, field: string, fallback: boolean) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'boolean') throw new ApiError(`${field} must be boolean.`, 400);
+  return value;
+}
+
+function cleanSortOrder(value: unknown, fallback: number) {
+  if (value === undefined) return fallback;
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 0 || number > 100_000) throw new ApiError('Sort order must be a whole number between 0 and 100000.', 400);
+  return number;
+}
+
+function cleanUrl(value: unknown, field: string, required = false) {
+  const clean = cleanText(value, field, 2000, required);
+  if (!clean) return '';
+  if (clean.startsWith('/')) {
+    if (clean.startsWith('//')) throw new ApiError(`${field} must be a local path or HTTPS URL.`, 400);
+    return clean;
+  }
+  let parsed: URL;
+  try { parsed = new URL(clean); } catch { throw new ApiError(`${field} must be a valid HTTPS URL or local path.`, 400); }
+  if (parsed.protocol !== 'https:' || !parsed.hostname) throw new ApiError(`${field} must use HTTPS.`, 400);
+  return parsed.toString();
+}
+
+function cleanMuxPlaybackId(value: unknown) {
+  const clean = cleanText(value, 'Mux Playback ID', 240);
+  if (!clean) return '';
+  if (!/^[a-zA-Z0-9_-]+$/.test(clean)) throw new ApiError('Mux Playback ID contains unsupported characters.', 400);
+  return clean;
+}
+
+function youtubeId(value: string) {
+  const iframeSource = value.match(/<iframe[\s\S]*?\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
+  const candidate = iframeSource || value.trim();
+  if (/^[a-zA-Z0-9_-]{6,20}$/.test(candidate)) return candidate;
+  try {
+    const parsed = new URL(candidate.startsWith('//') ? `https:${candidate}` : candidate);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') return parsed.pathname.split('/').filter(Boolean)[0] || null;
+    if (host !== 'youtube.com' && host !== 'm.youtube.com' && host !== 'youtube-nocookie.com') return null;
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments[0] === 'watch') return parsed.searchParams.get('v');
+    if (['embed', 'shorts', 'live'].includes(segments[0] || '')) return segments[1] || null;
+    return segments[0] || null;
+  } catch { return null; }
+}
+
+function validYoutubeId(value: string | null) {
+  return value && /^[a-zA-Z0-9_-]{6,20}$/.test(value) ? value : null;
+}
+
+function muxIdFromUrl(value: string) {
+  try {
+    const parsed = new URL(value);
+    if (!['stream.mux.com', 'mux.com', 'www.mux.com'].includes(parsed.hostname.toLowerCase())) return '';
+    return parsed.pathname.split('/').filter(Boolean)[0]?.replace(/\.m3u8$/i, '') || '';
+  } catch { return ''; }
+}
+
+function normalizedSource(input: LiveCatalogInput, existing?: CatalogRow) {
+  const hasSourceInput = input.source !== undefined || input.playbackUrl !== undefined || input.muxPlaybackId !== undefined;
+  if (!hasSourceInput && existing) {
+    const legacyType = String(existing.source_type || '');
+    const inferredType = legacyType === 'mux' || legacyType === 'youtube' || legacyType === 'mp4' || legacyType === 'hls'
+      ? legacyType
+      : existing.mux_playback_id ? 'mux' : /\.m3u8(?:[?#]|$)/i.test(existing.playback_url) ? 'hls' : 'mp4';
+    return { sourceType: inferredType as LiveCatalogSourceType, playbackUrl: String(existing.playback_url || ''), muxPlaybackId: String(existing.mux_playback_id || '') };
+  }
+
+  const source = input.source !== undefined
+    ? cleanText(input.source, 'Source', 4000, true)
+    : input.muxPlaybackId !== undefined
+      ? cleanMuxPlaybackId(input.muxPlaybackId)
+      : cleanText(input.playbackUrl, 'Video URL', 2000, true);
+  const requestedType = input.sourceType === undefined ? '' : cleanText(input.sourceType, 'Source type', 20, true);
+  if (requestedType && !['mux', 'youtube', 'mp4', 'hls'].includes(requestedType)) throw new ApiError('Source type must be mux, youtube, mp4, or hls.', 400);
+
+  const plainPlaybackId = /^[a-zA-Z0-9_-]{6,20}$/.test(source);
+  const muxPlaybackId = input.muxPlaybackId !== undefined ? cleanMuxPlaybackId(input.muxPlaybackId) : muxIdFromUrl(source) || ((requestedType === 'mux' || !requestedType) && plainPlaybackId ? cleanMuxPlaybackId(source) : '');
+  if (muxPlaybackId) {
+    if (requestedType && requestedType !== 'mux') throw new ApiError('Mux sources must use source type mux.', 400);
+    return { sourceType: 'mux' as const, playbackUrl: `https://stream.mux.com/${encodeURIComponent(muxPlaybackId)}.m3u8`, muxPlaybackId };
+  }
+
+  const parsedYoutubeId = validYoutubeId(youtubeId(source)) && (!plainPlaybackId || requestedType === 'youtube') ? validYoutubeId(youtubeId(source)) : null;
+  if (parsedYoutubeId) {
+    if (requestedType && requestedType !== 'youtube') throw new ApiError('YouTube sources must use source type youtube.', 400);
+    return { sourceType: 'youtube' as const, playbackUrl: `https://youtube.com/${parsedYoutubeId}`, muxPlaybackId: '' };
+  }
+
+  const playbackUrl = cleanUrl(source, 'Video URL', true);
+  const inferredType: LiveCatalogSourceType = /\.m3u8(?:[?#]|$)/i.test(playbackUrl) ? 'hls' : 'mp4';
+  if (requestedType && requestedType !== inferredType) throw new ApiError(`This source resolves to ${inferredType}; update the source type or URL.`, 400);
+  return { sourceType: inferredType, playbackUrl, muxPlaybackId: '' };
+}
+
+function rowOutput(row: CatalogRow): LiveCatalogVideo {
+  const muxPlaybackId = String(row.mux_playback_id || '');
+  const playbackUrl = String(row.playback_url || '') || (muxPlaybackId ? `https://stream.mux.com/${encodeURIComponent(muxPlaybackId)}.m3u8` : '');
+  const archived = booleanValue(row.archived);
+  const active = row.is_active == null ? String(row.status) === 'active' && !archived : booleanValue(row.is_active) && !archived;
+  const featured = row.is_featured == null ? booleanValue(row.featured) : booleanValue(row.is_featured);
+  const storedType = String(row.source_type || '');
+  const sourceType = storedType === 'mux' || storedType === 'youtube' || storedType === 'mp4' || storedType === 'hls'
+    ? storedType
+    : muxPlaybackId ? 'mux' : /youtube\.com|youtu\.be/i.test(playbackUrl) ? 'youtube' : /\.m3u8(?:[?#]|$)/i.test(playbackUrl) ? 'hls' : 'mp4';
+  return {
+    id: Number(row.id), title: String(row.title || ''), category: String(row.category || 'Culture'), description: String(row.description || ''),
+    durationLabel: String(row.duration_label || ''), sourceType, playbackUrl, muxPlaybackId, thumbnailUrl: String(row.thumbnail_url || ''),
+    status: active ? 'active' : 'hidden', active, featured: featured && active, archived, sortOrder: Number(row.sort_order || 0),
+    createdBy: row.created_by == null ? null : Number(row.created_by), createdAt: Number(row.created_at || 0), updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+async function readVideo(id: number) { return dbGet<CatalogRow>('SELECT * FROM live_catalog_videos WHERE id=?', [id]); }
+
+export async function listLiveCatalogVideos({ includeDrafts = false }: { includeDrafts?: boolean } = {}) {
+  await ensureDatabaseSchema();
+  const rows = includeDrafts
+    ? await dbAll<CatalogRow>('SELECT * FROM live_catalog_videos ORDER BY is_featured DESC,sort_order ASC,id DESC')
+    : await dbAll<CatalogRow>('SELECT * FROM live_catalog_videos WHERE is_active=? AND archived=? ORDER BY is_featured DESC,sort_order ASC,id DESC', [dbBool(true), dbBool(false)]);
+  return rows.map(rowOutput);
+}
+
+function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
+  const title = input.title === undefined && existing ? String(existing.title) : cleanText(input.title, 'Title', 160, true);
+  const category = input.category === undefined && existing ? String(existing.category || 'Culture') : cleanText(input.category, 'Category', 80, true);
+  const description = input.description === undefined && existing ? String(existing.description || '') : cleanText(input.description, 'Description', 2000);
+  const durationLabel = input.durationLabel === undefined && existing ? String(existing.duration_label || '') : cleanText(input.durationLabel, 'Duration', 24);
+  const source = normalizedSource(input, existing);
+  let thumbnailUrl = input.thumbnailUrl === undefined && existing ? String(existing.thumbnail_url || '') : cleanUrl(input.thumbnailUrl, 'Thumbnail URL');
+  if (!thumbnailUrl && source.sourceType === 'youtube') {
+    const id = validYoutubeId(youtubeId(source.playbackUrl));
+    if (id) thumbnailUrl = `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
+  }
+  const existingActive = existing ? (existing.is_active == null ? String(existing.status) === 'active' && !booleanValue(existing.archived) : booleanValue(existing.is_active)) : false;
+  const requestedStatus = input.status === undefined ? (input.active === undefined ? (existingActive ? 'active' : 'hidden') : cleanBoolean(input.active, 'Published', existingActive) ? 'active' : 'hidden') : cleanText(input.status, 'Status', 20, true);
+  if (!['active', 'hidden'].includes(requestedStatus)) throw new ApiError('Status must be active or hidden.', 400);
+  const archived = cleanBoolean(input.archived, 'Archived', existing ? booleanValue(existing.archived) : false);
+  const featured = cleanBoolean(input.featured, 'Featured', existing ? booleanValue(existing.is_featured == null ? existing.featured : existing.is_featured) : false) && requestedStatus === 'active' && !archived;
+  return { title, category, description, durationLabel, thumbnailUrl, ...source, status: archived ? 'hidden' : requestedStatus, active: requestedStatus === 'active' && !archived, featured, archived, sortOrder: cleanSortOrder(input.sortOrder, existing ? Number(existing.sort_order || 0) : 0), createdBy: input.createdBy === undefined ? (existing?.created_by == null ? null : Number(existing.created_by)) : Number(input.createdBy) || null };
+}
+
+export async function createLiveCatalogVideo(input: LiveCatalogInput) {
+  await ensureDatabaseSchema();
+  const clean = normalizedInput(input); const timestamp = Math.floor(Date.now() / 1000);
+  return dbTransaction(async () => {
+    if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE is_featured=?', [dbBool(false), dbBool(false), timestamp, dbBool(true)]);
+    const id = await dbInsert('INSERT INTO live_catalog_videos(title,description,category,source_type,playback_url,mux_playback_id,thumbnail_url,duration_label,is_featured,is_active,status,featured,archived,sort_order,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.createdBy, timestamp, timestamp]);
+    const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be created.', 500); return rowOutput(row);
+  });
+}
+
+export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput) {
+  await ensureDatabaseSchema();
+  if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
+  const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
+  const clean = normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
+  return dbTransaction(async () => {
+    if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
+    await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, timestamp, id]);
+    const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be updated.', 500); return rowOutput(row);
+  });
+}
+
+export async function deleteLiveCatalogVideo(id: number) {
+  await ensureDatabaseSchema();
+  if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
+  const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
+  await dbRun('DELETE FROM live_catalog_videos WHERE id=?', [id]); return { deleted: true, id };
+}

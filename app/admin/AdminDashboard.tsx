@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import { canAdmin, useSirSession } from '../_sir/session';
 import OwnerProductionSideMenu from '../../components/owner/OwnerProductionSideMenu';
+import LiveHubCatalog from './LiveHubCatalog';
 import styles from './Admin.module.css';
 
 type AdminRow = {
@@ -103,6 +104,7 @@ export default function AdminDashboard() {
         <div className={styles.metric}><span>Reports</span><strong>{snapshot?.reports.length ?? '—'}</strong></div>
         <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
+      <LiveHubCatalog />
       <div className={styles.grid}>
         <section className={styles.panel} aria-labelledby="reports-title">
           <div><span className={styles.eyebrow}>MODERATION</span><h2 id="reports-title">Content reports</h2></div>

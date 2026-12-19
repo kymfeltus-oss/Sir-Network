@@ -18,6 +18,7 @@ function contentSecurityPolicy(production: boolean) {
     "img-src 'self' data: https:",
     "media-src 'self' https: blob:",
     "connect-src 'self' https://stream.mux.com https://*.mux.com",
+    "frame-src 'self' https://youtube.com https://www.youtube.com https://youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

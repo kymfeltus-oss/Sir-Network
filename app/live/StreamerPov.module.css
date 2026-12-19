@@ -1,9 +1,5 @@
 /* The players' unmute pill sits under the top actions. */
 .pov { --unmute-top: calc(max(18px, env(safe-area-inset-top)) + 46px); --unmute-right: max(20px, env(safe-area-inset-right)); position: fixed; inset: 0; z-index: 80; width: 100vw; height: 100dvh; overflow: hidden; background: #050505; color: #fff; font-family: Arial, sans-serif; }
-.pov::before { position: absolute; inset: 0; z-index: 3; content: ''; pointer-events: none; background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png'); mix-blend-mode: screen; }
-/* No z-index: the players' unmute pill and status note must stack above the shade, not inside a layer under it. */
-.videoLayer { position: absolute; inset: 0; width: 100%; height: 100%; }
-.videoLayer > * { width: 100%; height: 100%; }
 .videoShade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, #000b 0, transparent 24%, transparent 58%, #000c 100%); }
 .offline { display: grid; place-content: center; gap: 12px; width: 100%; height: 100%; padding: 24px; background: radial-gradient(circle at 50% 40%, #242424, #060606 68%); text-align: center; }
 .offline strong { font-size: clamp(18px, 3vw, 34px); letter-spacing: .16em; }
@@ -47,8 +43,4 @@ button.supportSummary:hover, button.supportSummary:focus-visible { border-color:
   .exitButton { width: 36px; justify-content: center; padding: 0; }
   .supportSummary { max-width: calc(100vw - 24px); }
   .supportSummary strong { font-size: 10px; }
-}
-
-@media (max-width: 700px) {
-  .pov::before { background-image: url('/assets/sir-network-neon-live-frame-mobile.png'); }
 }

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
 import styles from "./LiveRoom.module.css";
+import frameStyles from "./StreamFrame.module.css";
 import CatalogVideoPlayer from "./CatalogVideoPlayer";
 import DirectCameraViewer from "./players/DirectCameraViewer";
 import HlsViewer from "./players/HlsViewer";
@@ -188,10 +189,12 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
     return <main className={styles.liveStage} ref={stageRef} id="main" aria-labelledby="live-title">
-      <div className={styles.liveVideo} id="live-stage">
-        {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
+      <div className={frameStyles.canvas} id="live-stage">
+        <div className={`${styles.liveVideo} ${frameStyles.video}`}>
+          {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
+        </div>
+        <div className={styles.liveShade} aria-hidden="true" />
       </div>
-      <div className={styles.liveShade} aria-hidden="true" />
       {graphicsNotice}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
       <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} checkoutReturn={checkoutReturn} />

@@ -11,6 +11,7 @@ import LiveChatOverlay, { chatNoticeClassName } from './overlay/LiveChatOverlay'
 import LiveGiftDrawer from './overlay/LiveGiftDrawer';
 import { useLiveFeed } from './overlay/useLiveFeed';
 import styles from './StreamerPov.module.css';
+import frameStyles from './StreamFrame.module.css';
 
 type StreamerPovProps = {
   live: boolean;
@@ -63,8 +64,10 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
       : null;
 
   return <main className={styles.pov} aria-label="Streamer point of view">
-    <div className={styles.videoLayer}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
-    <div className={styles.videoShade} aria-hidden="true" />
+    <div className={frameStyles.canvas}>
+      <div className={frameStyles.video}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
+      <div className={styles.videoShade} aria-hidden="true" />
+    </div>
     {live ? <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
 
     <header className={styles.topBar}>

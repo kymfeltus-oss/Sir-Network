@@ -1,0 +1,62 @@
+/* Shared presentation layer for the viewer and broadcaster stream screens. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: min(100%, calc(100dvh * 16 / 9));
+  height: min(100%, calc(100vw * 9 / 16));
+  margin: auto;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+}
+
+.canvas::before {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  content: '';
+  pointer-events: none;
+  background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png');
+  mix-blend-mode: screen;
+}
+
+.video {
+  position: absolute;
+  inset: 12.8% .8% 10.4%;
+  z-index: 1;
+  display: grid;
+  overflow: hidden;
+  border-radius: 4% / 8%;
+}
+
+.video > * {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (max-width: 700px) {
+  .canvas {
+    width: min(100%, calc(100dvh * 9 / 16));
+    height: min(100%, calc(100vw * 16 / 9));
+    aspect-ratio: 9 / 16;
+  }
+
+  .canvas::before {
+    background-image: url('/assets/sir-network-neon-live-frame-mobile.png');
+  }
+
+  .video {
+    inset: 9.2% .15% 5.1%;
+    border-radius: 4% / 3%;
+  }
+}

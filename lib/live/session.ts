@@ -325,9 +325,9 @@ export async function endActiveLiveSession(actorEmail: string) {
    clears the publisher session and ends the live session, so viewers never sit in an ON AIR room with no camera.
    Called from the reads viewers poll (status, feed, camera channel). Once lapsed, a lease cannot be renewed, so this
    cannot race the owner's heartbeat; the WHERE clause only guards against a new session created in the meantime. */
-export async function endLapsedBrowserCameraBroadcast(): Promise<void> {
+export async function endLapsedBrowserCameraBroadcast(force = false): Promise<void> {
   const nowMs = Date.now();
-  if (nowMs - lastLeaseCheck < LEASE_CHECK_INTERVAL_MS) return;
+  if (!force && nowMs - lastLeaseCheck < LEASE_CHECK_INTERVAL_MS) return;
   lastLeaseCheck = nowMs;
   const state = await ensureLiveState();
   if (state.publish_mode !== "browser_camera" || !state.publisher_session_id) return;

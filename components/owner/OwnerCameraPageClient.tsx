@@ -24,6 +24,7 @@ export default function OwnerCameraPageClient() {
             const response = await fetch("/api/owner/publisher/session", {
               method: "POST",
               credentials: "include",
+              cache: "no-store",
             });
             const data = (await response.json().catch(() => ({}))) as {
               session?: OwnerPublisherSession;
@@ -46,7 +47,15 @@ export default function OwnerCameraPageClient() {
           throw new Error(data.error ?? "Unable to create publisher session.");
         }
 
-        if (!cancelled && data.session) setSession(data.session);
+        if (!cancelled && data.session) {
+          setSession(data.session);
+          if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+            const channel = new BroadcastChannel("sir-owner-broadcast-state");
+            channel.postMessage({ type: "publisher-session-updated" });
+            channel.close();
+          }
+          window.dispatchEvent(new Event("owner-camera-session-updated"));
+        }
       } catch (sessionError) {
         sessionRequestRef.current = null;
         if (!cancelled) {

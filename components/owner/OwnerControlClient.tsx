@@ -79,7 +79,16 @@ export default function OwnerControlClient() {
   useEffect(() => {
     void loadSnapshot();
     const intervalId = window.setInterval(() => void loadSnapshot(true), POLL_MS);
-    return () => window.clearInterval(intervalId);
+    const refreshFromCameraPage = () => void loadSnapshot(true);
+    window.addEventListener("owner-camera-session-updated", refreshFromCameraPage);
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("sir-owner-broadcast-state") : null;
+    channel?.addEventListener("message", refreshFromCameraPage);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("owner-camera-session-updated", refreshFromCameraPage);
+      channel?.removeEventListener("message", refreshFromCameraPage);
+      channel?.close();
+    };
   }, [loadSnapshot]);
 
   const runPreflight = useCallback(

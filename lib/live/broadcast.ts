@@ -69,12 +69,23 @@ export async function buildPreflight(mode: GoLiveMode): Promise<PreflightCheck[]
 
   if (mode === "browser_camera") {
     const expires = state.publisher_session_expires_at ?? 0;
-    const ready = Boolean(state.publisher_session_id && state.publisher_channel && state.publish_status === "publishing" && expires > Date.now());
+    const sessionReady = Boolean(state.publisher_session_id && state.publisher_channel && expires > Date.now());
+    const cameraConnected = sessionReady && state.publish_status === "publishing";
     checks.push({
       id: "camera-session",
       label: "Browser camera session",
-      status: ready ? "pass" : "fail",
-      detail: ready ? "An active owner camera session is connected." : "Create and connect an owner camera session first.",
+      status: sessionReady ? "pass" : "fail",
+      detail: sessionReady
+        ? cameraConnected
+          ? "An active owner camera session is connected."
+          : "An active owner camera session is ready; connect the camera before going live."
+        : "Create and connect an owner camera session first.",
+    });
+    checks.push({
+      id: "camera-feed",
+      label: "Browser camera feed",
+      status: cameraConnected ? "pass" : "fail",
+      detail: cameraConnected ? "The browser camera is publishing." : "Start the browser camera so the feed can connect before going live.",
     });
     checks.push({
       id: "signaling",
@@ -134,6 +145,9 @@ export async function runGoLive(mode: GoLiveMode, actor: string): Promise<{ ok: 
   if (state.is_live) return { ok: false, state, message: "Broadcast is already live." };
   const { checks, blocked } = await runPreflight(mode);
   if (blocked) return { ok: false, state, message: checks.filter((check) => check.status === "fail").map((check) => check.detail).join(" ") };
+  if (mode === "browser_camera" && state.publish_status !== "publishing") {
+    return { ok: false, state, message: "Connect the browser camera before starting the broadcast." };
+  }
 
   const primary = configuredPrimary(state);
   const backup = configuredBackup(state);
@@ -208,6 +222,10 @@ export async function switchFeed(source: "primary" | "backup", actor: string): P
 }
 
 export async function createPublisherSession(actor: string): Promise<{ session: OwnerPublisherSession | null; state: LiveStreamState; error: string | null }> {
+  // A phone can reopen the publisher after a tab was suspended. Force the lease check here so an expired
+  // browser-camera broadcast is ended before the new owner session is issued. Active external broadcasts still
+  // remain protected by the is_live guard below.
+  await endLapsedBrowserCameraBroadcast(true);
   const state = await ensureLiveState();
   if (state.is_live) return { session: null, state, error: "End the active broadcast before creating a camera session." };
   const sessionId = randomUUID();

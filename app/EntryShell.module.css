@@ -75,7 +75,8 @@
 .liveTopline, .liveCopy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .liveTopline { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .12em; }
 .liveStatus { color: var(--rose); }
-.liveFrame { position: relative; display: block; width: auto; height: min(330px, 56.25vw); margin-inline: auto; aspect-ratio: 9 / 16; overflow: hidden; background: #101014; border: 1px solid #ffffff45; border-radius: 4px; box-shadow: 0 24px 52px #0008, inset 0 0 44px #000b; text-decoration: none; }
+.liveFrame { position: relative; display: block; width: min(100%, 600px); margin-inline: auto; aspect-ratio: 16 / 9; overflow: hidden; background: #101014; border: 1px solid #ffffff45; border-radius: 4px; box-shadow: 0 24px 52px #0008, inset 0 0 44px #000b; text-decoration: none; }
+.liveFrame::before { position: absolute; inset: 0; z-index: 4; content: ''; pointer-events: none; background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png'); mix-blend-mode: screen; }
 .liveFrame:hover { border-color: var(--rose); }
 .liveFrame > div { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
 .liveFrame > div video, .liveFrame > div iframe { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -152,6 +153,8 @@
   .index { top: 10px; right: 10px; font-size: 9px; }
   .stageCopy :global(.sir-btn) { padding: 9px 12px; font-size: 12px; }
   .heroJoin { min-height: 58px !important; padding-inline: 23px !important; font-size: 14px; }
+  .liveFrame { width: min(100%, 240px); aspect-ratio: 9 / 16; }
+  .liveFrame::before { background-image: url('/assets/sir-network-neon-live-frame-mobile.png'); }
   .districts { grid-template-columns: 1.08fr 1fr 1fr; gap: 5px; }
   .sign { gap: 12px; min-height: 102px; padding: 9px; }
   .sign strong { max-width: 100%; font-size: clamp(20px, 6vw, 29px); }

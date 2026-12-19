@@ -216,7 +216,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
         {checkoutReturn ? <p className={`${styles.checkoutNotice} ${checkoutReturn.tone === "error" ? styles.checkoutError : ""}`} role="status">{checkoutReturn.message}</p> : null}
         <div className={styles.layout}>
           <section className={styles.panel} id="live-stage">
-            <div ref={heroStageRef} className={styles.playerViewport}>
+            <div ref={heroStageRef} className={`${styles.playerViewport} ${styles.neonVideoFrame}`}>
               {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>{catalogVideos.length ? "Choose a Live Hub video." : "Live is happening here."}</strong><span>{loadError || (state ? "No active catalog video is configured." : "Checking live state…")}</span><Link className={styles.hubAction} href="/live">Open Live Hub</Link></div></div></div>}
               {graphicsNotice}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}

@@ -42,9 +42,10 @@
 .catalogInput[aria-invalid='true'] { border-color: var(--rose); }
 /* Thumbnail: 16:9 preview beside the optional override URL and the upload. */
 .catalogThumbnail { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); align-items: start; gap: 14px; }
-.catalogThumbnailPreview { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; padding: 8px; border: 1px solid #ffffff2e; background: linear-gradient(135deg, #2d2029, #151518); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-align: center; text-transform: none; }
+.catalogThumbnailPreview { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; padding: 8px; border: 1px solid #ffffff2e; background: linear-gradient(135deg, #2d2029, #151518); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-align: center; text-transform: none; }
 .catalogThumbnailPreview:has(img) { padding: 0; }
-.catalogThumbnailPreview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.catalogThumbnailPreview img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.catalogThumbnailBadge { position: absolute; top: 6px; left: 6px; padding: 3px 6px; background: #000000c7; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .03em; }
 .catalogThumbnailControls { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; }
 .catalogThumbnailControls > .catalogField { width: 100%; }
 .catalogToggles { display: flex; flex-wrap: wrap; gap: 16px; }

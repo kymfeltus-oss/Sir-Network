@@ -1,7 +1,7 @@
 import { ApiError } from '@/lib/http';
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
 import { catalogMediaIdFromUrl, catalogMediaUrl } from '@/lib/live/catalog-media';
-import { INVALID_YOUTUBE_URL_MESSAGE, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, resolveYoutubeThumbnail, youtubeVideoId } from '@/lib/live/youtube';
+import { INVALID_YOUTUBE_URL_MESSAGE, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, resolveYoutubeThumbnail, youtubeIdFromPlaybackUrl, youtubePlaybackUrl, youtubeVideoId } from '@/lib/live/youtube';
 
 export type LiveCatalogSourceType = 'mux' | 'youtube' | 'mp4' | 'hls';
 
@@ -122,18 +122,15 @@ function cleanMuxPlaybackId(value: unknown) {
 }
 
 /**
- * The best existing thumbnail for a YouTube video (maxresdefault, then sddefault, then hqdefault), checked with
- * HEAD requests to img.youtube.com: no API key involved. If YouTube can't be reached, hqdefault is used at once.
+ * The best thumbnail that actually exists for a YouTube video: maxresdefault, then sddefault, then hqdefault,
+ * checked with HEAD requests to i.ytimg.com (no API key). If YouTube can't be reached, hqdefault is used at once.
  */
-async function generatedYoutubeThumbnail(id: string) {
-  let unreachable = false;
+export async function findYoutubeThumbnail(id: string) {
   return resolveYoutubeThumbnail(id, async (url) => {
-    if (unreachable) return false;
     try {
       return (await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2500) })).ok;
     } catch {
-      unreachable = true;
-      return false;
+      return null;
     }
   });
 }
@@ -174,7 +171,7 @@ function normalizedSource(input: LiveCatalogInput, existing?: CatalogRow) {
   const parsedYoutubeId = youtubeVideoId(source, { allowBareId: requestedType === 'youtube' });
   if (parsedYoutubeId) {
     if (requestedType && requestedType !== 'youtube') throw new ApiError('YouTube sources must use source type youtube.', 400);
-    return { sourceType: 'youtube' as const, playbackUrl: `https://youtube.com/${parsedYoutubeId}`, muxPlaybackId: '' };
+    return { sourceType: 'youtube' as const, playbackUrl: youtubePlaybackUrl(parsedYoutubeId), muxPlaybackId: '' };
   }
   // A YouTube link with no video in it (a channel, playlist or mistyped link) is never saved as a plain video URL.
   if (requestedType === 'youtube' || looksLikeYoutubeLink(source)) throw new ApiError(INVALID_YOUTUBE_URL_MESSAGE, 400);
@@ -233,13 +230,15 @@ async function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
   const description = input.description === undefined && existing ? String(existing.description || '') : cleanText(input.description, 'Description', 2000);
   const durationLabel = input.durationLabel === undefined && existing ? String(existing.duration_label || '') : cleanText(input.durationLabel, 'Duration', 24);
   const source = normalizedSource(input, existing);
-  let thumbnailUrl = input.thumbnailUrl === undefined && existing ? String(existing.thumbnail_url || '') : cleanUrl(input.thumbnailUrl, 'Thumbnail URL');
+  const thumbnailProvided = input.thumbnailUrl !== undefined;
+  let thumbnailUrl = !thumbnailProvided && existing ? String(existing.thumbnail_url || '') : cleanUrl(input.thumbnailUrl, 'Thumbnail URL');
   if (source.sourceType === 'youtube') {
-    // The admin form normally sends the generated thumbnail; this covers a blank field, other API callers, and a
-    // generated thumbnail left over from a different video. A custom (non-YouTube) thumbnail is always kept.
-    const id = youtubeVideoId(source.playbackUrl);
-    const current = parseYoutubeThumbnailUrl(thumbnailUrl);
-    if (id && (!thumbnailUrl || (current && current.id !== id))) thumbnailUrl = await generatedYoutubeThumbnail(id);
+    // A blank thumbnail gets the best one YouTube has. A thumbnail the caller sent is always kept (it may be a
+    // custom override). A saved one carried over unchanged is replaced only if it is the generated thumbnail of
+    // a different video, which means the source link changed.
+    const id = youtubeIdFromPlaybackUrl(source.playbackUrl);
+    const carriedOver = !thumbnailProvided ? parseYoutubeThumbnailUrl(thumbnailUrl) : null;
+    if (id && (!thumbnailUrl || (carriedOver && carriedOver.id !== id))) thumbnailUrl = (await findYoutubeThumbnail(id)).url;
   }
   const existingActive = existing ? (existing.is_active == null ? String(existing.status) === 'active' && !booleanValue(existing.archived) : booleanValue(existing.is_active)) : false;
   const requestedStatus = input.status === undefined ? (input.active === undefined ? (existingActive ? 'active' : 'hidden') : cleanBoolean(input.active, 'Published', existingActive) ? 'active' : 'hidden') : cleanText(input.status, 'Status', 20, true);

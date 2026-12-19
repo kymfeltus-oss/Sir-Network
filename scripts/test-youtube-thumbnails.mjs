@@ -1,5 +1,5 @@
 // Tests for lib/live/youtube.ts: YouTube video IDs from pasted links, and the thumbnail size priority.
-// Run: npm run test:youtube   (add SIR_TEST_NETWORK=1 to also check real thumbnails on img.youtube.com)
+// Run: npm run test:youtube   (add SIR_TEST_NETWORK=1 to also check real thumbnails on i.ytimg.com)
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import {
@@ -7,9 +7,12 @@ import {
   looksLikeYoutubeLink,
   parseYoutubeThumbnailUrl,
   resolveYoutubeThumbnail,
+  youtubeIdFromPlaybackUrl,
+  youtubePlaybackUrl,
   youtubeThumbnailCandidates,
   youtubeThumbnailUrl,
   youtubeVideoId,
+  youtubeWatchUrl,
 } from '../lib/live/youtube.ts';
 
 const ID = 'dMFPfphEu7k';
@@ -44,11 +47,13 @@ const validLinks = [
   `//www.youtube.com/embed/${ID}`,
   `<iframe width="560" height="315" src="https://www.youtube.com/embed/${ID}?si=xyz" title="YouTube video player" allowfullscreen></iframe>`,
   `  https://youtu.be/${ID}  `,
-  `https://youtube.com/${ID}`, // the form the catalog stores
 ];
 for (const link of validLinks) check(`valid: ${link}`, () => assert.equal(youtubeVideoId(link), ID, link));
 
-check('IDs with - and _ are kept exactly', () => assert.equal(youtubeVideoId('https://youtu.be/a-B_c1D2e3F?si=x'), 'a-B_c1D2e3F'));
+check('IDs with - and _ are kept exactly', () => {
+  assert.equal(youtubeVideoId('https://youtu.be/a-B_c1D2e3F?si=x'), 'a-B_c1D2e3F');
+  assert.equal(youtubeVideoId('https://www.youtube.com/watch?v=_o44fUbAv9I&si=x'), '_o44fUbAv9I');
+});
 
 const invalidLinks = [
   '',
@@ -59,15 +64,31 @@ const invalidLinks = [
   'https://www.youtube.com/watch?v=',
   'https://www.youtube.com/watch?v=short',
   `https://www.youtube.com/watch?v=${ID}extra`,
+  'https://www.youtube.com/watch?list=PL1234567890abcdef',
   'https://youtu.be/',
   'https://youtu.be/short',
   'https://www.youtube.com/live/',
   'https://www.youtube.com/shorts/',
+  // Channels and profiles, including names that happen to be 11 characters long.
   'https://www.youtube.com/channel/UC1234567890abcdefghij',
   'https://www.youtube.com/@sirnetwork',
+  'https://www.youtube.com/@SirNetwork1',
+  'https://www.youtube.com/@sirnetwork/live',
+  'https://www.youtube.com/@sirnetwork/videos',
   'https://www.youtube.com/c/SirNetwork',
+  'https://www.youtube.com/user/SirNetwork1',
+  'https://www.youtube.com/TaylorSwift',
+  'https://youtube.com/SirNetwork1',
+  `https://youtube.com/${ID}`,
+  // Playlists.
   'https://www.youtube.com/playlist?list=PL1234567890',
+  'https://www.youtube.com/playlist?list=PLabcdefghi',
+  // Other path segments.
   'https://www.youtube.com/results?search_query=sir+network',
+  'https://www.youtube.com/feed/subscriptions',
+  `https://www.youtube.com/shorts/${ID}/extra`,
+  `https://www.youtube.com/channel/${ID}`,
+  // Not YouTube.
   `https://example.com/watch?v=${ID}`,
   `https://notyoutube.com/watch?v=${ID}`,
   `https://youtube.com.evil.example/watch?v=${ID}`,
@@ -81,6 +102,7 @@ check('a bare ID is not YouTube unless allowed', () => {
   assert.equal(youtubeVideoId(ID), null);
   assert.equal(youtubeVideoId(ID, { allowBareId: true }), ID);
   assert.equal(youtubeVideoId('abc', { allowBareId: true }), null);
+  assert.equal(youtubeVideoId('abcdefghijkl', { allowBareId: true }), null);
 });
 check('non-string input', () => {
   assert.equal(youtubeVideoId(undefined), null);
@@ -88,8 +110,18 @@ check('non-string input', () => {
   assert.equal(youtubeVideoId(42), null);
 });
 
+check('saved catalog sources read back, and show as watch links', () => {
+  assert.equal(youtubePlaybackUrl(ID), `https://youtube.com/${ID}`);
+  assert.equal(youtubeIdFromPlaybackUrl(`https://youtube.com/${ID}`), ID);
+  assert.equal(youtubeIdFromPlaybackUrl(`https://youtu.be/${ID}`), ID);
+  assert.equal(youtubeIdFromPlaybackUrl('https://youtube.com/short'), null);
+  assert.equal(youtubeIdFromPlaybackUrl('https://cdn.example.com/clip.mp4'), null);
+  assert.equal(youtubeWatchUrl(ID), `https://www.youtube.com/watch?v=${ID}`);
+  assert.equal(youtubeVideoId(youtubeWatchUrl(ID)), ID);
+});
+
 check('looksLikeYoutubeLink spots YouTube links with no video', () => {
-  for (const link of ['https://www.youtube.com/@sirnetwork', 'youtube.com/watch?v=short', 'https://youtu.be/', 'https://m.youtube.com/playlist?list=PL1']) assert.equal(looksLikeYoutubeLink(link), true, link);
+  for (const link of ['https://www.youtube.com/@sirnetwork', 'youtube.com/watch?v=short', 'https://youtu.be/', 'https://m.youtube.com/playlist?list=PL1', 'https://www.youtube.com/TaylorSwift']) assert.equal(looksLikeYoutubeLink(link), true, link);
   for (const link of ['', 'https://vimeo.com/1', 'https://cdn.example.com/youtube-clip.mp4', `https://example.com/watch?v=${ID}`, 'abc123def45', '/assets/video.mp4']) assert.equal(looksLikeYoutubeLink(link), false, link);
 });
 
@@ -99,12 +131,12 @@ check('error message names the accepted formats', () => {
 });
 
 check('thumbnail URLs and their priority', () => {
-  assert.equal(youtubeThumbnailUrl(ID), `https://img.youtube.com/vi/${ID}/maxresdefault.jpg`);
-  assert.equal(youtubeThumbnailUrl(ID, 'hqdefault'), `https://img.youtube.com/vi/${ID}/hqdefault.jpg`);
+  assert.equal(youtubeThumbnailUrl(ID), `https://i.ytimg.com/vi/${ID}/maxresdefault.jpg`);
+  assert.equal(youtubeThumbnailUrl(ID, 'hqdefault'), `https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
   assert.deepEqual(youtubeThumbnailCandidates(ID), [
-    `https://img.youtube.com/vi/${ID}/maxresdefault.jpg`,
-    `https://img.youtube.com/vi/${ID}/sddefault.jpg`,
-    `https://img.youtube.com/vi/${ID}/hqdefault.jpg`,
+    `https://i.ytimg.com/vi/${ID}/maxresdefault.jpg`,
+    `https://i.ytimg.com/vi/${ID}/sddefault.jpg`,
+    `https://i.ytimg.com/vi/${ID}/hqdefault.jpg`,
   ]);
 });
 
@@ -116,24 +148,46 @@ check('parseYoutubeThumbnailUrl', () => {
   assert.equal(parseYoutubeThumbnailUrl(''), null);
 });
 
+// Thumbnail choice with a fake YouTube: `available` lists the sizes that exist; null means YouTube is unreachable.
 async function resolvedWith(available) {
   const checked = [];
-  const url = await resolveYoutubeThumbnail(ID, async (candidate) => { checked.push(candidate.split('/').pop()); return available.some(name => candidate.endsWith(`/${name}.jpg`)); });
-  return { picked: url.split('/').pop(), checked };
+  const choice = await resolveYoutubeThumbnail(ID, async (url) => {
+    checked.push(url.split('/').pop());
+    return available === null ? null : available.some(name => url.endsWith(`/${name}.jpg`));
+  });
+  return { picked: choice.url.split('/').pop(), quality: choice.quality, verified: choice.verified, found: choice.found, checked };
 }
-assert.deepEqual(await resolvedWith(['maxresdefault', 'sddefault', 'hqdefault']), { picked: 'maxresdefault.jpg', checked: ['maxresdefault.jpg'] });
-assert.deepEqual(await resolvedWith(['sddefault', 'hqdefault']), { picked: 'sddefault.jpg', checked: ['maxresdefault.jpg', 'sddefault.jpg'] });
-assert.deepEqual(await resolvedWith(['hqdefault']), { picked: 'hqdefault.jpg', checked: ['maxresdefault.jpg', 'sddefault.jpg'] });
-assert.deepEqual(await resolvedWith([]), { picked: 'hqdefault.jpg', checked: ['maxresdefault.jpg', 'sddefault.jpg'] });
-passed += 4;
+const priorityCases = [
+  [['maxresdefault', 'sddefault', 'hqdefault'], { picked: 'maxresdefault.jpg', quality: 'maxresdefault', verified: true, found: true, checked: ['maxresdefault.jpg'] }],
+  [['sddefault', 'hqdefault'], { picked: 'sddefault.jpg', quality: 'sddefault', verified: true, found: true, checked: ['maxresdefault.jpg', 'sddefault.jpg'] }],
+  [['hqdefault'], { picked: 'hqdefault.jpg', quality: 'hqdefault', verified: true, found: true, checked: ['maxresdefault.jpg', 'sddefault.jpg', 'hqdefault.jpg'] }],
+  [[], { picked: 'hqdefault.jpg', quality: 'hqdefault', verified: true, found: false, checked: ['maxresdefault.jpg', 'sddefault.jpg', 'hqdefault.jpg'] }],
+  [null, { picked: 'hqdefault.jpg', quality: 'hqdefault', verified: false, found: true, checked: ['maxresdefault.jpg'] }],
+];
+for (const [available, expected] of priorityCases) {
+  assert.deepEqual(await resolvedWith(available), expected, `sizes available: ${JSON.stringify(available)}`);
+  passed += 1;
+}
 
 if (process.env.SIR_TEST_NETWORK === '1') {
-  // Real videos: dMFPfphEu7k has a max-resolution thumbnail; jNQXAC9IVRw (2005) has neither maxres nor sd.
-  const exists = async (url) => (await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) })).ok;
-  assert.equal(await resolveYoutubeThumbnail('dMFPfphEu7k', exists), 'https://img.youtube.com/vi/dMFPfphEu7k/maxresdefault.jpg');
-  assert.equal(await resolveYoutubeThumbnail('jNQXAC9IVRw', exists), 'https://img.youtube.com/vi/jNQXAC9IVRw/hqdefault.jpg');
-  passed += 2;
-  console.log('Network checks against img.youtube.com passed.');
+  // Real videos on YouTube, checked the same way the server does it (HEAD request; a missing size is a 404).
+  const exists = async (url) => {
+    try { return (await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) })).ok; } catch { return null; }
+  };
+  const real = [
+    ['dMFPfphEu7k', 'https://i.ytimg.com/vi/dMFPfphEu7k/maxresdefault.jpg', true], // has a max-resolution thumbnail
+    ['_o44fUbAv9I', 'https://i.ytimg.com/vi/_o44fUbAv9I/sddefault.jpg', true], // no maxres, has sd
+    ['jNQXAC9IVRw', 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg', true], // 2005 video: only hq
+    ['AAAAAAAAAAA', 'https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg', false], // no such video
+  ];
+  for (const [id, url, found] of real) {
+    const choice = await resolveYoutubeThumbnail(id, exists);
+    assert.equal(choice.verified, true, `${id}: YouTube must be reachable for this check`);
+    assert.equal(choice.url, url, id);
+    assert.equal(choice.found, found, `${id} found`);
+    passed += 1;
+  }
+  console.log('Network checks against i.ytimg.com passed.');
 }
 
 console.log(`YouTube thumbnail tests passed: ${passed}`);

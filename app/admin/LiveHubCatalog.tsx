@@ -1,7 +1,10 @@
 'use client';
 
-import { Edit3, Eye, EyeOff, Plus, Save, Star, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Archive, Edit3, ExternalLink, Eye, EyeOff, Play, Plus, RotateCw, Save, Star, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import CatalogVideoPlayer from '../live/CatalogVideoPlayer';
+import { adminCatalogMediaUrl } from '@/lib/live/catalog-media-url';
 import styles from './Admin.module.css';
 
 type CatalogVideo = {
@@ -36,6 +39,10 @@ type CatalogForm = {
   sortOrder: string;
 };
 
+type UploadKind = 'video' | 'thumbnail';
+type PreviewSource = { url: string; sourceType: CatalogVideo['sourceType']; title: string };
+type PreviewStatus = 'loading' | 'playing' | 'error';
+
 const blankForm: CatalogForm = {
   title: '', category: 'Culture', description: '', sourceValue: '', sourceType: '', durationLabel: '', thumbnailUrl: '', active: true, featured: false, sortOrder: '0',
 };
@@ -49,12 +56,18 @@ async function responseMessage(response: Response, fallback: string) {
   return body.detail || body.error || `${fallback} (${response.status}).`;
 }
 
-export default function LiveHubCatalog() {
+export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: number }) {
   const [items, setItems] = useState<CatalogVideo[]>([]);
   const [form, setForm] = useState<CatalogForm>(blankForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState<UploadKind | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [previewSource, setPreviewSource] = useState<PreviewSource | null>(null);
+  const [previewStatus, setPreviewStatus] = useState<PreviewStatus>('loading');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -72,10 +85,63 @@ export default function LiveHubCatalog() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (refreshToken > 0) void load(); }, [load, refreshToken]);
 
   const setField = <K extends keyof CatalogForm>(field: K, value: CatalogForm[K]) => setForm((current) => ({ ...current, [field]: value }));
 
-  const reset = () => { setForm(blankForm); setEditingId(null); };
+  const reset = () => {
+    setForm(blankForm);
+    setEditingId(null);
+    setPreviewSource(null);
+    setPreviewStatus('loading');
+    setFileInputKey((value) => value + 1);
+    setMessage('');
+    setError('');
+  };
+
+  const uploadFile = async (file: File, kind: UploadKind) => {
+    setUploading(kind); setMessage(''); setError('');
+    const body = new FormData(); body.set('file', file); body.set('kind', kind);
+    try {
+      const response = await fetch('/api/admin/live-catalog/upload', { method: 'POST', credentials: 'include', body });
+      if (!response.ok) throw new Error(await responseMessage(response, 'File upload failed'));
+      const uploaded = await response.json() as { url?: string };
+      if (!uploaded.url) throw new Error('Upload response was incomplete.');
+      if (kind === 'video') {
+        setField('sourceValue', uploaded.url);
+        setField('sourceType', 'mp4');
+        setPreviewSource({ url: adminCatalogMediaUrl(uploaded.url), sourceType: 'mp4', title: file.name });
+        setPreviewStatus('loading');
+        setMessage('Video uploaded. Preview it below or save the catalog entry.');
+      } else {
+        setField('thumbnailUrl', uploaded.url);
+        setMessage('Thumbnail uploaded.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'File upload failed.');
+    } finally { setUploading(null); }
+  };
+
+  const onFile = (kind: UploadKind) => (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) void uploadFile(file, kind);
+  };
+
+  const preview = async (sourceValue = form.sourceValue, sourceType = form.sourceType, title = form.title || 'Live Hub catalog video') => {
+    if (!sourceValue.trim()) { setError('Add a source URL, playback ID, or video upload before previewing.'); return; }
+    setPreviewing(true); setMessage(''); setError('');
+    try {
+      const response = await fetch('/api/admin/live-catalog/preview', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: sourceValue, sourceType: sourceType || undefined }) });
+      if (!response.ok) throw new Error(await responseMessage(response, 'Source could not be validated'));
+      const body = await response.json() as { previewUrl?: string; sourceType?: CatalogVideo['sourceType'] };
+      if (!body.previewUrl || !body.sourceType) throw new Error('Preview response was incomplete.');
+      setPreviewSource({ url: body.previewUrl, sourceType: body.sourceType, title });
+      setPreviewStatus('loading');
+      setMessage('Source normalized successfully. Playback preview is shown below.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Source could not be validated.');
+    } finally { setPreviewing(false); }
+  };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -99,9 +165,10 @@ export default function LiveHubCatalog() {
       if (!response.ok) throw new Error(await responseMessage(response, 'Catalog video could not be saved'));
       const body = await response.json() as { item?: CatalogVideo };
       if (!body.item) throw new Error('Catalog video response was incomplete.');
+      const successMessage = editingId ? 'Catalog video updated.' : 'Catalog video added.';
       setItems((current) => editingId ? current.map((item) => item.id === body.item!.id ? body.item! : body.item!.featured ? { ...item, featured: false } : item) : [body.item!, ...current.map((item) => body.item!.featured ? { ...item, featured: false } : item)]);
-      setMessage(editingId ? 'Catalog video updated.' : 'Catalog video added.');
       reset();
+      setMessage(successMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Catalog video could not be saved.');
     } finally { setSaving(false); }
@@ -110,11 +177,11 @@ export default function LiveHubCatalog() {
   const edit = (item: CatalogVideo) => {
     setEditingId(item.id);
     setForm({ title: item.title, category: item.category, description: item.description, sourceValue: item.muxPlaybackId || item.playbackUrl, sourceType: item.sourceType, durationLabel: item.durationLabel, thumbnailUrl: item.thumbnailUrl, active: item.active, featured: item.featured, sortOrder: String(item.sortOrder) });
-    setMessage('Editing catalog video.'); setError('');
+    setPreviewSource(null); setPreviewStatus('loading'); setMessage('Editing catalog video.'); setError('');
   };
 
   const patchItem = async (item: CatalogVideo, changes: Partial<CatalogVideo>) => {
-    setMessage(''); setError('');
+    setBusyId(item.id); setMessage(''); setError('');
     try {
       const response = await fetch(`/api/admin/live-catalog/${item.id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Catalog video could not be updated'));
@@ -123,10 +190,12 @@ export default function LiveHubCatalog() {
       setItems((current) => current.map((row) => row.id === body.item!.id ? body.item! : body.item!.featured ? { ...row, featured: false } : row));
       setMessage('Catalog video updated.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Catalog video could not be updated.'); }
+    finally { setBusyId(null); }
   };
 
   const remove = async (item: CatalogVideo) => {
     if (!window.confirm(`Remove “${item.title}” from the Live Hub catalog?`)) return;
+    setBusyId(item.id); setMessage(''); setError('');
     try {
       const response = await fetch(`/api/admin/live-catalog/${item.id}`, { method: 'DELETE', credentials: 'include' });
       if (!response.ok) throw new Error(await responseMessage(response, 'Catalog video could not be removed'));
@@ -134,12 +203,13 @@ export default function LiveHubCatalog() {
       if (editingId === item.id) reset();
       setMessage('Catalog video removed.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Catalog video could not be removed.'); }
+    finally { setBusyId(null); }
   };
 
   return <section className={styles.catalog} aria-labelledby="live-hub-catalog-title">
     <div className={styles.catalogHeader}>
       <div><span className={styles.eyebrow}>LIVE HUB / VIDEO CATALOG</span><h2 id="live-hub-catalog-title">Fallback programming.</h2><p className={styles.muted}>Manage the videos shown when the live broadcast is in standby. One active video can be featured on the Live Screen.</p></div>
-      <span className={styles.catalogCount}>{items.length} {items.length === 1 ? 'video' : 'videos'}</span>
+      <div className={styles.catalogHeaderActions}><span className={styles.catalogCount}>{items.length} {items.length === 1 ? 'video' : 'videos'}</span><button className={styles.catalogAction} type="button" onClick={() => void load()} disabled={loading}><RotateCw size={14} aria-hidden="true" />{loading ? 'Refreshing…' : 'Refresh catalog'}</button></div>
     </div>
     {message ? <p className={styles.catalogSuccess} role="status">{message}</p> : null}
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
@@ -147,22 +217,35 @@ export default function LiveHubCatalog() {
       <div className={styles.catalogFormHeading}><span className={styles.eyebrow}>{editingId ? 'EDIT VIDEO' : 'ADD VIDEO'}</span><strong>{editingId ? 'Update catalog metadata' : 'Add a Live Hub video'}</strong></div>
       <label className={styles.catalogField}>Title<input className={styles.catalogInput} value={form.title} onChange={(event) => setField('title', event.target.value)} maxLength={160} required placeholder="Sunday service replay" /></label>
       <label className={styles.catalogField}>Category / tag<input className={styles.catalogInput} value={form.category} onChange={(event) => setField('category', event.target.value)} maxLength={80} required placeholder="Gospel, Church News, Culture" /></label>
-      <div className={`${styles.catalogField} ${styles.catalogWide}`}><span>Source input</span><div className={styles.catalogSource}><select className={styles.catalogInput} value={form.sourceType} onChange={(event) => setField('sourceType', event.target.value as CatalogForm['sourceType'])} aria-label="Source type"><option value="">Auto detect</option><option value="mux">Mux Playback ID</option><option value="youtube">YouTube URL / iframe</option><option value="mp4">Direct MP4 / video URL</option><option value="hls">Direct HLS (.m3u8)</option></select><input className={styles.catalogInput} value={form.sourceValue} onChange={(event) => setField('sourceValue', event.target.value)} placeholder="Mux ID, YouTube URL or iframe, https://...mp4/.m3u8, or /assets/video.mp4" required /></div><small className={styles.catalogHint}>YouTube links and iframe snippets are normalized server-side; media is embedded from the original provider.</small></div>
+      <div className={`${styles.catalogField} ${styles.catalogWide}`}><span>Source input</span><div className={styles.catalogSource}><select className={styles.catalogInput} value={form.sourceType} onChange={(event) => setField('sourceType', event.target.value as CatalogForm['sourceType'])} aria-label="Source type"><option value="">Auto detect</option><option value="mux">Mux Playback ID</option><option value="youtube">YouTube URL / iframe</option><option value="mp4">Direct MP4 / video URL</option><option value="hls">Direct HLS (.m3u8)</option></select><input className={styles.catalogInput} value={form.sourceValue} onChange={(event) => setField('sourceValue', event.target.value)} placeholder="Mux ID, YouTube URL or iframe, https://...mp4/.m3u8, or /assets/video.mp4" required /></div><small className={styles.catalogHint}>Sources are normalized server-side. Use Preview source to verify the browser can open the selected media before saving.</small></div>
+      <label className={styles.catalogField}>Upload video<input key={`video-${fileInputKey}`} className={styles.catalogFile} type="file" accept="video/mp4,video/webm" onChange={onFile('video')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'video' ? 'Uploading video…' : 'MP4 or WebM, up to 25 MB. Uploading fills the source field.'}</small></label>
+      <label className={styles.catalogField}>Upload thumbnail<input key={`thumbnail-${fileInputKey}`} className={styles.catalogFile} type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile('thumbnail')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'thumbnail' ? 'Uploading thumbnail…' : 'PNG, JPG, or WEBP, up to 25 MB.'}</small></label>
       <label className={styles.catalogField}>Thumbnail URL<input className={styles.catalogInput} value={form.thumbnailUrl} onChange={(event) => setField('thumbnailUrl', event.target.value)} placeholder="https://... or /assets/..." /></label>
       <label className={styles.catalogField}>Duration<input className={styles.catalogInput} value={form.durationLabel} onChange={(event) => setField('durationLabel', event.target.value)} maxLength={24} placeholder="42:15" /></label>
       <label className={styles.catalogField}>Sort order<input className={styles.catalogInput} type="number" min="0" max="100000" value={form.sortOrder} onChange={(event) => setField('sortOrder', event.target.value)} /></label>
       <label className={`${styles.catalogField} ${styles.catalogWide}`}>Description<textarea className={styles.catalogTextarea} value={form.description} onChange={(event) => setField('description', event.target.value)} maxLength={2000} rows={3} placeholder="Short context for admins and viewers." /></label>
       <div className={`${styles.catalogToggles} ${styles.catalogWide}`}>
         <label className={styles.catalogToggle}><input type="checkbox" checked={form.active} onChange={(event) => setField('active', event.target.checked)} /><span>Active in catalog</span></label>
-        <label className={styles.catalogToggle}><input type="checkbox" checked={form.featured} onChange={(event) => setField('featured', event.target.checked)} /><span>Featured on Live Screen</span></label>
+        <label className={styles.catalogToggle}><input type="checkbox" checked={form.featured} onChange={(event) => setField('featured', event.target.checked)} disabled={!form.active} /><span>Featured on Live Screen</span></label>
       </div>
-      <div className={`${styles.catalogActions} ${styles.catalogWide}`}><button className="sir-btn sir-btn-lime" type="submit" disabled={saving}>{saving ? 'Saving…' : editingId ? <><Save size={15} aria-hidden="true" /> Save changes</> : <><Plus size={15} aria-hidden="true" /> Add video</>}</button>{editingId ? <button className="sir-btn sir-btn-out" type="button" onClick={reset}><X size={15} aria-hidden="true" /> Cancel</button> : null}</div>
+      <div className={`${styles.catalogActions} ${styles.catalogWide}`}><button className="sir-btn sir-btn-lime" type="submit" disabled={saving || uploading !== null}>{saving ? 'Saving…' : editingId ? <><Save size={15} aria-hidden="true" /> Save changes</> : <><Plus size={15} aria-hidden="true" /> Add video</>}</button><button className="sir-btn sir-btn-out" type="button" onClick={() => void preview()} disabled={saving || uploading !== null || previewing || !form.sourceValue.trim()}><Play size={15} aria-hidden="true" />{previewing ? 'Checking…' : 'Preview source'}</button><button className="sir-btn sir-btn-out" type="button" onClick={reset}><X size={15} aria-hidden="true" /> {editingId ? 'Cancel' : 'Clear'}</button></div>
     </form>
+    {previewSource ? <section className={styles.catalogPreview} aria-label="Catalog video preview"><div className={styles.catalogPreviewHeader}><div><span className={styles.eyebrow}>SOURCE PREVIEW</span><strong>{previewSource.title}</strong><span className={styles.catalogHint} role="status">{previewStatus === 'playing' ? 'Playback loaded.' : previewStatus === 'error' ? 'Playback could not be opened in this browser.' : 'Checking playback…'}</span></div><button className={styles.catalogAction} type="button" onClick={() => { setPreviewSource(null); setPreviewStatus('loading'); }}><X size={14} aria-hidden="true" /> Close preview</button></div><div className={styles.catalogPreviewStage}><CatalogVideoPlayer url={previewSource.url} sourceType={previewSource.sourceType} title={previewSource.title} onPlaybackReady={() => setPreviewStatus('playing')} onPlaybackError={() => setPreviewStatus('error')} /></div></section> : null}
     <div className={styles.catalogList} aria-live="polite">
       {loading ? <p className={styles.muted}>Loading Live Hub catalog…</p> : items.length ? items.map((item) => <article className={styles.catalogItem} key={item.id}>
-        <div className={styles.catalogThumb}>{item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" /> : <span>{item.category.slice(0, 1).toUpperCase()}</span>}</div>
-        <div className={styles.catalogDetails}><div className={styles.catalogItemTop}><div><strong>{item.title}</strong><span>{item.category} · {sourceFor(item)}{item.durationLabel ? ` · ${item.durationLabel}` : ''}</span></div><div className={styles.catalogBadges}><span className={`${styles.catalogBadge} ${styles.catalogSourceBadge}`}>{item.sourceType.toUpperCase()}</span><span className={`${styles.catalogBadge} ${item.archived ? styles.catalogBadgeHidden : item.active ? styles.catalogBadgeActive : styles.catalogBadgeHidden}`}>{item.archived ? 'ARCHIVED' : item.featured ? 'LIVE FALLBACK' : item.active ? 'CATALOG' : 'HIDDEN'}</span></div></div>{item.description ? <p>{item.description}</p> : null}<div className={styles.catalogButtons}><button className={styles.catalogAction} type="button" onClick={() => edit(item)}><Edit3 size={14} aria-hidden="true" /> Edit</button><button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, { featured: true, status: 'active' })}><Star size={14} aria-hidden="true" /> Set featured</button><button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, { status: item.active ? 'hidden' : 'active', featured: item.active ? false : item.featured })}>{item.active ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}{item.active ? 'Hide' : 'Publish'}</button><button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" onClick={() => void remove(item)}><Trash2 size={14} aria-hidden="true" /> Delete</button></div></div>
-      </article>) : <div className={styles.catalogEmpty}><strong>No Live Hub videos yet.</strong><span>Add a Mux playback ID or a validated HTTPS/local video URL to create the first fallback.</span></div>}
+        <div className={styles.catalogThumb}>{item.thumbnailUrl ? <img src={adminCatalogMediaUrl(item.thumbnailUrl)} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <span>{item.category.slice(0, 1).toUpperCase()}</span>}</div>
+        <div className={styles.catalogDetails}><div className={styles.catalogItemTop}><div><strong>{item.title}</strong><span>{item.category} · {sourceFor(item)}{item.durationLabel ? ` · ${item.durationLabel}` : ''}</span></div><div className={styles.catalogBadges}><span className={`${styles.catalogBadge} ${styles.catalogSourceBadge}`}>{item.sourceType.toUpperCase()}</span><span className={`${styles.catalogBadge} ${item.archived || !item.active ? styles.catalogBadgeHidden : styles.catalogBadgeActive}`}>{item.archived ? 'ARCHIVED' : item.featured ? 'LIVE FALLBACK' : item.active ? 'CATALOG' : 'HIDDEN'}</span></div></div>{item.description ? <p>{item.description}</p> : null}<div className={styles.catalogButtons}>
+          <button className={styles.catalogAction} type="button" onClick={() => void preview(adminCatalogMediaUrl(item.playbackUrl), item.sourceType, item.title)} disabled={busyId === item.id || previewing}><Play size={14} aria-hidden="true" /> Preview</button>
+          <button className={styles.catalogAction} type="button" onClick={() => edit(item)} disabled={busyId === item.id}><Edit3 size={14} aria-hidden="true" /> Edit</button>
+          {!item.archived ? <>
+            <button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, item.featured ? { featured: false, status: item.active ? 'active' : 'hidden' } : { featured: true, status: 'active' })} disabled={busyId === item.id}>{item.featured ? <EyeOff size={14} aria-hidden="true" /> : <Star size={14} aria-hidden="true" />}{item.featured ? 'Unfeature' : 'Set featured'}</button>
+            <button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, { status: item.active ? 'hidden' : 'active', featured: item.active ? false : item.featured })} disabled={busyId === item.id}>{item.active ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}{item.active ? 'Hide' : 'Publish'}</button>
+            <button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, { archived: true, status: 'hidden', featured: false })} disabled={busyId === item.id}><Archive size={14} aria-hidden="true" /> Archive</button>
+            {item.active ? <Link className={styles.catalogAction} href={`/live/stream?catalog=${encodeURIComponent(String(item.id))}`} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" /> View Live Hub</Link> : null}
+          </> : <button className={styles.catalogAction} type="button" onClick={() => void patchItem(item, { archived: false, status: 'active', featured: false })} disabled={busyId === item.id}><Archive size={14} aria-hidden="true" /> Restore</button>}
+          <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" onClick={() => void remove(item)} disabled={busyId === item.id}><Trash2 size={14} aria-hidden="true" /> Delete</button>
+        </div></div>
+      </article>) : <div className={styles.catalogEmpty}><strong>No Live Hub videos yet.</strong><span>Add a Mux playback ID, external source, upload, or validated local video URL to create the first fallback.</span></div>}
     </div>
   </section>;
 }

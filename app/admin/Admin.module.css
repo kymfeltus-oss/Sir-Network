@@ -25,12 +25,14 @@
 .catalogHeader h2 { margin: 7px 0; font-size: clamp(28px, 4vw, 48px); line-height: .95; letter-spacing: -.06em; }
 .catalogHeader p { max-width: 62ch; margin: 0; }
 .catalogCount { flex: 0 0 auto; padding: 8px 11px; border: 1px solid var(--citron); border-radius: 999px; color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.catalogHeaderActions { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .catalogSuccess { margin: 0; padding: 10px 13px; border-left: 3px solid var(--citron); background: #d8fa8214; color: var(--citron); font-size: 13px; }
 .catalogForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 20px; border: 1px solid var(--line); background: #19191b; }
 .catalogFormHeading { display: grid; grid-column: 1 / -1; gap: 6px; }
 .catalogFormHeading strong { font-size: 22px; letter-spacing: -.03em; }
 .catalogField { display: grid; gap: 7px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .catalogInput, .catalogTextarea { width: 100%; min-width: 0; border: 1px solid #ffffff2e; border-radius: 2px; background: #101012; color: var(--paper); padding: 11px 12px; font: inherit; font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; outline: none; }
+.catalogFile { width: 100%; min-width: 0; border: 1px dashed #ffffff35; border-radius: 2px; background: #101012; color: var(--paper); padding: 10px; font: inherit; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .catalogHint { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; line-height: 1.4; text-transform: none; }
 .catalogInput:focus, .catalogTextarea:focus { border-color: var(--citron); box-shadow: 0 0 0 2px #d8fa8228; }
 .catalogTextarea { resize: vertical; line-height: 1.45; }
@@ -58,11 +60,18 @@
 .catalogBadgeFeatured { background: #ff416829; color: #ff8aa4; }
 .catalogSourceBadge { background: #ffffff14; color: #f2f2f2; }
 .catalogButtons { display: flex; flex-wrap: wrap; gap: 7px; }
-.catalogAction { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 6px 9px; border: 1px solid #ffffff2e; border-radius: 2px; background: #ffffff0a; color: var(--paper); cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
+.catalogAction { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 6px 9px; border: 1px solid #ffffff2e; border-radius: 2px; background: #ffffff0a; color: var(--paper); cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; text-decoration: none; }
 .catalogAction:hover, .catalogAction:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
+.catalogAction:disabled { cursor: wait; opacity: .55; }
 .catalogDanger:hover, .catalogDanger:focus-visible { border-color: var(--rose); color: var(--rose); }
 .catalogEmpty { display: grid; gap: 6px; padding: 22px; border: 1px dashed #ffffff35; color: var(--paper); }
 .catalogEmpty span { color: var(--muted); font-size: 13px; }
+.catalogPreview { display: grid; gap: 10px; padding: 15px; border: 1px solid var(--citron); background: #101012; }
+.catalogPreviewHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.catalogPreviewHeader > div { display: grid; gap: 5px; min-width: 0; }
+.catalogPreviewHeader strong { overflow-wrap: anywhere; }
+.catalogPreviewStage { width: min(100%, 760px); min-height: 180px; margin: 0 auto; }
+.catalogPreviewStage :global(.stage) { aspect-ratio: 16 / 9; }
 
 @media (min-width: 1280px) {
   .main { grid-template-columns: 12rem minmax(0, 1fr); }
@@ -82,6 +91,7 @@
   .wide { grid-column: auto; }
   .panel, .notice { padding: 15px; }
   .catalogHeader { display: grid; align-items: start; padding: 15px; }
+  .catalogHeaderActions { justify-content: flex-start; }
   .catalogForm { grid-template-columns: 1fr; padding: 15px; }
   .catalogWide { grid-column: auto; }
   .catalogSource { grid-template-columns: 1fr; }
@@ -89,4 +99,5 @@
   .catalogThumb { min-height: 150px; }
   .catalogItemTop { display: grid; }
   .catalogBadges { justify-content: flex-start; }
+  .catalogPreviewHeader { align-items: flex-start; flex-direction: column; }
 }

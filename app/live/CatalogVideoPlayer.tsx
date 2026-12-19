@@ -19,12 +19,12 @@ function youtubeVideoId(url: string) {
   } catch { return ''; }
 }
 
-export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children }: { url: string; sourceType?: string; title?: string; children?: ReactNode }) {
-  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls>{children}</HlsViewer>;
+export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children, onPlaybackReady, onPlaybackError }: { url: string; sourceType?: string; title?: string; children?: ReactNode; onPlaybackReady?: () => void; onPlaybackError?: () => void }) {
+  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
   const videoId = sourceType === 'youtube' || /youtube\.com|youtu\.be/i.test(url) ? youtubeVideoId(url) : '';
-  if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />{children}</div>;
+  if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
   return <div className={styles.stage}>
-    <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} />
+    <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} onLoadedMetadata={onPlaybackReady} onError={onPlaybackError} />
     {children}
   </div>;
 }

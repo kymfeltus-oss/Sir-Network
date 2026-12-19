@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin';
 import { handleError, readJson } from '@/lib/http';
 import { deleteLiveCatalogVideo, updateLiveCatalogVideo } from '@/lib/live/catalog';
+import { audit } from '@/lib/sir';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const access = await requireAdmin(request);
     if ('response' in access) return access.response;
     const { id } = await context.params;
-    return NextResponse.json({ item: await updateLiveCatalogVideo(idFrom(id), await readJson(request)) }, { headers: { 'Cache-Control': 'no-store' } });
+    const body = await readJson(request);
+    const item = await updateLiveCatalogVideo(idFrom(id), body);
+    const action = body.archived === true ? 'live_catalog.archive'
+      : body.archived === false ? 'live_catalog.restore'
+        : body.status === 'hidden' ? 'live_catalog.hide'
+          : body.featured === true ? 'live_catalog.feature'
+            : body.featured === false ? 'live_catalog.unfeature'
+              : body.status === 'active' ? 'live_catalog.publish' : 'live_catalog.update';
+    await audit(access.user, action, item.id);
+    return NextResponse.json({ item }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleError(error);
   }
@@ -28,7 +38,9 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     const access = await requireAdmin(request);
     if ('response' in access) return access.response;
     const { id } = await context.params;
-    return NextResponse.json(await deleteLiveCatalogVideo(idFrom(id)), { headers: { 'Cache-Control': 'no-store' } });
+    const result = await deleteLiveCatalogVideo(idFrom(id));
+    await audit(access.user, 'live_catalog.delete', result.id);
+    return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleError(error);
   }

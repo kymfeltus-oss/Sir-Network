@@ -1,5 +1,6 @@
 import { ApiError } from '@/lib/http';
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
+import { catalogMediaIdFromUrl, catalogMediaUrl } from '@/lib/live/catalog-media';
 
 export type LiveCatalogSourceType = 'mux' | 'youtube' | 'mp4' | 'hls';
 
@@ -173,6 +174,10 @@ function normalizedSource(input: LiveCatalogInput, existing?: CatalogRow) {
   return { sourceType: inferredType, playbackUrl, muxPlaybackId: '' };
 }
 
+export function normalizeCatalogSource(input: Pick<LiveCatalogInput, 'source' | 'sourceType'>) {
+  return normalizedSource(input);
+}
+
 function rowOutput(row: CatalogRow): LiveCatalogVideo {
   const muxPlaybackId = String(row.mux_playback_id || '');
   const playbackUrl = String(row.playback_url || '') || (muxPlaybackId ? `https://stream.mux.com/${encodeURIComponent(muxPlaybackId)}.m3u8` : '');
@@ -192,6 +197,16 @@ function rowOutput(row: CatalogRow): LiveCatalogVideo {
 }
 
 async function readVideo(id: number) { return dbGet<CatalogRow>('SELECT * FROM live_catalog_videos WHERE id=?', [id]); }
+
+async function cleanupCatalogMedia(urls: string[]) {
+  for (const url of [...new Set(urls)]) {
+    const id = catalogMediaIdFromUrl(url);
+    if (!id) continue;
+    const mediaUrl = catalogMediaUrl(id);
+    const referenced = await dbGet('SELECT 1 AS present FROM live_catalog_videos WHERE playback_url=? OR thumbnail_url=? LIMIT 1', [mediaUrl, mediaUrl]);
+    if (!referenced) await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+  }
+}
 
 export async function listLiveCatalogVideos({ includeDrafts = false }: { includeDrafts?: boolean } = {}) {
   await ensureDatabaseSchema();
@@ -238,6 +253,7 @@ export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
     await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, timestamp, id]);
+    await cleanupCatalogMedia([String(existing.playback_url || ''), String(existing.thumbnail_url || '')]);
     const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be updated.', 500); return rowOutput(row);
   });
 }
@@ -246,5 +262,9 @@ export async function deleteLiveCatalogVideo(id: number) {
   await ensureDatabaseSchema();
   if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
   const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
-  await dbRun('DELETE FROM live_catalog_videos WHERE id=?', [id]); return { deleted: true, id };
+  await dbTransaction(async () => {
+    await dbRun('DELETE FROM live_catalog_videos WHERE id=?', [id]);
+    await cleanupCatalogMedia([String(existing.playback_url || ''), String(existing.thumbnail_url || '')]);
+  });
+  return { deleted: true, id };
 }

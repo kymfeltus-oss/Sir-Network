@@ -46,6 +46,7 @@ export default function AdminDashboard() {
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [catalogRefreshToken, setCatalogRefreshToken] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,7 +96,7 @@ export default function AdminDashboard() {
           <h1>Administrator workspace<span className="sir-dot">.</span></h1>
           <p>Review the persisted network counts, moderation queues, and audit activity available to your administrator account.</p>
         </div>
-        <button className="sir-btn sir-btn-lime" type="button" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</button>
+        <button className="sir-btn sir-btn-lime" type="button" onClick={() => { setCatalogRefreshToken((value) => value + 1); void load(); }} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</button>
       </header>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       <section className={styles.metrics} aria-label="Network totals">
@@ -104,7 +105,7 @@ export default function AdminDashboard() {
         <div className={styles.metric}><span>Reports</span><strong>{snapshot?.reports.length ?? '—'}</strong></div>
         <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
-      <LiveHubCatalog />
+      <LiveHubCatalog refreshToken={catalogRefreshToken} />
       <div className={styles.grid}>
         <section className={styles.panel} aria-labelledby="reports-title">
           <div><span className={styles.eyebrow}>MODERATION</span><h2 id="reports-title">Content reports</h2></div>

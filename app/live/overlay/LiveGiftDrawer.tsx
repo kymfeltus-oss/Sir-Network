@@ -2,6 +2,7 @@
 
 import { Coins, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { GIFT_QUANTITIES } from './giftTiers';
 import type { LiveGiftItem, Supporter } from './useLiveFeed';
 import styles from './LiveGiftDrawer.module.css';
 
@@ -21,11 +22,17 @@ function CatalogAsset({ gift }: { gift: CatalogGift }) {
   return source ? <img className={styles.giftAsset} src={source} alt="" /> : <span className={styles.giftAsset} aria-hidden="true">{gift.fallbackEmoji}</span>;
 }
 
-/* Viewers only: the gift grid and the wallet line. */
+/* Viewers only: the gift grid, quantity picker and wallet line. */
 export type GiftSendOptions = {
   catalog: CatalogGift[];
   loading: boolean;
   walletLine: string;
+  /** Wallet balance when known, to mark gifts the viewer can't afford at this quantity. */
+  balance: number | null;
+  quantity: number;
+  onQuantity: (quantity: number) => void;
+  /** The gift waiting for its confirming second tap (large sends). */
+  confirmGiftId: string | null;
   notice?: string;
   disabled: boolean;
   onSend: (gift: CatalogGift) => void;
@@ -62,7 +69,22 @@ export default function LiveGiftDrawer({ id, onClose, supporters, gifts, totals,
     {send ? <>
       <div className={styles.meta}><span>{send.walletLine}</span><span>Combo taps: x1 → x2 → x3 → x5</span></div>
       {send.notice ? <p className={styles.walletState} role="status">{send.notice}</p> : null}
-      {send.loading ? <span className={styles.hint}>Loading gifts…</span> : send.catalog.length ? <div className={styles.grid}>{send.catalog.map(gift => <button className={styles.giftCard} type="button" key={gift.id} onClick={() => send.onSend(gift)} disabled={send.disabled}><CatalogAsset gift={gift} /><span className={styles.giftName}>{gift.name}</span><span className={styles.giftCost}>{gift.coinCost.toLocaleString()} {gift.coinCost === 1 ? 'coin' : 'coins'}</span></button>)}</div> : <span className={styles.hint}>Gifts are unavailable right now.</span>}
+      <div className={styles.quantity} role="group" aria-label="Gift quantity">
+        <span aria-hidden="true">Qty</span>
+        {GIFT_QUANTITIES.map(quantity => <button className={quantity === send.quantity ? styles.quantityActive : ''} type="button" key={quantity} onClick={() => send.onQuantity(quantity)} aria-pressed={quantity === send.quantity} aria-label={`Send ${quantity} at a time`}>×{quantity}</button>)}
+      </div>
+      {send.loading ? <span className={styles.hint}>Loading gifts…</span> : send.catalog.length ? <div className={styles.grid}>{send.catalog.map(gift => {
+        const total = gift.coinCost * send.quantity;
+        const confirming = send.confirmGiftId === gift.id;
+        const short = send.balance != null && send.balance < total;
+        const coins = `${total.toLocaleString()} ${total === 1 ? 'coin' : 'coins'}`;
+        return <button className={`${styles.giftCard} ${confirming ? styles.confirming : ''} ${short ? styles.short : ''}`} type="button" key={gift.id} onClick={() => send.onSend(gift)} disabled={send.disabled} aria-label={`${confirming ? 'Tap again to send' : 'Send'} ${gift.name}${send.quantity > 1 ? ` ×${send.quantity}` : ''} for ${coins}`}>
+          {send.quantity > 1 ? <span className={styles.giftQuantity} aria-hidden="true">×{send.quantity}</span> : null}
+          <CatalogAsset gift={gift} />
+          <span className={styles.giftName}>{confirming ? 'Tap to confirm' : gift.name}</span>
+          <span className={styles.giftCost}>{coins}</span>
+        </button>;
+      })}</div> : <span className={styles.hint}>Gifts are unavailable right now.</span>}
     </> : totals ? <div className={styles.totals}><span><b>{totals.gifts.toLocaleString()}</b> gifts</span><span><b>{totals.coins.toLocaleString()}</b> coins</span></div> : null}
     {supporters.length ? <div className={styles.list}><span className={styles.listLabel}>TOP SUPPORTERS</span>{supporters.slice(0, 3).map((supporter, index) => <div className={styles.row} key={`${supporter.sender}-${index}`}><span>#{index + 1} @{supporter.sender}</span><b>{supporter.coins.toLocaleString()} coins</b></div>)}</div> : null}
     {gifts.length ? <div className={styles.list}><span className={styles.listLabel}>RECENT GIFTS</span>{gifts.slice(-5).reverse().map(gift => <div className={styles.row} key={gift.id}><span>@{gift.sender} · {gift.giftName}{gift.quantity > 1 ? ` ×${gift.quantity}` : ''}</span><b>{gift.coinsTotal.toLocaleString()}</b></div>)}</div> : !send ? <span className={styles.hint}>No gifts yet this broadcast.</span> : null}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Gift, Radio, X } from "lucide-react";
+import { Gift, Radio, SlidersHorizontal, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   PUBLISHER_HEARTBEAT_MS,
@@ -932,7 +932,7 @@ export default function OwnerCameraPublisher({
             </div>
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
           </div>
-          <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`}><span>Control Room</span></Link></div>
+          <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>
         </header>
 
         {signalingActive ? <GiftAnimationLayer gifts={hostFeed.gifts} reactions={hostFeed.reactions} ready={hostFeed.available} /> : null}

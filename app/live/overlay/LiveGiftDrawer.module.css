@@ -37,12 +37,25 @@
 .totals b { color: var(--citron); font-size: 18px; }
 
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.giftCard { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 8px 4px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 12px; background: rgb(255 255 255 / 7%); color: #fff; cursor: pointer; font: inherit; }
+.giftCard { position: relative; display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 8px 2px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 12px; background: rgb(255 255 255 / 7%); color: #fff; cursor: pointer; font: inherit; }
 .giftCard:hover, .giftCard:focus-visible { border-color: var(--citron); outline: none; }
 .giftCard:disabled { cursor: not-allowed; opacity: .5; }
 .giftAsset { width: 30px; height: 30px; object-fit: contain; font-size: 27px; line-height: 30px; }
 .giftName { max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.giftCost { color: var(--citron); font-size: 10px; font-weight: 800; }
+/* The widest total is 49,500 coins (The Crown x99); it fits a 4-column card down to a 320px phone. */
+.giftCost { max-width: 100%; overflow: hidden; color: var(--citron); font-size: min(10px, 2.6vw); font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.giftQuantity { position: absolute; top: 4px; right: 5px; color: #fff; font-size: 9px; font-weight: 900; }
+/* Waiting for the confirming second tap of a large send. */
+.giftCard.confirming { border-color: var(--citron); background: rgb(216 250 130 / 16%); }
+.giftCard.confirming .giftName { color: var(--citron); font-weight: 800; }
+/* More than the wallet holds at this quantity: still tappable, to say how many coins are missing. */
+.giftCard.short { opacity: .55; }
+
+.quantity { display: flex; align-items: center; gap: 5px; }
+.quantity > span { margin-right: 2px; color: rgb(255 255 255 / 64%); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.quantity button { flex: 1; min-width: 0; min-height: 30px; padding: 4px 0; border: 1px solid rgb(255 255 255 / 16%); border-radius: 999px; background: rgb(255 255 255 / 7%); color: #fff; cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; }
+.quantity button:hover, .quantity button:focus-visible { border-color: var(--citron); outline: none; }
+.quantity .quantityActive { border-color: var(--citron); background: var(--citron); color: #111; }
 
 .list { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / 12%); }
 .listLabel { color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .12em; }

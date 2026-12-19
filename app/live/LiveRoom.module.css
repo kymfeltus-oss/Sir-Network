@@ -54,6 +54,10 @@
 .liveGraphics > div { padding: 8px 12px; border-left: 3px solid var(--rose); background: rgb(8 8 10 / 74%); font-size: 12px; line-height: 1.4; backdrop-filter: blur(10px); }
 .liveError { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 46px); right: max(12px, env(safe-area-inset-right)); z-index: 4; max-width: min(320px, calc(100% - 160px)); padding: 7px 11px; border: 1px solid rgb(255 79 123 / 60%); border-radius: 12px; background: rgb(8 8 10 / 82%); color: #ffd1dc; font-size: 11px; pointer-events: none; }
 
+/* Off air: how a coin checkout started in the room went (the live HUD shows it in its status line). */
+.checkoutNotice { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--citron); border-radius: 10px; background: rgb(216 250 130 / 9%); color: var(--paper); font-size: 13px; line-height: 1.45; }
+.checkoutError { border-left-color: var(--rose); background: rgb(255 65 104 / 10%); color: #ffd1dc; }
+
 .heroMeta { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 22px 24px 24px; background: #121212; }
 .heroMeta h2 { margin: 7px 0 7px; font-size: clamp(24px, 3vw, 40px); line-height: .95; letter-spacing: -.05em; }
 .heroMeta p { max-width: 68ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }

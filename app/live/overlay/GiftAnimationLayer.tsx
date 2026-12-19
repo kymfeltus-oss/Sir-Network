@@ -1,11 +1,26 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { TAKEOVER_MIN_COINS } from './giftTiers';
 import type { LiveGiftItem, LiveReactionItem } from './useLiveFeed';
 import styles from './LiveOverlay.module.css';
 
 type Visual = { id: string; event: LiveGiftItem; kind: 'trail' | 'mid' | 'combo'; drift: number; delay: number };
 type Heart = { id: string; glyph: string; drift: number; delay: number };
+/* A gift that has the screen to itself for a moment: the centre card (high tier) or the full-screen takeover
+   (1,000+ coins). They share one first-in, first-out queue so they never overlap. */
+type Spotlight = { event: LiveGiftItem; kind: 'card' | 'takeover' };
+
+const CARD_MS = 5_200;
+const TAKEOVER_MS = 6_400;
+/* Beyond this many waiting, further spotlights are skipped; their banner still shows. */
+const MAX_QUEUED = 10;
+/* Fixed confetti layout (no randomness in render): horizontal position, delay and colour per piece. */
+const CONFETTI = Array.from({ length: 18 }, (_, index) => ({
+  x: Math.round(((index * 37) % 100) * 0.94 + 3),
+  delay: (index * 131) % 900,
+  color: ['#d8fa82', '#ff4168', '#ffffff'][index % 3],
+}));
 
 function Asset({ event, className }: { event: LiveGiftItem; className?: string }) {
   if (event.assetType === 'unicode') return <span className={className} aria-hidden="true">{event.assetValue || event.fallbackEmoji}</span>;
@@ -27,12 +42,13 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
   const [visuals, setVisuals] = useState<Visual[]>([]);
   const [hearts, setHearts] = useState<Heart[]>([]);
   const [banner, setBanner] = useState<LiveGiftItem | null>(null);
-  const [high, setHigh] = useState<LiveGiftItem | null>(null);
+  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const seen = useRef(new Set<string>());
   const primed = useRef(false);
-  const highQueue = useRef<LiveGiftItem[]>([]);
-  const highPlaying = useRef(false);
+  const queue = useRef<Spotlight[]>([]);
+  const playing = useRef(false);
+  const spotlightTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -42,26 +58,22 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     return () => query.removeEventListener?.('change', update);
   }, []);
 
-  const finishHigh = useCallback(() => {
-    const next = highQueue.current.shift() || null;
-    if (next) {
-      setHigh(next);
-      window.setTimeout(finishHigh, 5200);
-    } else {
-      highPlaying.current = false;
-      setHigh(null);
-    }
+  const show = useCallback((item: Spotlight) => {
+    playing.current = true;
+    setSpotlight(item);
+    spotlightTimer.current = window.setTimeout(() => {
+      const next = queue.current.shift();
+      if (next) show(next);
+      else { playing.current = false; setSpotlight(null); }
+    }, item.kind === 'takeover' ? TAKEOVER_MS : CARD_MS);
   }, []);
 
-  const playHigh = useCallback((event: LiveGiftItem) => {
-    if (highPlaying.current) {
-      highQueue.current.push(event);
-      return;
-    }
-    highPlaying.current = true;
-    setHigh(event);
-    window.setTimeout(finishHigh, 5200);
-  }, [finishHigh]);
+  const enqueue = useCallback((item: Spotlight) => {
+    if (!playing.current) { show(item); return; }
+    if (queue.current.length < MAX_QUEUED) queue.current.push(item);
+  }, [show]);
+
+  useEffect(() => () => window.clearTimeout(spotlightTimer.current), []);
 
   const addGift = useCallback((event: LiveGiftItem) => {
     const key = giftKey(event);
@@ -69,9 +81,14 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     seen.current.add(key);
     setBanner(event);
     window.setTimeout(() => setBanner(current => current?.clientRequestId === event.clientRequestId ? null : current), 4200);
+    // The takeover also plays with reduced motion, as a still frame: it is how a big gift is seen.
+    if (event.coinsTotal >= TAKEOVER_MIN_COINS) {
+      enqueue({ event, kind: 'takeover' });
+      return;
+    }
     if (reducedMotion) return;
     if (event.tier === 'high' || event.animation === 'burst') {
-      playHigh(event);
+      enqueue({ event, kind: 'card' });
       return;
     }
     const amount = event.comboCount > 1 ? Math.min(6, event.comboCount) : event.tier === 'low' ? 4 : 1;
@@ -84,7 +101,7 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     }));
     setVisuals(current => [...current, ...next].slice(-40));
     next.forEach(item => window.setTimeout(() => setVisuals(current => current.filter(candidate => candidate.id !== item.id)), 4600 + item.delay));
-  }, [playHigh, reducedMotion]);
+  }, [enqueue, reducedMotion]);
 
   const addReaction = useCallback((reaction: LiveReactionItem) => {
     const key = reactionKey(reaction);
@@ -112,12 +129,27 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     seen.current = new Set(Array.from(seen.current).slice(-400));
   }, [gifts.length, reactions.length]);
 
-  return <div className={styles.animationLayer} aria-live="polite">
+  const takeover = spotlight?.kind === 'takeover' ? spotlight.event : null;
+  const card = spotlight?.kind === 'card' ? spotlight.event : null;
+  return <>
+  <div className={styles.animationLayer} aria-live="polite">
     {banner ? <div className={styles.giftBanner}><Asset event={banner} className={styles.bannerAsset} /><span><strong>@{banner.sender}</strong> sent {banner.giftName}{banner.quantity > 1 ? ` ×${banner.quantity}` : ''}</span></div> : null}
     <div className={styles.trails}>
       {visuals.map(item => <div className={`${styles.visual} ${styles[item.kind]}`} key={item.id} style={{ '--gift-drift': `${item.drift}px`, '--gift-delay': `${item.delay}ms` } as CSSProperties}><Asset event={item.event} className={styles.visualAsset} />{item.kind === 'combo' ? <b>x{item.event.comboCount}</b> : null}</div>)}
       {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--gift-drift': `${heart.drift}px`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}>{heart.glyph}</div>)}
     </div>
-    {high ? <div className={styles.centerBurst}><div className={styles.burstRing} /><Asset event={high} className={styles.burstAsset} /><strong>@{high.sender} · {high.giftName}</strong><span>{high.coinsTotal.toLocaleString()} coins</span></div> : null}
-  </div>;
+    {card ? <div className={styles.centerBurst}><div className={styles.burstRing} /><Asset event={card} className={styles.burstAsset} /><strong>@{card.sender} · {card.giftName}</strong><span>{card.coinsTotal.toLocaleString()} coins</span></div> : null}
+  </div>
+  {/* Full viewport and never in the way of taps. The banner above announces the gift to screen readers. */}
+  {takeover ? <div className={styles.takeover} key={giftKey(takeover)} aria-hidden="true">
+    <div className={styles.takeoverRays} />
+    <div className={styles.takeoverConfetti}>{CONFETTI.map((piece, index) => <i key={index} style={{ '--confetti-x': `${piece.x}%`, '--confetti-delay': `${piece.delay}ms`, '--confetti-color': piece.color } as CSSProperties} />)}</div>
+    <div className={styles.takeoverCard}>
+      <div className={styles.takeoverStage}><div className={styles.takeoverRing} /><Asset event={takeover} className={styles.takeoverAsset} /></div>
+      <strong>@{takeover.sender}</strong>
+      <span>sent {takeover.giftName}{takeover.quantity > 1 ? ` ×${takeover.quantity}` : ''}</span>
+      <b>{takeover.coinsTotal.toLocaleString()} coins</b>
+    </div>
+  </div> : null}
+  </>;
 }

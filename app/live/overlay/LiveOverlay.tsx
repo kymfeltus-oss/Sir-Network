@@ -11,6 +11,8 @@ import LiveActionRail, { RailButton, RailLink, railItemClassName } from './LiveA
 import LiveChatOverlay, { chatAccessoryClassName, chatNoticeClassName } from './LiveChatOverlay';
 import LiveCreatorBadge from './LiveCreatorBadge';
 import LiveGiftDrawer, { type CatalogGift } from './LiveGiftDrawer';
+import { TAKEOVER_MIN_COINS } from './giftTiers';
+import type { CoinCheckoutReturn } from './useCoinCheckoutReturn';
 import { useDoubleTap } from './useDoubleTap';
 import type { LiveFeedState, LiveGiftItem } from './useLiveFeed';
 import styles from './LiveOverlay.module.css';
@@ -31,6 +33,10 @@ const REACTIONS: { name: ReactionName; glyph: string; label: string }[] = [
 
 const COMBO_STEPS = [1, 2, 3, 5] as const;
 const STATUS_MS = 5_000;
+const CONFIRM_MS = 4_000;
+/* Stripe brings a buyer who started checkout here back to the stream (an allowlisted path on the server). */
+const CHECKOUT_RETURN_PATH = '/live/stream';
+const LOGIN_HREF = `/account?mode=login&returnTo=${encodeURIComponent(CHECKOUT_RETURN_PATH)}`;
 const TAP_HEART_MS = 900;
 
 function nextCombo(current: { giftId: string; comboId: string; count: number; expires: number } | null, giftId: string, now: number) {
@@ -66,12 +72,14 @@ type LiveOverlayProps = {
   reconnecting: boolean;
   owner: boolean;
   onExit: () => void;
+  /* The result of a coin checkout that returned to the stream (LiveRoom reads it from the URL). */
+  checkoutReturn: CoinCheckoutReturn | null;
 };
 
 /* The viewer room's HUD over the full-screen video: creator badge (top left), chat with the pinned comment (bottom
    left), the action rail (right), gift drawer, and gift / reaction animations. The badge and rail stay up whenever
    the room is live, so there is always a way out, even while the chat feed is still loading or failing. */
-export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallbackName, viewerCount, reconnecting, owner, onExit }: LiveOverlayProps) {
+export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallbackName, viewerCount, reconnecting, owner, onExit, checkoutReturn }: LiveOverlayProps) {
   const { feed, loaded, error: feedError, refresh } = feedState;
   const creatorProfile = useLiveProfile(creatorHandle);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -92,6 +100,11 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
   const [bundlesLoaded, setBundlesLoaded] = useState(false);
   const [purchasesEnabled, setPurchasesEnabled] = useState<boolean | null>(null);
   const [tapHearts, setTapHearts] = useState<TapHeart[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [confirm, setConfirm] = useState<{ giftId: string; quantity: number } | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState('');
+  const [coinsError, setCoinsError] = useState('');
   const combo = useRef<{ giftId: string; comboId: string; count: number; expires: number } | null>(null);
   const reactionInFlight = useRef(false);
 
@@ -101,6 +114,21 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     return () => window.clearTimeout(timer);
   }, [status]);
   useEffect(() => { if (creatorProfile.followError) setStatus(creatorProfile.followError); }, [creatorProfile.followError]);
+  // Back from a coin checkout: say how it went, and after a purchase open the gift drawer (which reloads the wallet)
+  // once the feed says the room is live; opening it earlier would be undone by the not-live reset below.
+  const drawerOpenedFor = useRef<number | null>(null);
+  useEffect(() => { if (checkoutReturn) setStatus(checkoutReturn.message); }, [checkoutReturn]);
+  useEffect(() => {
+    if (checkoutReturn?.tone !== 'success' || !feed.live || drawerOpenedFor.current === checkoutReturn.id) return;
+    drawerOpenedFor.current = checkoutReturn.id;
+    setDrawerOpen(true);
+  }, [checkoutReturn, feed.live]);
+  // A large send waits this long for its confirming tap.
+  useEffect(() => {
+    if (!confirm) return;
+    const timer = window.setTimeout(() => setConfirm(null), CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirm]);
 
   const loadWallet = useCallback(async () => {
     setWalletLoading(true);
@@ -108,9 +136,11 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
       const response = await fetch('/api/wallet', { cache: 'no-store', credentials: 'include' });
       if (response.status === 401) {
         setWallet(null);
+        setSignedOut(true);
         setWalletMessage('Sign in to use coins and send gifts.');
         return;
       }
+      setSignedOut(false);
       if (!response.ok) throw new Error(await responseMessage(response, 'Wallet unavailable'));
       const body = await response.json() as Partial<WalletSnapshot>;
       setWallet({
@@ -230,23 +260,32 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
 
   const sendGift = useCallback(async (gift: CatalogGift) => {
     if (busy) return;
+    const total = gift.coinCost * quantity;
+    const label = `${gift.name}${quantity > 1 ? ` ×${quantity}` : ''}`;
     if (wallet?.frozen) {
       setStatus('Your wallet is temporarily unavailable for gifts.');
       return;
     }
-    if (wallet && wallet.balance < gift.coinCost) {
-      setStatus(`You need ${gift.coinCost.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. Tap Get coins to top up.`);
+    if (wallet && wallet.balance < total) {
+      setStatus(`${label} costs ${total.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. Tap Get coins to top up.`);
       return;
     }
+    // A send of 1,000+ coins takes a second tap on the same gift and quantity.
+    if (total >= TAKEOVER_MIN_COINS && (confirm?.giftId !== gift.id || confirm.quantity !== quantity)) {
+      setConfirm({ giftId: gift.id, quantity });
+      setStatus(`Tap ${gift.name} again to send ${label} for ${total.toLocaleString()} coins.`);
+      return;
+    }
+    setConfirm(null);
     const now = Date.now();
     const next = nextCombo(combo.current, gift.id, now);
     combo.current = { giftId: gift.id, comboId: next.comboId, count: next.count, expires: now + 7000 };
     setBusy(`gift:${gift.id}`);
     setStatus('');
     try {
-      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity: 1, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
+      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Gift was not sent'));
-      setStatus(`${gift.name} sent${next.count > 1 ? ` · x${next.count} combo` : ''}.`);
+      setStatus(`${label} sent${next.count > 1 ? ` · x${next.count} combo` : ''}.`);
       await Promise.all([refresh(), loadWallet()]);
     } catch (cause) {
       combo.current = null;
@@ -254,7 +293,30 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     } finally {
       setBusy('');
     }
-  }, [busy, loadWallet, refresh, wallet]);
+  }, [busy, confirm, loadWallet, quantity, refresh, wallet]);
+
+  const chooseQuantity = useCallback((value: number) => {
+    setQuantity(value);
+    setConfirm(null);
+  }, []);
+
+  /* Checkout from the room: Stripe returns the buyer to the stream instead of the wallet page. */
+  const startCheckout = useCallback(async (bundle: Bundle) => {
+    if (checkoutBusy) return;
+    setCheckoutBusy(bundle.id);
+    setCoinsError('');
+    try {
+      const response = await fetch('/api/coins/checkout', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bundleId: bundle.id, returnTo: CHECKOUT_RETURN_PATH }) });
+      if (!response.ok) throw new Error(await responseMessage(response, 'Checkout could not start'));
+      const body = await response.json() as { url?: string };
+      const url = body.url ? new URL(body.url) : null;
+      if (!url || url.protocol !== 'https:') throw new Error('Checkout did not return a secure payment link.');
+      window.location.assign(url.toString());
+    } catch (cause) {
+      setCoinsError(cause instanceof Error ? cause.message : 'Checkout could not start.');
+      setCheckoutBusy('');
+    }
+  }, [checkoutBusy]);
 
   const openCoins = useCallback(async () => {
     setCoinsOpen(true);
@@ -277,6 +339,7 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     return counts;
   }, {}), [feed.reactions]);
   const walletNotice = wallet?.purchaseMessage || walletMessage;
+  const canBuy = purchasesEnabled === true && Boolean(wallet?.canPurchase) && !wallet?.frozen;
   const notice = status || (feedError && loaded ? `Live chat is behind: ${feedError}` : '');
   const shownViewers = viewerCount ?? (loaded ? feed.viewerCount : null);
 
@@ -318,6 +381,10 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
         catalog,
         loading: catalogLoading,
         walletLine: walletLoading && !wallet ? 'Checking wallet…' : wallet ? `${wallet.balance.toLocaleString()} coins available` : 'Wallet balance unavailable',
+        balance: wallet ? wallet.balance : null,
+        quantity,
+        onQuantity: chooseQuantity,
+        confirmGiftId: confirm?.giftId ?? null,
         notice: walletNotice,
         disabled: Boolean(busy),
         onSend: gift => void sendGift(gift),
@@ -328,11 +395,14 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     {coinsOpen ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="get-coins-title">
         <div className={styles.modalHeader}><strong id="get-coins-title">Get Coins</strong><button className={styles.closeButton} type="button" onClick={() => setCoinsOpen(false)}>Close</button></div>
-        <p>Use your verified SIR wallet for live gifts. Stripe checkout opens securely from the wallet page; no payment is simulated here.</p>
+        <p>Coins pay for live gifts. Checkout opens securely on Stripe and brings you back to this stream; no payment is simulated here.</p>
         <div className={styles.walletState}>{walletLoading && !wallet ? 'Checking wallet…' : wallet ? `Current balance: ${wallet.balance.toLocaleString()} coins` : walletNotice || 'Sign in to view your wallet balance.'}</div>
         {purchasesEnabled === false ? <p className={styles.walletState}>Coin purchases are not configured yet. Existing legitimate wallet balances remain usable.</p> : null}
-        {bundles.length ? <div className={styles.bundleList}>{bundles.map(bundle => <div className={styles.bundle} key={bundle.id}><span><b>{bundle.totalCoins.toLocaleString()} coins</b><small>{bundle.name}{bundle.bonusCoins ? ` · ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span><a className={styles.walletLink} href="/wallet">{purchasesEnabled === false ? 'Open wallet' : money(bundle.priceCents, bundle.currency)}</a></div>)}</div> : <p>Coin checkout is not configured yet. You can still use an existing legitimate wallet balance.</p>}
-        <a className={styles.walletLink} href="/wallet">Open wallet</a>
+        {coinsError ? <p className={styles.walletState} role="alert">{coinsError}</p> : null}
+        {bundles.length ? <div className={styles.bundleList}>{bundles.map(bundle => <div className={styles.bundle} key={bundle.id}><span><b>{bundle.totalCoins.toLocaleString()} coins</b><small>{bundle.name}{bundle.bonusCoins ? ` · ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span>{canBuy
+          ? <button className={styles.walletLink} type="button" onClick={() => void startCheckout(bundle)} disabled={Boolean(checkoutBusy)} aria-label={`Buy ${bundle.totalCoins.toLocaleString()} coins for ${money(bundle.priceCents, bundle.currency)}`}>{checkoutBusy === bundle.id ? 'Opening…' : money(bundle.priceCents, bundle.currency)}</button>
+          : <a className={styles.walletLink} href={signedOut ? LOGIN_HREF : '/wallet'}>{signedOut ? 'Sign in' : purchasesEnabled === false ? 'Open wallet' : money(bundle.priceCents, bundle.currency)}</a>}</div>)}</div> : <p>Coin checkout is not configured yet. You can still use an existing legitimate wallet balance.</p>}
+        <a className={styles.walletLink} href={signedOut ? LOGIN_HREF : '/wallet'}>{signedOut ? 'Sign in to buy coins' : 'Open wallet'}</a>
       </section>
     </div> : null}
 

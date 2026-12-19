@@ -135,11 +135,23 @@ function checkoutBaseUrl(request: Request) {
   }
 }
 
+/* Where Stripe sends the buyer back after checkout. Only these in-app paths are accepted, never a URL or another
+   path, so a checkout can't be turned into an off-site redirect. */
+export const COIN_CHECKOUT_RETURN_PATHS = ['/wallet', '/live/stream'] as const;
+export type CoinCheckoutReturnPath = (typeof COIN_CHECKOUT_RETURN_PATHS)[number];
+
+export function coinCheckoutReturnPath(value: unknown): CoinCheckoutReturnPath {
+  if (value == null || value === '') return '/wallet';
+  const match = COIN_CHECKOUT_RETURN_PATHS.find((path) => path === value);
+  if (!match) throw new ApiError(`returnTo must be one of ${COIN_CHECKOUT_RETURN_PATHS.join(', ')}.`, 400);
+  return match;
+}
+
 function requireRealPurchaser(user: UserRow) {
   if (isSharedBypassAccount(user) || String(user.email).trim().toLowerCase() === SHARED_BYPASS_EMAIL) throw new ApiError(SHARED_ACCOUNT_MESSAGE, 403);
 }
 
-export async function createCoinCheckout(user: UserRow, request: Request, bundleId: string, broadcastId: number | null = null) {
+export async function createCoinCheckout(user: UserRow, request: Request, bundleId: string, broadcastId: number | null = null, returnTo: CoinCheckoutReturnPath = '/wallet') {
   requireRealPurchaser(user);
   if (!coinPurchasesEnabled()) throw new ApiError('Coin purchases are not enabled yet. Configure COINS_ENABLED and Stripe first.', 503);
   await ensureCoinBundles();
@@ -172,8 +184,8 @@ export async function createCoinCheckout(user: UserRow, request: Request, bundle
       client_reference_id: `${user.id}:${purchaseId}`,
       customer_email: String(user.email),
       metadata: { purchaseId: String(purchaseId), userId: String(user.id), bundleId: String(bundle.id) },
-      success_url: `${checkoutBaseUrl(request)}/wallet?coins=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${checkoutBaseUrl(request)}/wallet?coins=cancelled`
+      success_url: `${checkoutBaseUrl(request)}${returnTo}?coins=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${checkoutBaseUrl(request)}${returnTo}?coins=cancelled`
     }, { idempotencyKey: `coin-checkout:${purchaseId}` });
     if (!session.url) throw new Error('Stripe did not return a checkout URL.');
     await dbRun('UPDATE coin_purchases SET provider_session_id=?,status_detail=? WHERE id=?', [session.id, 'Checkout session created.', purchaseId]);

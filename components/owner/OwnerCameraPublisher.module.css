@@ -240,6 +240,17 @@
     align-items: flex-start;
   }
 
+  .controlRoomLink {
+    width: 36px;
+    min-width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .controlRoomLink span {
+    display: none;
+  }
+
   .quickMessage {
     flex-basis: 100%;
     max-width: min(19rem, 72vw);

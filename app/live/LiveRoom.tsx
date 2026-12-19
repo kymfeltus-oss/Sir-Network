@@ -11,6 +11,7 @@ import HlsViewer from "./players/HlsViewer";
 import type { PlayerHealth } from "./players/playerHealth";
 import GuestStage from "./GuestStage";
 import LiveOverlay from "./overlay/LiveOverlay";
+import { useCoinCheckoutReturn } from "./overlay/useCoinCheckoutReturn";
 import { useLiveFeed } from "./overlay/useLiveFeed";
 import StreamerPov from "./StreamerPov";
 
@@ -45,6 +46,8 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const [selectedCatalogId, setSelectedCatalogId] = useState<number | null>(null);
   const [hostHealth, setHostHealth] = useState<PlayerHealth>("connecting");
   const retryTimerRef = useRef<number | undefined>(undefined);
+  // A coin checkout started in this room returns here (?coins=…); read once, shown live or off air.
+  const checkoutReturn = useCoinCheckoutReturn();
 
   /* One live-state read: status, then the media source for it. A failed source lookup never falls back to the
      previous broadcast's playback URL or camera channel: the source is cleared, the error is shown and the read is
@@ -191,7 +194,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       <div className={styles.liveShade} aria-hidden="true" />
       {graphicsNotice}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
-      <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} />
+      <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} checkoutReturn={checkoutReturn} />
     </main>;
   }
 
@@ -210,6 +213,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
           <div className={styles.identity}><span className={styles.eyebrow}>SIR. NETWORK / LIVE HUB</span><h1 className={styles.heading} id="live-title">{pageTitle}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{catalogVideo?.description || "Browse the Live Hub catalog while the broadcast is standing by."}</p></div>
           <div className={styles.chromeActions}><span className={styles.status} role="status">{statusLabel}</span>{owner ? <Link className={styles.ownerLink} href="/live/stream?mode=streamer">Streamer POV</Link> : null}</div>
         </div>
+        {checkoutReturn ? <p className={`${styles.checkoutNotice} ${checkoutReturn.tone === "error" ? styles.checkoutError : ""}`} role="status">{checkoutReturn.message}</p> : null}
         <div className={styles.layout}>
           <section className={styles.panel} id="live-stage">
             <div ref={heroStageRef} className={styles.playerViewport}>

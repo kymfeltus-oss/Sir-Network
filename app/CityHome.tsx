@@ -135,19 +135,23 @@ export default function CityHome() {
           </div>
 
           <section className={styles.stage} aria-label="Founding personality">
-            {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a ~250px-tall
-                band on phones and a ≥440px-tall stage on wider screens, so both are wider than their box. */}
-            <img
-              className={styles.stageImage}
-              src="/assets/city-stage-1249.webp"
-              srcSet="/assets/city-stage-640.webp 640w, /assets/city-stage-960.webp 960w, /assets/city-stage-1249.webp 1249w"
-              sizes="(max-width: 520px) 495px, (max-width: 700px) calc(100vw - 26px), 912px"
-              alt="Sir William G. McCray III, founding personality"
-              width={1249}
-              height={631}
-              fetchPriority="high"
-            />
-            <span className={styles.index}>01 / SPOTLIGHT</span>
+            {/* The photo and its tag. On wider screens this wrapper has no box of its own (display: contents); on phones
+                it is the photo band, so the tag can sit in the band's corner instead of over someone's head. */}
+            <div className={styles.stageMedia}>
+              {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a 16:9 band
+                  on phones (drawn 1.12× the band's width) and a ≥440px-tall stage on wider screens. */}
+              <img
+                className={styles.stageImage}
+                src="/assets/city-stage-1249.webp"
+                srcSet="/assets/city-stage-640.webp 640w, /assets/city-stage-960.webp 960w, /assets/city-stage-1249.webp 1249w"
+                sizes="(max-width: 700px) calc((100vw - 26px) * 1.12), 912px"
+                alt="Sir William G. McCray III, founding personality"
+                width={1249}
+                height={631}
+                fetchPriority="high"
+              />
+              <span className={styles.index}>01 / SPOTLIGHT</span>
+            </div>
             <div className={styles.stageCopy}>
               <div className={styles.edition}>THE SIR NETWORK / FOUNDER</div>
               <h1>Culture.<br /><em>Unfiltered<span className="sir-dot">.</span></em></h1>

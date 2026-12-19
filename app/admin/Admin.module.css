@@ -38,6 +38,15 @@
 .catalogTextarea { resize: vertical; line-height: 1.45; }
 .catalogSource { display: grid; grid-template-columns: minmax(170px, .35fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
 .catalogWide { grid-column: 1 / -1; }
+.catalogFieldError { color: #ff8aa4; font-size: 12px; font-weight: 700; letter-spacing: 0; line-height: 1.4; text-transform: none; }
+.catalogInput[aria-invalid='true'] { border-color: var(--rose); }
+/* Thumbnail: 16:9 preview beside the optional override URL and the upload. */
+.catalogThumbnail { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); align-items: start; gap: 14px; }
+.catalogThumbnailPreview { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; padding: 8px; border: 1px solid #ffffff2e; background: linear-gradient(135deg, #2d2029, #151518); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-align: center; text-transform: none; }
+.catalogThumbnailPreview:has(img) { padding: 0; }
+.catalogThumbnailPreview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.catalogThumbnailControls { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; }
+.catalogThumbnailControls > .catalogField { width: 100%; }
 .catalogToggles { display: flex; flex-wrap: wrap; gap: 16px; }
 .catalogToggle { display: inline-flex; align-items: center; gap: 8px; color: var(--paper); font-size: 13px; }
 .catalogToggle input { width: 16px; height: 16px; accent-color: var(--citron); }
@@ -95,6 +104,7 @@
   .catalogForm { grid-template-columns: 1fr; padding: 15px; }
   .catalogWide { grid-column: auto; }
   .catalogSource { grid-template-columns: 1fr; }
+  .catalogThumbnail { grid-template-columns: 1fr; }
   .catalogItem { grid-template-columns: 1fr; }
   .catalogThumb { min-height: 150px; }
   .catalogItemTop { display: grid; }

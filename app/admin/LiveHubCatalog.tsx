@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import CatalogVideoPlayer from '../live/CatalogVideoPlayer';
 import { adminCatalogMediaUrl } from '@/lib/live/catalog-media-url';
+import { INVALID_YOUTUBE_URL_MESSAGE, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, resolveYoutubeThumbnail, youtubeVideoId } from '@/lib/live/youtube';
 import styles from './Admin.module.css';
 
 type CatalogVideo = {
@@ -62,6 +63,31 @@ function sourceFor(video: CatalogVideo) {
   return `${video.sourceType.toUpperCase()} · ${video.muxPlaybackId || video.playbackUrl || 'Source unavailable'}`;
 }
 
+/** The YouTube video a form source points at: a link (or embed code) with "Auto detect", or also a bare ID with "YouTube". */
+function formYoutubeId(sourceValue: string, sourceType: CatalogForm['sourceType']) {
+  if (sourceType !== '' && sourceType !== 'youtube') return null;
+  return youtubeVideoId(sourceValue, { allowBareId: sourceType === 'youtube' });
+}
+
+/** True when the source is meant to be YouTube but no video ID can be read from it. */
+function invalidYoutubeSource(sourceValue: string, sourceType: CatalogForm['sourceType']) {
+  if (!sourceValue.trim() || formYoutubeId(sourceValue, sourceType)) return false;
+  return sourceType === 'youtube' || (sourceType === '' && looksLikeYoutubeLink(sourceValue));
+}
+
+/** Whether YouTube has this thumbnail size: a missing size fails to load or comes back as a 120×90 placeholder. */
+function browserImageExists(url: string) {
+  return new Promise<boolean>((resolve) => {
+    const image = new Image();
+    const timer = window.setTimeout(() => resolve(false), 4000);
+    image.onload = () => { window.clearTimeout(timer); resolve(image.naturalWidth > 120); };
+    image.onerror = () => { window.clearTimeout(timer); resolve(false); };
+    image.src = url;
+  });
+}
+
+const thumbnailQualityLabels: Record<string, string> = { maxresdefault: 'max resolution', sddefault: 'standard definition', hqdefault: 'high quality' };
+
 async function responseMessage(response: Response, fallback: string) {
   const body = await response.json().catch(() => ({})) as { detail?: string; error?: string };
   return body.detail || body.error || `${fallback} (${response.status}).`;
@@ -81,6 +107,32 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus>('loading');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  // Thumbnail: generated from the YouTube link unless the admin typed or uploaded their own (manual override).
+  const [thumbnailManual, setThumbnailManual] = useState(false);
+  const [thumbnailResolving, setThumbnailResolving] = useState(false);
+  const [brokenThumbnail, setBrokenThumbnail] = useState('');
+
+  const youtubeId = formYoutubeId(form.sourceValue, form.sourceType);
+  const youtubeSourceInvalid = invalidYoutubeSource(form.sourceValue, form.sourceType);
+  const generatedThumbnail = parseYoutubeThumbnailUrl(form.thumbnailUrl);
+
+  // A YouTube link fills the thumbnail with the best size that exists (maxres, then sd, then hq), as soon as it is pasted.
+  useEffect(() => {
+    if (thumbnailManual) return;
+    const generatedFor = parseYoutubeThumbnailUrl(form.thumbnailUrl)?.id;
+    if (!youtubeId) {
+      // The source stopped being a YouTube video: drop the thumbnail generated for it.
+      if (generatedFor) setForm((current) => ({ ...current, thumbnailUrl: '' }));
+      return;
+    }
+    if (generatedFor === youtubeId) return;
+    let cancelled = false;
+    setThumbnailResolving(true);
+    void resolveYoutubeThumbnail(youtubeId, browserImageExists).then((url) => {
+      if (!cancelled) setForm((current) => ({ ...current, thumbnailUrl: url }));
+    }).finally(() => { if (!cancelled) setThumbnailResolving(false); });
+    return () => { cancelled = true; setThumbnailResolving(false); };
+  }, [youtubeId, thumbnailManual, form.thumbnailUrl]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,6 +155,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
   const reset = () => {
     setForm(blankForm);
     setEditingId(null);
+    setThumbnailManual(false);
     setPreviewSource(null);
     setPreviewStatus('loading');
     setFileInputKey((value) => value + 1);
@@ -125,6 +178,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
         setPreviewStatus('loading');
         setMessage('Video uploaded. Preview it below or save the catalog entry.');
       } else {
+        setThumbnailManual(true);
         setField('thumbnailUrl', uploaded.url);
         setMessage('Thumbnail uploaded.');
       }
@@ -140,6 +194,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
 
   const preview = async (sourceValue = form.sourceValue, sourceType = form.sourceType, title = form.title || 'Live Hub catalog video') => {
     if (!sourceValue.trim()) { setError('Add a source URL, playback ID, or video upload before previewing.'); return; }
+    if (invalidYoutubeSource(sourceValue, sourceType)) { setMessage(''); setError(INVALID_YOUTUBE_URL_MESSAGE); return; }
     setPreviewing(true); setMessage(''); setError('');
     try {
       const response = await fetch('/api/admin/live-catalog/preview', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: sourceValue, sourceType: sourceType || undefined }) });
@@ -156,6 +211,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (youtubeSourceInvalid) { setMessage(''); setError(INVALID_YOUTUBE_URL_MESSAGE); return; }
     setSaving(true); setMessage(''); setError('');
     try {
       const payload = {
@@ -188,6 +244,9 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
 
   const edit = (item: CatalogVideo) => {
     setEditingId(item.id);
+    // A saved thumbnail counts as generated (and follows the link) only if it is this video's own YouTube thumbnail.
+    const itemYoutubeId = item.sourceType === 'youtube' ? youtubeVideoId(item.playbackUrl) : null;
+    setThumbnailManual(Boolean(item.thumbnailUrl) && parseYoutubeThumbnailUrl(item.thumbnailUrl)?.id !== itemYoutubeId);
     setForm({ title: item.title, category: item.category, description: item.description, sourceValue: item.muxPlaybackId || item.playbackUrl, sourceType: item.sourceType, durationLabel: item.durationLabel, thumbnailUrl: item.thumbnailUrl, publishedAt: dateInputValue(item.publishedAt), active: item.active, featured: item.featured, sortOrder: String(item.sortOrder) });
     setPreviewSource(null); setPreviewStatus('loading'); setMessage('Editing catalog video.'); setError('');
   };
@@ -229,10 +288,29 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
       <div className={styles.catalogFormHeading}><span className={styles.eyebrow}>{editingId ? 'EDIT VIDEO' : 'ADD VIDEO'}</span><strong>{editingId ? 'Update catalog metadata' : 'Add a Live Hub video'}</strong></div>
       <label className={styles.catalogField}>Title<input className={styles.catalogInput} value={form.title} onChange={(event) => setField('title', event.target.value)} maxLength={160} required placeholder="Sunday service replay" /></label>
       <label className={styles.catalogField}>Category / tag<input className={styles.catalogInput} value={form.category} onChange={(event) => setField('category', event.target.value)} maxLength={80} required placeholder="Gospel, Church News, Culture" /></label>
-      <div className={`${styles.catalogField} ${styles.catalogWide}`}><span>Source input</span><div className={styles.catalogSource}><select className={styles.catalogInput} value={form.sourceType} onChange={(event) => setField('sourceType', event.target.value as CatalogForm['sourceType'])} aria-label="Source type"><option value="">Auto detect</option><option value="mux">Mux Playback ID</option><option value="youtube">YouTube URL / iframe</option><option value="mp4">Direct MP4 / video URL</option><option value="hls">Direct HLS (.m3u8)</option></select><input className={styles.catalogInput} value={form.sourceValue} onChange={(event) => setField('sourceValue', event.target.value)} placeholder="Mux ID, YouTube URL or iframe, https://...mp4/.m3u8, or /assets/video.mp4" required /></div><small className={styles.catalogHint}>Sources are normalized server-side. Use Preview source to verify the browser can open the selected media before saving.</small></div>
+      <div className={`${styles.catalogField} ${styles.catalogWide}`}><span>Source input</span><div className={styles.catalogSource}><select className={styles.catalogInput} value={form.sourceType} onChange={(event) => setField('sourceType', event.target.value as CatalogForm['sourceType'])} aria-label="Source type"><option value="">Auto detect</option><option value="mux">Mux Playback ID</option><option value="youtube">YouTube URL / iframe</option><option value="mp4">Direct MP4 / video URL</option><option value="hls">Direct HLS (.m3u8)</option></select><input className={styles.catalogInput} value={form.sourceValue} onChange={(event) => setField('sourceValue', event.target.value)} placeholder="Mux ID, YouTube URL or iframe, https://...mp4/.m3u8, or /assets/video.mp4" required aria-label="Source" aria-invalid={youtubeSourceInvalid || undefined} aria-describedby={youtubeSourceInvalid ? 'catalog-source-error' : undefined} /></div>{youtubeSourceInvalid ? <small className={styles.catalogFieldError} id="catalog-source-error" role="alert">{INVALID_YOUTUBE_URL_MESSAGE}</small> : null}<small className={styles.catalogHint}>Sources are normalized server-side. Use Preview source to verify the browser can open the selected media before saving.</small></div>
+      <div className={`${styles.catalogField} ${styles.catalogWide}`}>
+        <span>Thumbnail</span>
+        <div className={styles.catalogThumbnail}>
+          <div className={styles.catalogThumbnailPreview}>
+            {form.thumbnailUrl && brokenThumbnail !== form.thumbnailUrl
+              ? <img key={form.thumbnailUrl} src={adminCatalogMediaUrl(form.thumbnailUrl)} alt="Thumbnail preview" onError={() => setBrokenThumbnail(form.thumbnailUrl)} />
+              : <span>{thumbnailResolving ? 'Finding thumbnail…' : form.thumbnailUrl ? 'Image could not be loaded' : 'No thumbnail yet'}</span>}
+          </div>
+          <div className={styles.catalogThumbnailControls}>
+            <label className={styles.catalogField}>Thumbnail URL (optional override)<input className={styles.catalogInput} value={form.thumbnailUrl} onChange={(event) => { setThumbnailManual(true); setField('thumbnailUrl', event.target.value); }} placeholder="Filled in automatically from a YouTube link" /></label>
+            <small className={styles.catalogHint} role="status">
+              {thumbnailResolving ? 'Finding the best YouTube thumbnail…'
+                : youtubeId && !thumbnailManual && generatedThumbnail?.id === youtubeId ? `Generated from the YouTube link (${thumbnailQualityLabels[generatedThumbnail.quality] || generatedThumbnail.quality}). Type or upload your own image to override it.`
+                  : youtubeId && thumbnailManual ? (form.thumbnailUrl ? 'Custom thumbnail: saved instead of the YouTube one.' : 'Blank: the YouTube thumbnail is used when you save.')
+                    : 'Paste a YouTube link above and the thumbnail fills in automatically, or add your own image here.'}
+            </small>
+            {youtubeId && thumbnailManual ? <button className={styles.catalogAction} type="button" onClick={() => setThumbnailManual(false)}><RotateCw size={14} aria-hidden="true" /> Use YouTube thumbnail</button> : null}
+            <label className={styles.catalogField}>Upload thumbnail<input key={`thumbnail-${fileInputKey}`} className={styles.catalogFile} type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile('thumbnail')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'thumbnail' ? 'Uploading thumbnail…' : 'PNG, JPG, or WEBP, up to 25 MB.'}</small></label>
+          </div>
+        </div>
+      </div>
       <label className={styles.catalogField}>Upload video<input key={`video-${fileInputKey}`} className={styles.catalogFile} type="file" accept="video/mp4,video/webm" onChange={onFile('video')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'video' ? 'Uploading video…' : 'MP4 or WebM, up to 25 MB. Uploading fills the source field.'}</small></label>
-      <label className={styles.catalogField}>Upload thumbnail<input key={`thumbnail-${fileInputKey}`} className={styles.catalogFile} type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile('thumbnail')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'thumbnail' ? 'Uploading thumbnail…' : 'PNG, JPG, or WEBP, up to 25 MB.'}</small></label>
-      <label className={styles.catalogField}>Thumbnail URL<input className={styles.catalogInput} value={form.thumbnailUrl} onChange={(event) => setField('thumbnailUrl', event.target.value)} placeholder="https://... or /assets/..." /></label>
       <label className={styles.catalogField}>Duration<input className={styles.catalogInput} value={form.durationLabel} onChange={(event) => setField('durationLabel', event.target.value)} maxLength={24} placeholder="42:15" /></label>
       <label className={styles.catalogField}>Publish date<input className={styles.catalogInput} type="date" value={form.publishedAt} onChange={(event) => setField('publishedAt', event.target.value)} /><small className={styles.catalogHint}>Used for user-facing date sorting. Blank defaults to today.</small></label>
       <label className={styles.catalogField}>Sort order<input className={styles.catalogInput} type="number" min="0" max="100000" value={form.sortOrder} onChange={(event) => setField('sortOrder', event.target.value)} /></label>

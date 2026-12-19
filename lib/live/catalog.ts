@@ -1,6 +1,7 @@
 import { ApiError } from '@/lib/http';
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
 import { catalogMediaIdFromUrl, catalogMediaUrl } from '@/lib/live/catalog-media';
+import { INVALID_YOUTUBE_URL_MESSAGE, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, resolveYoutubeThumbnail, youtubeVideoId } from '@/lib/live/youtube';
 
 export type LiveCatalogSourceType = 'mux' | 'youtube' | 'mp4' | 'hls';
 
@@ -120,24 +121,21 @@ function cleanMuxPlaybackId(value: unknown) {
   return clean;
 }
 
-function youtubeId(value: string) {
-  const iframeSource = value.match(/<iframe[\s\S]*?\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
-  const candidate = iframeSource || value.trim();
-  if (/^[a-zA-Z0-9_-]{6,20}$/.test(candidate)) return candidate;
-  try {
-    const parsed = new URL(candidate.startsWith('//') ? `https:${candidate}` : candidate);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    if (host === 'youtu.be') return parsed.pathname.split('/').filter(Boolean)[0] || null;
-    if (host !== 'youtube.com' && host !== 'm.youtube.com' && host !== 'youtube-nocookie.com') return null;
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    if (segments[0] === 'watch') return parsed.searchParams.get('v');
-    if (['embed', 'shorts', 'live'].includes(segments[0] || '')) return segments[1] || null;
-    return segments[0] || null;
-  } catch { return null; }
-}
-
-function validYoutubeId(value: string | null) {
-  return value && /^[a-zA-Z0-9_-]{6,20}$/.test(value) ? value : null;
+/**
+ * The best existing thumbnail for a YouTube video (maxresdefault, then sddefault, then hqdefault), checked with
+ * HEAD requests to img.youtube.com: no API key involved. If YouTube can't be reached, hqdefault is used at once.
+ */
+async function generatedYoutubeThumbnail(id: string) {
+  let unreachable = false;
+  return resolveYoutubeThumbnail(id, async (url) => {
+    if (unreachable) return false;
+    try {
+      return (await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2500) })).ok;
+    } catch {
+      unreachable = true;
+      return false;
+    }
+  });
 }
 
 function muxIdFromUrl(value: string) {
@@ -173,11 +171,13 @@ function normalizedSource(input: LiveCatalogInput, existing?: CatalogRow) {
     return { sourceType: 'mux' as const, playbackUrl: `https://stream.mux.com/${encodeURIComponent(muxPlaybackId)}.m3u8`, muxPlaybackId };
   }
 
-  const parsedYoutubeId = validYoutubeId(youtubeId(source)) && (!plainPlaybackId || requestedType === 'youtube') ? validYoutubeId(youtubeId(source)) : null;
+  const parsedYoutubeId = youtubeVideoId(source, { allowBareId: requestedType === 'youtube' });
   if (parsedYoutubeId) {
     if (requestedType && requestedType !== 'youtube') throw new ApiError('YouTube sources must use source type youtube.', 400);
     return { sourceType: 'youtube' as const, playbackUrl: `https://youtube.com/${parsedYoutubeId}`, muxPlaybackId: '' };
   }
+  // A YouTube link with no video in it (a channel, playlist or mistyped link) is never saved as a plain video URL.
+  if (requestedType === 'youtube' || looksLikeYoutubeLink(source)) throw new ApiError(INVALID_YOUTUBE_URL_MESSAGE, 400);
 
   const playbackUrl = cleanUrl(source, 'Video URL', true);
   const inferredType: LiveCatalogSourceType = /\.m3u8(?:[?#]|$)/i.test(playbackUrl) ? 'hls' : 'mp4';
@@ -227,16 +227,19 @@ export async function listLiveCatalogVideos({ includeDrafts = false }: { include
   return rows.map(rowOutput);
 }
 
-function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
+async function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
   const title = input.title === undefined && existing ? String(existing.title) : cleanText(input.title, 'Title', 160, true);
   const category = input.category === undefined && existing ? String(existing.category || 'Culture') : cleanText(input.category, 'Category', 80, true);
   const description = input.description === undefined && existing ? String(existing.description || '') : cleanText(input.description, 'Description', 2000);
   const durationLabel = input.durationLabel === undefined && existing ? String(existing.duration_label || '') : cleanText(input.durationLabel, 'Duration', 24);
   const source = normalizedSource(input, existing);
   let thumbnailUrl = input.thumbnailUrl === undefined && existing ? String(existing.thumbnail_url || '') : cleanUrl(input.thumbnailUrl, 'Thumbnail URL');
-  if (!thumbnailUrl && source.sourceType === 'youtube') {
-    const id = validYoutubeId(youtubeId(source.playbackUrl));
-    if (id) thumbnailUrl = `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
+  if (source.sourceType === 'youtube') {
+    // The admin form normally sends the generated thumbnail; this covers a blank field, other API callers, and a
+    // generated thumbnail left over from a different video. A custom (non-YouTube) thumbnail is always kept.
+    const id = youtubeVideoId(source.playbackUrl);
+    const current = parseYoutubeThumbnailUrl(thumbnailUrl);
+    if (id && (!thumbnailUrl || (current && current.id !== id))) thumbnailUrl = await generatedYoutubeThumbnail(id);
   }
   const existingActive = existing ? (existing.is_active == null ? String(existing.status) === 'active' && !booleanValue(existing.archived) : booleanValue(existing.is_active)) : false;
   const requestedStatus = input.status === undefined ? (input.active === undefined ? (existingActive ? 'active' : 'hidden') : cleanBoolean(input.active, 'Published', existingActive) ? 'active' : 'hidden') : cleanText(input.status, 'Status', 20, true);
@@ -249,7 +252,7 @@ function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
 
 export async function createLiveCatalogVideo(input: LiveCatalogInput) {
   await ensureDatabaseSchema();
-  const clean = normalizedInput(input); const timestamp = Math.floor(Date.now() / 1000);
+  const clean = await normalizedInput(input); const timestamp = Math.floor(Date.now() / 1000);
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE is_featured=?', [dbBool(false), dbBool(false), timestamp, dbBool(true)]);
     const id = await dbInsert('INSERT INTO live_catalog_videos(title,description,category,source_type,playback_url,mux_playback_id,thumbnail_url,duration_label,is_featured,is_active,status,featured,archived,sort_order,created_by,created_at,updated_at,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.createdBy, timestamp, timestamp, clean.publishedAt]);
@@ -261,7 +264,7 @@ export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput
   await ensureDatabaseSchema();
   if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
   const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
-  const clean = normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
+  const clean = await normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
     await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,published_at=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.publishedAt, timestamp, id]);

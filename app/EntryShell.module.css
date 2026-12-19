@@ -52,43 +52,63 @@
 /* The invitation card, now the provider-backed live room status */
 .launch {
   position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(320px, .98fr);
+  grid-template-columns: minmax(0, 1.02fr) minmax(360px, .88fr);
   align-items: center;
   gap: clamp(24px, 4vw, 58px);
-  min-height: clamp(400px, 36vw, 500px);
-  margin: 4px 0;
-  padding: clamp(18px, 4vw, 42px);
+  min-height: clamp(430px, 38vw, 560px);
+  margin: 10px 0;
+  padding: clamp(26px, 4vw, 58px);
   overflow: hidden;
-  background: radial-gradient(circle at 78% 26%, #4b4b51 0, #242429 22%, transparent 48%), linear-gradient(115deg, #151517 0%, #17171a 54%, #202025 100%);
-  border-top: 1px solid #454545;
-  border-bottom: 1px solid #454545;
-  border-left: 6px solid var(--rose);
-  box-shadow: inset 0 0 0 1px #ffffff08;
+  background: radial-gradient(circle at 76% 18%, #ff41682e 0, transparent 24%), radial-gradient(circle at 8% 90%, #d8fa8224 0, transparent 28%), linear-gradient(120deg, #111114 0%, #17171b 54%, #21151b 100%);
+  border: 1px solid #ffffff20;
+  border-left: 5px solid var(--rose);
+  box-shadow: 0 22px 70px #0007, inset 0 0 0 1px #ffffff08;
   color: var(--paper);
 }
-.launchCopy { position: relative; z-index: 2; display: grid; gap: 12px; min-width: 0; }
+.launch::before { position: absolute; inset: 0; z-index: -1; content: ''; opacity: .18; pointer-events: none; background-image: linear-gradient(#ffffff12 1px, transparent 1px), linear-gradient(90deg, #ffffff12 1px, transparent 1px); background-size: 42px 42px; mask-image: linear-gradient(90deg, #000, transparent 82%); }
+.launch::after { position: absolute; right: -18%; bottom: -60%; z-index: -1; width: 72%; height: 120%; border: 1px solid #ff41682b; border-radius: 50%; content: ''; transform: rotate(-17deg); box-shadow: 0 0 0 18px #ff41680a, 0 0 0 38px #ff416807; pointer-events: none; }
+.launchCopy { position: relative; z-index: 2; display: grid; gap: 15px; min-width: 0; max-width: 680px; }
 .launchCopy :global(.sir-micro) { color: var(--citron); }
-.launch h2 { max-width: 580px; margin: 0; font-size: clamp(34px, 5vw, 72px); line-height: .94; letter-spacing: -.065em; }
-.launchLead { max-width: 56ch; color: var(--paper); font-size: clamp(15px, 1.35vw, 20px); line-height: 1.45; }
-.liveScreen { display: grid; gap: 10px; min-width: 0; }
+.launchHeading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.launchIndex { color: #ffffff80; font-size: 9px; font-weight: 900; letter-spacing: .14em; }
+.launch h2 { max-width: 620px; margin: 0; font-size: clamp(38px, 5.2vw, 76px); line-height: .9; letter-spacing: -.07em; }
+.launch h2 em { color: var(--citron); font-style: normal; }
+.launchPerson { display: flex; align-items: center; gap: 11px; color: #ffffffc7; }
+.personBadge { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border: 1px solid var(--citron); border-radius: 50%; color: var(--citron); font-size: 10px; font-weight: 950; letter-spacing: .05em; box-shadow: 0 0 16px #d8fa8240; }
+.launchPerson span:last-child { display: grid; gap: 3px; }
+.launchPerson strong { color: var(--paper); font-size: 14px; }
+.launchPerson small { color: #ffffff8c; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.launchLead { max-width: 56ch; color: #f1f1f3; font-size: clamp(15px, 1.2vw, 18px); line-height: 1.52; }
+.launchActions { display: flex; align-items: center; flex-wrap: wrap; gap: 17px; margin-top: 2px; }
+.launchActions :global(.sir-btn) { min-height: 46px; padding-inline: 20px; border-radius: 2px; }
+.launchTextLink { color: var(--citron); font-size: 12px; font-weight: 900; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; }
+.launchTextLink:hover { text-decoration: underline; }
+.launchStats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 560px; padding-top: 10px; border-top: 1px solid #ffffff1c; }
+.launchStats span { display: grid; gap: 4px; }
+.launchStats strong { color: var(--citron); font-size: 9px; letter-spacing: .13em; }
+.launchStats small { color: #ffffff8c; font-size: 11px; line-height: 1.35; }
+.liveScreen { position: relative; z-index: 2; display: grid; gap: 10px; min-width: 0; padding: 15px; border: 1px solid #ffffff24; background: #08080ae8; box-shadow: 0 18px 42px #0008, inset 0 0 0 1px #ffffff08; }
 .liveTopline, .liveCopy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.liveTopline { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .12em; }
+.liveTopline { padding-bottom: 9px; border-bottom: 1px solid #ffffff1b; color: #ffffff8c; font-size: 9px; font-weight: 900; letter-spacing: .13em; }
 .liveStatus { color: var(--rose); }
 .liveFrame { position: relative; display: block; width: min(100%, 600px); margin-inline: auto; aspect-ratio: 16 / 9; overflow: hidden; background: #101014; border: 1px solid #ffffff45; border-radius: 4px; box-shadow: 0 24px 52px #0008, inset 0 0 44px #000b; text-decoration: none; }
 .liveFrame::before { position: absolute; inset: 0; z-index: 4; content: ''; pointer-events: none; background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png'); mix-blend-mode: screen; }
 .liveFrame:hover { border-color: var(--rose); }
-.liveFrame > div { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
+.liveFrame > div { position: relative; z-index: 1; width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
 .liveFrame > div video, .liveFrame > div iframe { display: block; width: 100%; height: 100%; object-fit: cover; }
 .livePlaceholder { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--paper); background: radial-gradient(circle at 66% 40%, #ff41687a 0 2%, transparent 18%), radial-gradient(circle at 37% 58%, #d8fa8230 0 1%, transparent 20%), linear-gradient(135deg, #35232c 0%, #17171a 42%, #2a3030 100%); }
 .livePlaceholder strong { display: block; font-size: clamp(24px, 3vw, 44px); letter-spacing: -.06em; }
 .livePlaceholder span span { display: block; margin-top: 6px; color: #c6c6ca; font-size: 12px; }
-.liveMode { position: absolute; top: 12px; left: 12px; z-index: 2; padding: 6px 8px; background: #151515e8; color: #fff; font-size: 10px; font-weight: 900; letter-spacing: .08em; }
+.liveMode { position: absolute; top: 12px; left: 12px; z-index: 6; padding: 6px 8px; background: #151515e8; color: #fff; font-size: 10px; font-weight: 900; letter-spacing: .08em; }
 .liveMode.onAir { background: var(--citron); color: var(--ink); }
 .liveMode.catalogMode { background: #151515e8; color: var(--citron); }
-.liveCopy { align-items: flex-start; color: #c6c6ca; font-size: 12px; }
+.liveCopy { align-items: flex-end; color: #c6c6ca; font-size: 11px; }
+.liveCopy > div { display: grid; gap: 5px; min-width: 0; }
+.liveCopyLabel { color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .13em; }
 .liveCopy strong { color: var(--paper); font-size: 15px; letter-spacing: -.025em; }
-.liveCopy span { white-space: nowrap; }
+.liveCopy > span { white-space: nowrap; }
 
 /* District signs */
 .districts { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 7px; }
@@ -129,7 +149,8 @@
 
 @media (min-width: 1200px) { .wrap { padding-bottom: 60px; } }
 @media (max-width: 800px) {
-  .launch { grid-template-columns: 1fr; padding-bottom: clamp(18px, 4vw, 42px); }
+  .launch { grid-template-columns: 1fr; min-height: 0; padding-bottom: clamp(24px, 5vw, 42px); }
+  .liveScreen { width: min(100%, 600px); justify-self: center; }
   .liveCopy { flex-wrap: wrap; }
   .liveCopy span { white-space: normal; }
 }
@@ -153,6 +174,9 @@
   .index { top: 10px; right: 10px; font-size: 9px; }
   .stageCopy :global(.sir-btn) { padding: 9px 12px; font-size: 12px; }
   .heroJoin { min-height: 58px !important; padding-inline: 23px !important; font-size: 14px; }
+  .launch { gap: 24px; padding: 24px 16px 28px; }
+  .launchHeading { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .launchStats { grid-template-columns: 1fr; }
   .liveFrame { width: min(100%, 240px); aspect-ratio: 9 / 16; }
   .liveFrame::before { background-image: url('/assets/sir-network-neon-live-frame-mobile.png'); }
   .districts { grid-template-columns: 1.08fr 1fr 1fr; gap: 5px; }

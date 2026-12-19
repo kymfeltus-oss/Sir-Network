@@ -143,16 +143,18 @@ export default function CityHome() {
 
           <section className={styles.launch} aria-labelledby="live-room-title">
             <div className={styles.launchCopy}>
-              <span className="sir-micro">SIR. NETWORK / THE LIVE ROOM</span>
-              <h2 id="live-room-title">Welcome to SIR. NETWORK.</h2>
-              <p><strong>Sir William G. McCray III</strong> / Founding personality</p>
+              <div className={styles.launchHeading}><span className="sir-micro">SIR. NETWORK / THE LIVE ROOM</span><span className={styles.launchIndex}>01 / LIVE DISTRICT</span></div>
+              <h2 id="live-room-title">Welcome to <em>SIR. NETWORK.</em></h2>
+              <div className={styles.launchPerson}><span className={styles.personBadge}>WG</span><span><strong>Sir William G. McCray III</strong><small>Founding personality · Network host</small></span></div>
               <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about — with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
-              <div className={styles.row}>
+              <div className={styles.launchActions}>
                 <Link className="sir-btn sir-btn-out" href="/live">Open the live room</Link>
+                <Link className={styles.launchTextLink} href="/live">Browse replays <span aria-hidden="true">↗</span></Link>
               </div>
+              <div className={styles.launchStats} aria-label="Live room features"><span><strong>LIVE + REPLAY</strong><small>Watch the moment or return anytime.</small></span><span><strong>ONE NETWORK</strong><small>Culture, commentary, and community.</small></span></div>
             </div>
             <aside className={styles.liveScreen} aria-live="polite">
-              <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
+              <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>STREAM PREVIEW</span></div>
               {featuredReplay ? <div className={`${styles.liveFrame} ${styles.catalogFrame}`} aria-label={`Watch ${spotlight?.title || 'featured replay'}`}>
                 <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Featured replay'} />
                 <span className={`${styles.liveMode} ${styles.catalogMode}`}>FEATURED REPLAY</span>
@@ -160,7 +162,7 @@ export default function CityHome() {
                 <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>
                 <span className={`${styles.liveMode} ${onAir ? styles.onAir : ''}`}>{onAir ? 'LIVE NOW' : 'LIVE SCREEN'}</span>
               </Link>}
-              <div className={styles.liveCopy}><strong>{spotlight?.title || 'The live room is standing by.'}</strong><span>{spotlight?.owner_name || 'SIR. NETWORK'}</span></div>
+              <div className={styles.liveCopy}><div><span className={styles.liveCopyLabel}>{onAir ? 'ON AIR NOW' : 'UP NEXT'}</span><strong>{spotlight?.title || 'The live room is standing by.'}</strong></div><span>{spotlight?.owner_name || 'SIR. NETWORK'}</span></div>
             </aside>
           </section>
 

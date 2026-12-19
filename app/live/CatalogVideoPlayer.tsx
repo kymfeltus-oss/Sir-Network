@@ -28,12 +28,12 @@ export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub 
   useEffect(() => { if (videoId) onAspectRatioChangeRef.current?.(16 / 9); }, [videoId]);
   const handleAspectRatio = (ratio: number) => { setAspectRatio(ratio); onAspectRatioChangeRef.current?.(ratio); };
   const reportAspectRatio = (video: HTMLVideoElement) => {
-    if (!video.videoWidth || !video.videoHeight) return;
+    if (!onAspectRatioChangeRef.current || !video.videoWidth || !video.videoHeight) return;
     handleAspectRatio(video.videoWidth / video.videoHeight);
   };
-  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls fitToVideo onAspectRatioChange={handleAspectRatio} onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
-  if (videoId) return <div className={styles.stage} style={{ aspectRatio: '16 / 9' }}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
-  return <div className={styles.stage} style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}>
+  if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls fitToVideo={Boolean(onAspectRatioChange)} onAspectRatioChange={handleAspectRatio} onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
+  if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
+  return <div className={styles.stage} style={onAspectRatioChange && aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}>
     <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} onLoadedMetadata={(event) => { reportAspectRatio(event.currentTarget); onPlaybackReady?.(); }} onError={onPlaybackError} style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined} />
     {children}
   </div>;

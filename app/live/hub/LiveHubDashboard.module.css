@@ -19,17 +19,26 @@
 .status span { width: 7px; height: 7px; border-radius: 50%; background: rgb(255 255 255 / 45%); }
 .statusLive { color: #fff; }
 .statusLive span { background: #ff4168; box-shadow: 0 0 0 5px rgb(255 65 104 / 15%); }
-.heroArt { display: grid; gap: 9px; justify-items: center; align-content: center; min-height: 240px; border: 1px solid rgb(255 255 255 / 17%); background: radial-gradient(circle at 50% 35%, rgb(216 250 130 / 28%), transparent 13%), radial-gradient(circle at 70% 70%, rgb(255 65 104 / 23%), transparent 25%), linear-gradient(145deg, #202020, #0b0b0b 72%); color: var(--citron); text-align: center; }
-.heroArt span { font-size: clamp(38px, 5vw, 65px); font-weight: 900; line-height: .82; letter-spacing: -.08em; }
-.heroArt small { color: rgb(255 255 255 / 63%); font-size: 9px; font-weight: 800; letter-spacing: .17em; }
+.heroArt { position: relative; display: grid; place-items: center; min-height: 300px; overflow: hidden; border: 1px solid rgb(255 255 255 / 17%); background: #000; }
+.heroArt::after { position: absolute; inset: 0; content: ''; pointer-events: none; background: linear-gradient(180deg, transparent 55%, #000c 100%); }
+.heroArt img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.heroArtLabel { position: absolute; right: 15px; bottom: 13px; z-index: 1; color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
 .librarySection { display: grid; gap: 16px; margin-top: 36px; }
 .sectionHeader { display: flex; align-items: end; justify-content: space-between; gap: 15px; }
 .sectionHeader h2 { margin: 7px 0 0; font-size: clamp(30px, 4vw, 52px); line-height: .9; letter-spacing: -.07em; }
 .count { color: rgb(255 255 255 / 55%); font-size: 10px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
-.featuredGrid, .replayGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.libraryToolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .25fr) minmax(150px, .25fr) auto; gap: 8px; padding: 10px; border: 1px solid rgb(255 255 255 / 13%); background: #101010; }
+.searchField, .selectField { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 16%); background: #181818; color: var(--citron); }
+.searchField input, .selectField select { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--paper); font: inherit; font-size: 13px; }
+.selectField select { cursor: pointer; }
+.selectField option { background: #111; color: var(--paper); }
+.clearButton { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 12px; border: 1px solid var(--rose); background: transparent; color: var(--rose); cursor: pointer; font: inherit; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.clearButton:hover, .clearButton:focus-visible { background: var(--rose); color: #0a0a0a; outline: none; }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.featuredGrid, .replayGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .replayCard { display: grid; min-width: 0; padding: 0; border: 1px solid rgb(255 255 255 / 14%); background: #121212; color: var(--paper); cursor: pointer; font: inherit; text-align: left; text-decoration: none; transition: border-color .2s ease, transform .2s ease; }
 .replayCard:hover, .replayCard:focus-visible { border-color: var(--citron); outline: none; transform: translateY(-2px); }
-.replayArtwork { position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: linear-gradient(135deg, #252525, #0b0b0b); }
+.replayArtwork { position: relative; display: grid; place-items: center; min-width: 0; aspect-ratio: 9 / 16; overflow: hidden; background: linear-gradient(135deg, #252525, #0b0b0b); }
 .replayArtwork img { width: 100%; height: 100%; object-fit: cover; }
 .artworkMark { color: rgb(255 255 255 / 88%); font-size: clamp(42px, 6vw, 78px); font-weight: 900; letter-spacing: -.08em; }
 .playCircle { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid rgb(255 255 255 / 45%); border-radius: 50%; background: rgb(0 0 0 / 68%); color: var(--citron); }
@@ -60,7 +69,9 @@
   .header .liveButton { grid-column: 1 / -1; width: 100%; }
   .hero { grid-template-columns: 1fr; gap: 22px; min-height: 0; padding: 34px 0 22px; }
   .hero h1 { font-size: clamp(52px, 15vw, 80px); }
-  .heroArt { min-height: 165px; }
+  .heroArt { min-height: min(86vw, 520px); }
+  .libraryToolbar { grid-template-columns: 1fr 1fr; }
+  .searchField { grid-column: 1 / -1; }
   .featuredGrid, .replayGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .replayCard { min-width: 0; }
   .cardBody { padding: 10px; }

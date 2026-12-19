@@ -22,6 +22,7 @@ type CatalogVideo = {
   featured: boolean;
   archived: boolean;
   sortOrder: number;
+  publishedAt: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -34,6 +35,7 @@ type CatalogForm = {
   sourceType: '' | 'mux' | 'youtube' | 'mp4' | 'hls';
   durationLabel: string;
   thumbnailUrl: string;
+  publishedAt: string;
   active: boolean;
   featured: boolean;
   sortOrder: string;
@@ -44,8 +46,17 @@ type PreviewSource = { url: string; sourceType: CatalogVideo['sourceType']; titl
 type PreviewStatus = 'loading' | 'playing' | 'error';
 
 const blankForm: CatalogForm = {
-  title: '', category: 'Culture', description: '', sourceValue: '', sourceType: '', durationLabel: '', thumbnailUrl: '', active: true, featured: false, sortOrder: '0',
+  title: '', category: 'Culture', description: '', sourceValue: '', sourceType: '', durationLabel: '', thumbnailUrl: '', publishedAt: '', active: true, featured: false, sortOrder: '0',
 };
+
+function dateInputValue(seconds: number) {
+  if (!seconds) return '';
+  const date = new Date(seconds * 1000);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 function sourceFor(video: CatalogVideo) {
   return `${video.sourceType.toUpperCase()} · ${video.muxPlaybackId || video.playbackUrl || 'Source unavailable'}`;
@@ -155,6 +166,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
         sourceType: form.sourceType || undefined,
         durationLabel: form.durationLabel,
         thumbnailUrl: form.thumbnailUrl,
+        publishedAt: form.publishedAt || undefined,
         status: form.active ? 'active' : 'hidden',
         featured: form.featured,
         sortOrder: Number(form.sortOrder || 0),
@@ -176,7 +188,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
 
   const edit = (item: CatalogVideo) => {
     setEditingId(item.id);
-    setForm({ title: item.title, category: item.category, description: item.description, sourceValue: item.muxPlaybackId || item.playbackUrl, sourceType: item.sourceType, durationLabel: item.durationLabel, thumbnailUrl: item.thumbnailUrl, active: item.active, featured: item.featured, sortOrder: String(item.sortOrder) });
+    setForm({ title: item.title, category: item.category, description: item.description, sourceValue: item.muxPlaybackId || item.playbackUrl, sourceType: item.sourceType, durationLabel: item.durationLabel, thumbnailUrl: item.thumbnailUrl, publishedAt: dateInputValue(item.publishedAt), active: item.active, featured: item.featured, sortOrder: String(item.sortOrder) });
     setPreviewSource(null); setPreviewStatus('loading'); setMessage('Editing catalog video.'); setError('');
   };
 
@@ -222,6 +234,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
       <label className={styles.catalogField}>Upload thumbnail<input key={`thumbnail-${fileInputKey}`} className={styles.catalogFile} type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile('thumbnail')} disabled={uploading !== null} /><small className={styles.catalogHint}>{uploading === 'thumbnail' ? 'Uploading thumbnail…' : 'PNG, JPG, or WEBP, up to 25 MB.'}</small></label>
       <label className={styles.catalogField}>Thumbnail URL<input className={styles.catalogInput} value={form.thumbnailUrl} onChange={(event) => setField('thumbnailUrl', event.target.value)} placeholder="https://... or /assets/..." /></label>
       <label className={styles.catalogField}>Duration<input className={styles.catalogInput} value={form.durationLabel} onChange={(event) => setField('durationLabel', event.target.value)} maxLength={24} placeholder="42:15" /></label>
+      <label className={styles.catalogField}>Publish date<input className={styles.catalogInput} type="date" value={form.publishedAt} onChange={(event) => setField('publishedAt', event.target.value)} /><small className={styles.catalogHint}>Used for user-facing date sorting. Blank defaults to today.</small></label>
       <label className={styles.catalogField}>Sort order<input className={styles.catalogInput} type="number" min="0" max="100000" value={form.sortOrder} onChange={(event) => setField('sortOrder', event.target.value)} /></label>
       <label className={`${styles.catalogField} ${styles.catalogWide}`}>Description<textarea className={styles.catalogTextarea} value={form.description} onChange={(event) => setField('description', event.target.value)} maxLength={2000} rows={3} placeholder="Short context for admins and viewers." /></label>
       <div className={`${styles.catalogToggles} ${styles.catalogWide}`}>
@@ -234,7 +247,7 @@ export default function LiveHubCatalog({ refreshToken = 0 }: { refreshToken?: nu
     <div className={styles.catalogList} aria-live="polite">
       {loading ? <p className={styles.muted}>Loading Live Hub catalog…</p> : items.length ? items.map((item) => <article className={styles.catalogItem} key={item.id}>
         <div className={styles.catalogThumb}>{item.thumbnailUrl ? <img src={adminCatalogMediaUrl(item.thumbnailUrl)} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <span>{item.category.slice(0, 1).toUpperCase()}</span>}</div>
-        <div className={styles.catalogDetails}><div className={styles.catalogItemTop}><div><strong>{item.title}</strong><span>{item.category} · {sourceFor(item)}{item.durationLabel ? ` · ${item.durationLabel}` : ''}</span></div><div className={styles.catalogBadges}><span className={`${styles.catalogBadge} ${styles.catalogSourceBadge}`}>{item.sourceType.toUpperCase()}</span><span className={`${styles.catalogBadge} ${item.archived || !item.active ? styles.catalogBadgeHidden : styles.catalogBadgeActive}`}>{item.archived ? 'ARCHIVED' : item.featured ? 'LIVE FALLBACK' : item.active ? 'CATALOG' : 'HIDDEN'}</span></div></div>{item.description ? <p>{item.description}</p> : null}<div className={styles.catalogButtons}>
+        <div className={styles.catalogDetails}><div className={styles.catalogItemTop}><div><strong>{item.title}</strong><span>{item.category} · {sourceFor(item)}{item.durationLabel ? ` · ${item.durationLabel}` : ''} · Published {dateInputValue(item.publishedAt)}</span></div><div className={styles.catalogBadges}><span className={`${styles.catalogBadge} ${styles.catalogSourceBadge}`}>{item.sourceType.toUpperCase()}</span><span className={`${styles.catalogBadge} ${item.archived || !item.active ? styles.catalogBadgeHidden : styles.catalogBadgeActive}`}>{item.archived ? 'ARCHIVED' : item.featured ? 'LIVE FALLBACK' : item.active ? 'CATALOG' : 'HIDDEN'}</span></div></div>{item.description ? <p>{item.description}</p> : null}<div className={styles.catalogButtons}>
           <button className={styles.catalogAction} type="button" onClick={() => void preview(adminCatalogMediaUrl(item.playbackUrl), item.sourceType, item.title)} disabled={busyId === item.id || previewing}><Play size={14} aria-hidden="true" /> Preview</button>
           <button className={styles.catalogAction} type="button" onClick={() => edit(item)} disabled={busyId === item.id}><Edit3 size={14} aria-hidden="true" /> Edit</button>
           {!item.archived ? <>

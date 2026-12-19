@@ -74,7 +74,9 @@
 .profileGridItem > img, .profileGridItem > video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .profileGridItem:hover > img, .profileGridItem:hover > video { opacity: .76; transform: scale(1.02); transition: opacity 160ms ease, transform 160ms ease; }
 .profileGridText { display: grid; place-items: center; height: 100%; padding: 16px; background: radial-gradient(120% 90% at 0% 0%, #3a4419 0%, transparent 58%), #19191b; color: var(--paper); font-size: clamp(14px, 3vw, 22px); font-weight: 800; line-height: 1.14; overflow-wrap: anywhere; text-align: center; }
-.profileGridPoll { background: radial-gradient(120% 90% at 100% 0%, #4a1a27 0%, transparent 58%), #19191b; }
+.profileGridPoll { display: grid; align-content: center; gap: 10px; border: 1px solid #ff41686b; background: radial-gradient(circle at 12% 12%, #d8fa8240 0 5%, transparent 20%), radial-gradient(120% 90% at 100% 0%, #4a1a27 0%, transparent 58%), linear-gradient(145deg, #252329, #101011 76%); color: var(--paper); }
+.profileGridPoll::before { content: 'SIR. NETWORK / PULSE CHECK'; color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .13em; }
+.profileGridPoll::after { content: 'VOTE + COMMENT'; color: var(--rose); font-size: 9px; font-weight: 900; letter-spacing: .12em; }
 .profileGridOverlay { position: absolute; right: 8px; bottom: 7px; padding: 3px 6px; border-radius: 99px; background: #050505aa; color: var(--paper); font-size: 9px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
 
 /* Post card */
@@ -106,6 +108,7 @@
 
 /* Text-only posts: high-contrast typographic quote cards. */
 .quote { display: grid; align-content: center; gap: 14px; padding: clamp(22px, 7%, 40px); color: var(--paper); }
+.quote::before { position: absolute; top: 6%; left: 6%; content: 'SIR. NETWORK / COMMUNITY NOTE'; color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .14em; }
 .quoteCitron { background: radial-gradient(120% 90% at 0% 0%, #3a4419 0%, transparent 58%), linear-gradient(160deg, #1d1d20 0%, #101011 62%, #0a0a0b 100%); }
 .quoteRose { background: radial-gradient(120% 90% at 100% 0%, #4a1a27 0%, transparent 58%), linear-gradient(200deg, #1d1d20 0%, #101011 62%, #0a0a0b 100%); }
 .quoteGold { background: radial-gradient(110% 90% at 0% 100%, #3d3220 0%, transparent 60%), linear-gradient(20deg, #1d1d20 0%, #101011 62%, #0a0a0b 100%); }

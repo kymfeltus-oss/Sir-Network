@@ -290,7 +290,7 @@ CREATE INDEX IF NOT EXISTS live_session_reactions_cursor ON live_session_reactio
 CREATE TABLE IF NOT EXISTS live_viewer_presence(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id INTEGER,last_seen INTEGER NOT NULL,PRIMARY KEY(session_id,viewer_id));
 CREATE INDEX IF NOT EXISTS live_viewer_presence_seen ON live_viewer_presence(session_id,last_seen);
 CREATE TABLE IF NOT EXISTS live_chat_blocks(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,blocked_by INTEGER,created INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS live_catalog_videos(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'Culture',source_type TEXT NOT NULL DEFAULT 'mp4',playback_url TEXT NOT NULL DEFAULT '',mux_playback_id TEXT NOT NULL DEFAULT '',thumbnail_url TEXT NOT NULL DEFAULT '',duration_label TEXT NOT NULL DEFAULT '',is_featured INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'hidden',featured INTEGER NOT NULL DEFAULT 0,archived INTEGER NOT NULL DEFAULT 0,sort_order INTEGER NOT NULL DEFAULT 0,created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS live_catalog_videos(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'Culture',source_type TEXT NOT NULL DEFAULT 'mp4',playback_url TEXT NOT NULL DEFAULT '',mux_playback_id TEXT NOT NULL DEFAULT '',thumbnail_url TEXT NOT NULL DEFAULT '',duration_label TEXT NOT NULL DEFAULT '',is_featured INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'hidden',featured INTEGER NOT NULL DEFAULT 0,archived INTEGER NOT NULL DEFAULT 0,sort_order INTEGER NOT NULL DEFAULT 0,created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,published_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS live_catalog_videos_public_order ON live_catalog_videos(status,archived,featured,sort_order,id);
 `);
   for (const statement of [
@@ -302,10 +302,11 @@ CREATE INDEX IF NOT EXISTS live_catalog_videos_public_order ON live_catalog_vide
     "ALTER TABLE live_catalog_videos ADD COLUMN duration_label TEXT NOT NULL DEFAULT ''",
     'ALTER TABLE live_catalog_videos ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE live_catalog_videos ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE live_catalog_videos ADD COLUMN published_at INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
-  database.exec("UPDATE live_catalog_videos SET source_type=CASE WHEN mux_playback_id<>'' THEN 'mux' WHEN playback_url LIKE '%.m3u8%' THEN 'hls' ELSE source_type END, is_featured=featured, is_active=CASE WHEN status='active' AND archived=0 THEN 1 ELSE 0 END");
+  database.exec("UPDATE live_catalog_videos SET source_type=CASE WHEN mux_playback_id<>'' THEN 'mux' WHEN playback_url LIKE '%.m3u8%' THEN 'hls' ELSE source_type END, is_featured=featured, is_active=CASE WHEN status='active' AND archived=0 THEN 1 ELSE 0 END, published_at=CASE WHEN published_at>0 THEN published_at ELSE created_at END");
 }
 
 const livePlatformPostgresSchema = `
@@ -386,13 +387,14 @@ CREATE INDEX IF NOT EXISTS live_session_reactions_cursor ON live_session_reactio
 CREATE TABLE IF NOT EXISTS live_viewer_presence(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,last_seen BIGINT NOT NULL,PRIMARY KEY(session_id,viewer_id));
 CREATE INDEX IF NOT EXISTS live_viewer_presence_seen ON live_viewer_presence(session_id,last_seen);
 CREATE TABLE IF NOT EXISTS live_chat_blocks(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,blocked_by BIGINT,created BIGINT NOT NULL);
-CREATE TABLE IF NOT EXISTS live_catalog_videos(id BIGSERIAL PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'Culture',source_type TEXT NOT NULL DEFAULT 'mp4',playback_url TEXT NOT NULL DEFAULT '',mux_playback_id TEXT NOT NULL DEFAULT '',thumbnail_url TEXT NOT NULL DEFAULT '',duration_label TEXT NOT NULL DEFAULT '',is_featured BOOLEAN NOT NULL DEFAULT FALSE,is_active BOOLEAN NOT NULL DEFAULT FALSE,status TEXT NOT NULL DEFAULT 'hidden',featured BOOLEAN NOT NULL DEFAULT FALSE,archived BOOLEAN NOT NULL DEFAULT FALSE,sort_order INTEGER NOT NULL DEFAULT 0,created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS live_catalog_videos(id BIGSERIAL PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT 'Culture',source_type TEXT NOT NULL DEFAULT 'mp4',playback_url TEXT NOT NULL DEFAULT '',mux_playback_id TEXT NOT NULL DEFAULT '',thumbnail_url TEXT NOT NULL DEFAULT '',duration_label TEXT NOT NULL DEFAULT '',is_featured BOOLEAN NOT NULL DEFAULT FALSE,is_active BOOLEAN NOT NULL DEFAULT FALSE,status TEXT NOT NULL DEFAULT 'hidden',featured BOOLEAN NOT NULL DEFAULT FALSE,archived BOOLEAN NOT NULL DEFAULT FALSE,sort_order INTEGER NOT NULL DEFAULT 0,created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,published_at BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS live_catalog_videos_public_order ON live_catalog_videos(status,archived,featured,sort_order,id);
 ALTER TABLE live_catalog_videos ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'mp4';
 ALTER TABLE live_catalog_videos ADD COLUMN IF NOT EXISTS duration_label TEXT NOT NULL DEFAULT '';
 ALTER TABLE live_catalog_videos ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE live_catalog_videos ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT FALSE;
-UPDATE live_catalog_videos SET source_type=CASE WHEN mux_playback_id<>'' THEN 'mux' WHEN playback_url LIKE '%.m3u8%' THEN 'hls' ELSE source_type END,is_featured=featured,is_active=(status='active' AND NOT archived);
+ALTER TABLE live_catalog_videos ADD COLUMN IF NOT EXISTS published_at BIGINT NOT NULL DEFAULT 0;
+UPDATE live_catalog_videos SET source_type=CASE WHEN mux_playback_id<>'' THEN 'mux' WHEN playback_url LIKE '%.m3u8%' THEN 'hls' ELSE source_type END,is_featured=featured,is_active=(status='active' AND NOT archived),published_at=CASE WHEN published_at>0 THEN published_at ELSE created_at END;
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT 'legacy';
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_by BIGINT;

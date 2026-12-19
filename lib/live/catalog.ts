@@ -20,6 +20,7 @@ export type LiveCatalogVideo = {
   archived: boolean;
   sortOrder: number;
   createdBy: number | null;
+  publishedAt: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -39,6 +40,7 @@ export type LiveCatalogInput = {
   featured?: unknown;
   archived?: unknown;
   sortOrder?: unknown;
+  publishedAt?: unknown;
   createdBy?: unknown;
 };
 
@@ -59,6 +61,7 @@ type CatalogRow = DbRow & {
   is_active?: unknown;
   sort_order: number;
   created_by: number | null;
+  published_at?: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -87,6 +90,14 @@ function cleanSortOrder(value: unknown, fallback: number) {
   const number = Number(value);
   if (!Number.isSafeInteger(number) || number < 0 || number > 100_000) throw new ApiError('Sort order must be a whole number between 0 and 100000.', 400);
   return number;
+}
+
+function cleanPublishedAt(value: unknown, fallback: number) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ApiError('Publish date must be a valid date.', 400);
+  const parsed = Date.parse(`${value}T12:00:00Z`);
+  if (!Number.isFinite(parsed)) throw new ApiError('Publish date must be a valid date.', 400);
+  return Math.floor(parsed / 1000);
 }
 
 function cleanUrl(value: unknown, field: string, required = false) {
@@ -192,7 +203,7 @@ function rowOutput(row: CatalogRow): LiveCatalogVideo {
     id: Number(row.id), title: String(row.title || ''), category: String(row.category || 'Culture'), description: String(row.description || ''),
     durationLabel: String(row.duration_label || ''), sourceType, playbackUrl, muxPlaybackId, thumbnailUrl: String(row.thumbnail_url || ''),
     status: active ? 'active' : 'hidden', active, featured: featured && active, archived, sortOrder: Number(row.sort_order || 0),
-    createdBy: row.created_by == null ? null : Number(row.created_by), createdAt: Number(row.created_at || 0), updatedAt: Number(row.updated_at || 0),
+    createdBy: row.created_by == null ? null : Number(row.created_by), publishedAt: Number(row.published_at || row.created_at || 0), createdAt: Number(row.created_at || 0), updatedAt: Number(row.updated_at || 0),
   };
 }
 
@@ -232,7 +243,8 @@ function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
   if (!['active', 'hidden'].includes(requestedStatus)) throw new ApiError('Status must be active or hidden.', 400);
   const archived = cleanBoolean(input.archived, 'Archived', existing ? booleanValue(existing.archived) : false);
   const featured = cleanBoolean(input.featured, 'Featured', existing ? booleanValue(existing.is_featured == null ? existing.featured : existing.is_featured) : false) && requestedStatus === 'active' && !archived;
-  return { title, category, description, durationLabel, thumbnailUrl, ...source, status: archived ? 'hidden' : requestedStatus, active: requestedStatus === 'active' && !archived, featured, archived, sortOrder: cleanSortOrder(input.sortOrder, existing ? Number(existing.sort_order || 0) : 0), createdBy: input.createdBy === undefined ? (existing?.created_by == null ? null : Number(existing.created_by)) : Number(input.createdBy) || null };
+  const fallbackPublishedAt = existing ? Number(existing.published_at || existing.created_at || 0) : Math.floor(Date.now() / 1000);
+  return { title, category, description, durationLabel, thumbnailUrl, ...source, status: archived ? 'hidden' : requestedStatus, active: requestedStatus === 'active' && !archived, featured, archived, sortOrder: cleanSortOrder(input.sortOrder, existing ? Number(existing.sort_order || 0) : 0), publishedAt: cleanPublishedAt(input.publishedAt, fallbackPublishedAt), createdBy: input.createdBy === undefined ? (existing?.created_by == null ? null : Number(existing.created_by)) : Number(input.createdBy) || null };
 }
 
 export async function createLiveCatalogVideo(input: LiveCatalogInput) {
@@ -240,7 +252,7 @@ export async function createLiveCatalogVideo(input: LiveCatalogInput) {
   const clean = normalizedInput(input); const timestamp = Math.floor(Date.now() / 1000);
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE is_featured=?', [dbBool(false), dbBool(false), timestamp, dbBool(true)]);
-    const id = await dbInsert('INSERT INTO live_catalog_videos(title,description,category,source_type,playback_url,mux_playback_id,thumbnail_url,duration_label,is_featured,is_active,status,featured,archived,sort_order,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.createdBy, timestamp, timestamp]);
+    const id = await dbInsert('INSERT INTO live_catalog_videos(title,description,category,source_type,playback_url,mux_playback_id,thumbnail_url,duration_label,is_featured,is_active,status,featured,archived,sort_order,created_by,created_at,updated_at,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.createdBy, timestamp, timestamp, clean.publishedAt]);
     const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be created.', 500); return rowOutput(row);
   });
 }
@@ -252,7 +264,7 @@ export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput
   const clean = normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
-    await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, timestamp, id]);
+    await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,published_at=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.publishedAt, timestamp, id]);
     await cleanupCatalogMedia([String(existing.playback_url || ''), String(existing.thumbnail_url || '')]);
     const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be updated.', 500); return rowOutput(row);
   });

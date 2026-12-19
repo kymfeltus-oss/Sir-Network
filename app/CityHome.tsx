@@ -54,6 +54,7 @@ const discoverMenuItems = [
   { href: '/social?view=reels', label: 'Reels' },
   { href: '/social?view=stories', label: 'Stories' },
   { href: '/social?view=people', label: 'People' },
+  { href: '/social?view=polls', label: 'Polls' },
   { href: '/social?view=activity', label: 'Activity' },
   { href: '/social?view=messages', label: 'Messages' },
   { href: '/wallet', label: 'Wallet' },
@@ -64,7 +65,6 @@ export default function CityHome() {
   const session = useSirSession();
   const [latest, setLatest] = useState<FeedItem[] | null>(null);
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
-  const [videoAspectRatio, setVideoAspectRatio] = useState<number | null>(null);
 
   useEffect(() => { const target = legacyRoute(window.location.hash); if (target) router.replace(target); }, [router]);
 
@@ -89,18 +89,18 @@ export default function CityHome() {
     return () => { cancelled = true; window.clearInterval(id); };
   }, []);
 
-  useEffect(() => { setVideoAspectRatio(null); }, [spotlight?.playback_url]);
-
   const onAir = spotlight?.mode === 'live';
   const catalogPreview = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
   const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : catalogPreview ? 'CATALOG PREVIEW' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
   const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : catalogPreview ? 'The live room is standing by. Playing the featured Live Hub catalog video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
-  const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
+  const tickerSequence = Array.from({ length: Math.max(2, Math.ceil(12 / tickerItems.length)) }, () => tickerItems).flat();
+  const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerSequence.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
   const networkRoutes = [
     { href: '/live', eyebrow: 'WATCH NOW', label: 'Live room', copy: 'Step into the room when the network is on air.' },
     { href: '/social?view=feed', eyebrow: 'KEEP UP', label: 'Social feed', copy: 'Catch the conversations, posts, and stories shaping the day.' },
     { href: '/social?view=people', eyebrow: 'MEET PEOPLE', label: 'People', copy: 'Find independent voices and creators worth following.' },
+    { href: '/social?view=polls', eyebrow: 'HAVE YOUR SAY', label: 'Community pulse', copy: 'Vote in the app experience poll and leave your take in the comments.' },
   ];
 
   return (
@@ -153,8 +153,8 @@ export default function CityHome() {
             </div>
             <aside className={styles.liveScreen} aria-live="polite">
               <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
-              {catalogPreview ? <div className={`${styles.liveFrame} ${styles.catalogFrame}`} style={{ aspectRatio: videoAspectRatio ? String(videoAspectRatio) : '9 / 16' }} aria-label={`Preview ${spotlight?.title || 'Live Hub catalog video'}`}>
-                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Live Hub catalog video'} onAspectRatioChange={setVideoAspectRatio} />
+              {catalogPreview ? <div className={`${styles.liveFrame} ${styles.catalogFrame}`} aria-label={`Preview ${spotlight?.title || 'Live Hub catalog video'}`}>
+                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Live Hub catalog video'} />
                 <span className={`${styles.liveMode} ${styles.catalogMode}`}>CATALOG PREVIEW</span>
               </div> : <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
                 <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>

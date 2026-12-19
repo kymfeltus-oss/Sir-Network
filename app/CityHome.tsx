@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { SiteFooter, SiteHeader, SiteNav } from './_sir/SiteShell';
+import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from './_sir/SiteShell';
 import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
 import styles from './EntryShell.module.css';
@@ -54,6 +54,17 @@ function imageOf(item: FeedItem) {
   return media ? mediaUrl(media) : '';
 }
 
+// The Discover shortcuts that used to sit in a pill row under the ticker now live in the header's ☰ menu.
+const discoverMenuItems: SiteMenuItem[] = [
+  { href: '/', label: 'Discover', active: true },
+  { href: '/social?view=feed', label: 'Feed' },
+  { href: '/live', label: 'Live' },
+  { href: '/social?view=reels', label: 'Reels' },
+  { href: '/social?view=stories', label: 'Stories' },
+  { href: '/social?view=people', label: 'People' },
+];
+const discoverBrandLogo: SiteBrandLogo = { src: '/assets/sir-network-gold-crown-logo.webp', width: 1536, height: 1024 };
+
 const fallbackTicker: Array<[string, string]> = [['/live', 'Explore the live room'], ['/social?view=feed', 'Join the conversation'], ['/social?view=people', 'Find your people']];
 
 export default function CityHome() {
@@ -103,7 +114,7 @@ export default function CityHome() {
 
   return (
     <>
-      <SiteHeader session={session} />
+      <SiteHeader session={session} menuItems={discoverMenuItems} brandLogo={discoverBrandLogo} accountInMenu />
       <main className={styles.wrap} id="main" tabIndex={-1}>
         <div className={styles.shell}>
           <div className={styles.kicker}><span><i className={styles.pulse} aria-hidden="true" />CULTURE IN MOTION</span><span>THE CITY OF CULTURE / 01</span></div>
@@ -114,15 +125,6 @@ export default function CityHome() {
               <div className={styles.tickerLoop}>{renderTickerTrack()}{renderTickerTrack(true)}</div>
             </div>
           </div>
-
-          <nav className={styles.chips} aria-label="Discover shortcuts">
-            <Link className="sir-chip sir-chip-active" href="/" aria-current="page">Discover</Link>
-            <Link className="sir-chip" href="/social?view=feed">Feed</Link>
-            <Link className="sir-chip" href="/live">Live</Link>
-            <Link className="sir-chip" href="/social?view=reels">Reels</Link>
-            <Link className="sir-chip" href="/social?view=stories">Stories</Link>
-            <Link className="sir-chip" href="/social?view=people">People</Link>
-          </nav>
 
           <section className={styles.stage} aria-label="Founding personality">
             {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a ~250px-tall

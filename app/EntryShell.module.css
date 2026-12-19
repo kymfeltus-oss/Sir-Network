@@ -31,8 +31,6 @@
 .tickerWindow:hover .tickerLoop, .tickerWindow:focus-within .tickerLoop { animation-play-state: paused; }
 @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
-.chips { display: flex; gap: 8px; margin: 0; overflow: auto; scrollbar-width: none; }
-
 /* The stage: founding personality hero */
 .stage { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr 1.1fr; min-height: 440px; overflow: hidden; background: #161619; border: 1px solid #3f3f43; }
 .stageImage { position: absolute; inset: 0 0 0 auto; z-index: -2; width: 72%; height: 100%; object-fit: cover; object-position: center; }
@@ -166,8 +164,6 @@
   .venue { min-height: 76px; }
   .grid { grid-template-columns: 1fr; }
   .panel { padding: 16px; }
-  .chips { flex-wrap: wrap; overflow: visible; }
-  .chips .sir-chip { flex: 1 1 auto; }
 }
 @media (max-width: 374px) { .records { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .sign:hover { transform: none; } .pulse::after { animation: none; } .tickerLoop { animation: none; } }

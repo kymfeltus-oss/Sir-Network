@@ -191,3 +191,15 @@
 @media (max-width: 479px) {
   .profileAsset { width: 40px; height: 40px; }
 }
+
+/* Brand-image header (Discover's gold crown logo, a 3:2 image on solid black). The image is drawn whole at its own
+   aspect ratio; the bar is black so the logo's black backdrop meets it with no visible box, and negative margins let
+   that empty backdrop sit inside the header padding (the left one lines the artwork up with the page edge). */
+.brandTop { background: #000; }
+.brandLogo img { display: block; width: auto; max-width: none; height: 72px; margin: -8px 0 -8px -13px; }
+@media (max-width: 700px) {
+  .brandLogo img { height: 60px; margin: -8px 0 -8px -11px; }
+}
+@media (max-width: 374px) {
+  .brandLogo img { height: 52px; margin: -6px 0 -6px -9px; }
+}

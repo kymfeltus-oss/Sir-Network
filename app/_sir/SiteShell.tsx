@@ -6,32 +6,45 @@ import styles from './SiteShell.module.css';
 
 export type SiteSection = 'discover' | 'live' | 'social' | 'people' | 'you' | 'wallet' | 'admin' | null;
 export type SiteMenuItem = { href: string; label: string; active?: boolean };
+/** A brand image shown in place of the text wordmark, drawn whole at its own aspect ratio. */
+export type SiteBrandLogo = { src: string; width: number; height: number };
 
 function accountHref(session: SirSession, returnTo: string) {
   return session.user ? '/social/profile' : `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
 }
 
-/** The original sticky SIR. NETWORK header: wordmark, network menu, search, account. */
-export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, menuItems, menuLabel = 'Explore all network pages', children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; menuItems?: SiteMenuItem[]; menuLabel?: string; children?: ReactNode }) {
+/**
+ * The original sticky SIR. NETWORK header: wordmark, network menu, search, account.
+ * brandLogo swaps the wordmark for an image; accountInMenu moves the Wallet and account boxes into the ☰ menu.
+ */
+export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, menuItems, menuLabel = 'Explore all network pages', brandLogo, accountInMenu = false, children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; menuItems?: SiteMenuItem[]; menuLabel?: string; brandLogo?: SiteBrandLogo; accountInMenu?: boolean; children?: ReactNode }) {
+  const accountLink: SiteMenuItem = { href: accountHref(session, returnTo), label: session.user ? `You / ${session.user.handle}` : 'Sign in' };
+  const menuLinks: SiteMenuItem[] | undefined = accountInMenu
+    ? [...(menuItems || []), ...[{ href: '/wallet', label: 'Wallet' }, accountLink].filter(extra => !menuItems?.some(item => item.href === extra.href))]
+    : menuItems;
   return (
     <>
       <a className={styles.skip} href="#main">Skip to content</a>
-      <header className={`${styles.top} ${tone === 'light' ? styles.light : ''} ${flush ? styles.flush : ''}`}>
-        <Link className={styles.logo} href="/" aria-label="SIR. NETWORK home">SIR<span className={styles.dot}>.</span><small>NETWORK</small></Link>
+      <header className={`${styles.top} ${tone === 'light' ? styles.light : ''} ${flush ? styles.flush : ''} ${brandLogo ? styles.brandTop : ''}`}>
+        <Link className={`${styles.logo} ${brandLogo ? styles.brandLogo : ''}`} href="/" aria-label="SIR. NETWORK home">
+          {brandLogo ? <img src={brandLogo.src} width={brandLogo.width} height={brandLogo.height} alt="" fetchPriority="high" /> : <>SIR<span className={styles.dot}>.</span><small>NETWORK</small></>}
+        </Link>
         {children ? <div className={styles.extra}>{children}</div> : null}
         <div className={styles.headtools}>
           <Link className={`${styles.iconbtn} ${styles.search}`} href="/social?view=people" aria-label="Search people" title="Search people"><SirIcon name="search" /></Link>
-          <Link className={styles.wallet} href="/wallet">Wallet</Link>
-          <Link className={styles.account} href={accountHref(session, returnTo)}>{session.user ? `You / ${session.user.handle}` : 'Sign in'}</Link>
-          <Link className={styles.profileAsset} href={accountHref(session, returnTo)} aria-label={session.user ? `Open ${session.user.handle} profile` : 'Sign in'}>
-            <img src="/assets/sir-network-gold-crown-logo.png" alt="" />
-          </Link>
-          {menuItems?.length ? (
+          {accountInMenu ? null : <>
+            <Link className={styles.wallet} href="/wallet">Wallet</Link>
+            <Link className={styles.account} href={accountLink.href}>{accountLink.label}</Link>
+            <Link className={styles.profileAsset} href={accountLink.href} aria-label={session.user ? `Open ${session.user.handle} profile` : 'Sign in'}>
+              <img src="/assets/sir-network-gold-crown-logo.png" alt="" />
+            </Link>
+          </>}
+          {menuLinks?.length ? (
             <details className={styles.menu}>
               <summary className={`${styles.iconbtn} ${styles.menuToggle}`} aria-label={menuLabel} title={menuLabel}>☰</summary>
               <div className={styles.menuPanel}>
                 <span className={styles.menuTitle}>{menuLabel}</span>
-                {menuItems.map(item => <Link key={item.href} href={item.href} aria-current={item.active ? 'page' : undefined}>{item.label}</Link>)}
+                {menuLinks.map(item => <Link key={item.href} href={item.href} aria-current={item.active ? 'page' : undefined}>{item.label}</Link>)}
               </div>
             </details>
           ) : <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>}

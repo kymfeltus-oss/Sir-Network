@@ -38,13 +38,13 @@ export default function OwnerCameraPageClient() {
 
         if (status === 401 || status === 403) {
           if (!cancelled) {
-            setError("Owner access denied. Sign in with an ADMIN_EMAILS account.");
+            setError(`Publisher session POST failed with HTTP ${status}: ${data.error ?? "Owner access denied. Sign in with an owner account."}`);
           }
           return;
         }
 
         if (status < 200 || status >= 300) {
-          throw new Error(data.error ?? "Unable to create publisher session.");
+          throw new Error(`Publisher session POST failed with HTTP ${status}: ${data.error ?? "Unable to create publisher session."}`);
         }
 
         if (!cancelled && data.session) {

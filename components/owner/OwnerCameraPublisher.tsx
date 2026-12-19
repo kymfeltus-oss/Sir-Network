@@ -35,6 +35,8 @@ type OwnerCameraPublisherProps = {
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
 type FacingMode = "user" | "environment";
+const CAMERA_START_TIMEOUT_MS = 8_000;
+const CAMERA_START_TIMEOUT_MESSAGE = "Camera startup timed out. Open this page in Safari and tap Start Camera.";
 
 function videoCaptureProfiles(facingMode: FacingMode): MediaTrackConstraints[] {
   return [
@@ -88,11 +90,51 @@ function formatElapsed(seconds: number) {
   return `${hours > 0 ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
+function requestUserMediaWithTimeout(constraints: MediaStreamConstraints): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return Promise.reject(new Error("Camera access is unavailable in this browser. Open this page in Safari and tap Start Camera."));
+  }
+
+  return new Promise<MediaStream>((resolve, reject) => {
+    let settled = false;
+    const timeoutId = window.setTimeout(() => {
+      settled = true;
+      reject(new Error(CAMERA_START_TIMEOUT_MESSAGE));
+    }, CAMERA_START_TIMEOUT_MS);
+
+    let request: Promise<MediaStream>;
+    try {
+      request = navigator.mediaDevices.getUserMedia(constraints);
+    } catch (error) {
+      window.clearTimeout(timeoutId);
+      settled = true;
+      reject(error);
+      return;
+    }
+
+    request.then((stream) => {
+      window.clearTimeout(timeoutId);
+      if (settled) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      settled = true;
+      resolve(stream);
+    }).catch((error: unknown) => {
+      window.clearTimeout(timeoutId);
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+  });
+}
+
 async function requestCameraStream(facingMode: FacingMode, withAudio = true) {
   let lastError: unknown = null;
   for (const video of videoCaptureProfiles(facingMode)) {
     try {
-      return await navigator.mediaDevices.getUserMedia({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
+      return await requestUserMediaWithTimeout({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
     } catch (error) {
       lastError = error;
       const name = errorName(error);
@@ -564,7 +606,7 @@ export default function OwnerCameraPublisher({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string; reason?: string };
       if (!response.ok) {
-        const activationError = new Error(data.error ?? "Publisher session could not connect.");
+        const activationError = new Error(`Camera activation PATCH failed with HTTP ${response.status}: ${data.error ?? "Publisher session could not connect."}`);
         (activationError as Error & { reason?: string }).reason = data.reason;
         throw activationError;
       }
@@ -822,11 +864,7 @@ export default function OwnerCameraPublisher({
       void activatePublisherSession().catch((error) => {
         stopPublishing();
         setStatus("error");
-        if (error instanceof Error && (error as Error & { reason?: string }).reason === "PUBLISHER_SESSION_NOT_ACTIVE") {
-          setMessage("This camera session expired or was replaced. Refresh the camera session and try again.");
-          return;
-        }
-        setMessage(error instanceof Error ? error.message : "Publisher session could not connect.");
+        setMessage(error instanceof Error ? error.message : "Camera activation PATCH failed.");
       });
       if ("BroadcastChannel" in window) {
         const bc = new BroadcastChannel(browserChannel);

@@ -149,7 +149,7 @@ export default function CityHome() {
               <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about — with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
               <div className={styles.launchActions}>
                 <Link className="sir-btn sir-btn-out" href="/live">Open the live room</Link>
-                <Link className={styles.launchTextLink} href="/live">Browse replays <span aria-hidden="true">↗</span></Link>
+                <Link className={styles.launchTextLink} href="/live">Browse replays</Link>
               </div>
               <div className={styles.launchStats} aria-label="Live room features"><span><strong>LIVE + REPLAY</strong><small>Watch the moment or return anytime.</small></span><span><strong>ONE NETWORK</strong><small>Culture, commentary, and community.</small></span></div>
             </div>

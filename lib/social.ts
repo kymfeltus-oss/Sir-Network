@@ -332,6 +332,14 @@ export async function voteOnPoll(user: UserRow, recordId: number, choice: number
   if (!item || item.extra?.format !== 'poll') throw new ApiError('Poll unavailable.', 404);
   const options = optionsList(item.extra?.options);
   if (!Number.isInteger(choice) || choice < 0 || choice >= options.length) throw new ApiError('Invalid poll choice.', 400);
+  // A Discover poll (lib/discover-poll.ts) takes one vote per member and the first one stands. Other polls let a
+  // member move their vote. Either way the (record_id,user_id) primary key keeps it to one vote per member.
+  if (item.extra?.discover && typeof item.extra.discover === 'object') {
+    await dbRun('INSERT INTO social_votes(record_id,user_id,choice,created) VALUES(?,?,?,?) ON CONFLICT(record_id,user_id) DO NOTHING', [recordId, user.id, choice, now()]);
+    const own = await dbGet<{ choice: number }>('SELECT choice FROM social_votes WHERE record_id=? AND user_id=?', [recordId, user.id]);
+    if (own && Number(own.choice) !== choice) throw new ApiError('You have already voted in this poll.', 409);
+    return pollPayload(user, recordId, options);
+  }
   await dbRun('INSERT INTO social_votes(record_id,user_id,choice,created) VALUES(?,?,?,?) ON CONFLICT(record_id,user_id) DO UPDATE SET choice=excluded.choice,created=excluded.created', [recordId, user.id, choice, now()]);
   return pollPayload(user, recordId, options);
 }

@@ -320,7 +320,13 @@ export default function SocialWorkspace({ profileHandle, postId }: { profileHand
   };
 
   const vote = async (item: SocialItem, choice: number) => {
-    await run(async () => { const result = await api(`/api/social/polls/${item.id}/vote`, { method: 'POST', body: jsonBody({ choice }) }); setFeed(items => items.map(current => current.id === item.id ? { ...current, social: { ...current.social, options: result.options, votes: result.votes, my_vote: result.my_vote } } : current)); }, 'Vote recorded.');
+    await run(async () => {
+      const result = await api(`/api/social/polls/${item.id}/vote`, { method: 'POST', body: jsonBody({ choice }) });
+      const apply = (current: SocialItem) => current.id === item.id ? { ...current, social: { ...current.social, options: result.options, votes: result.votes, my_vote: result.my_vote } } : current;
+      setFeed(items => items.map(apply));
+      // The post page (/social/post/<id>) shows `post`, not the feed list.
+      setPost(current => current ? apply(current) : current);
+    }, 'Vote recorded.');
   };
 
   const searchPeople = async (event: FormEvent) => { event.preventDefault(); await run(async () => { const result = await api<{ items: Person[] }>(`/api/social/accounts?q=${encodeURIComponent(search)}`); setPeople(result.items || []); }); };
@@ -404,7 +410,7 @@ export default function SocialWorkspace({ profileHandle, postId }: { profileHand
     {composerFields}
   </form>;
 
-  const renderPost = (item: SocialItem) => <PostCard key={item.id} item={item as FeedItem} me={me} signInHref={signInHref} onAction={(post, kind, desired) => void action(post as SocialItem, kind, desired)} onVote={(post, choice) => void vote(post as SocialItem, choice)} onShare={sharePost} />;
+  const renderPost = (item: SocialItem) => <PostCard key={item.id} item={item as FeedItem} me={me} signInHref={signInHref} onAction={(post, kind, desired) => void action(post as SocialItem, kind, desired)} onVote={(post, choice) => vote(post as SocialItem, choice)} onShare={sharePost} />;
 
   const content = (() => {
     if (view === 'profile') return <div className={feedStyles.profileShell}><div className={feedStyles.profileContainer}>
@@ -435,7 +441,7 @@ export default function SocialWorkspace({ profileHandle, postId }: { profileHand
     </div></div>;
     if (view === 'post') return <div className={feedStyles.shell}><div className={feedStyles.grid}><div className={feedStyles.column}>
       <h1 className={feedStyles.srOnly}>Post</h1>
-      {!pageReady ? <PostSkeleton /> : post ? <PostCard key={post.id} item={post as FeedItem} me={me} signInHref={signInHref} detail onAction={(item, kind, desired) => void action(item as SocialItem, kind, desired)} onVote={(item, choice) => void vote(item as SocialItem, choice)} onShare={sharePost} /> : <div className={styles.empty}>This post isn't available. It may have been removed, or only some members can see it.</div>}
+      {!pageReady ? <PostSkeleton /> : post ? <PostCard key={post.id} item={post as FeedItem} me={me} signInHref={signInHref} detail onAction={(item, kind, desired) => void action(item as SocialItem, kind, desired)} onVote={(item, choice) => vote(item as SocialItem, choice)} onShare={sharePost} /> : <div className={styles.empty}>This post isn't available. It may have been removed, or only some members can see it.</div>}
     </div></div></div>;
     if (view === 'feed') return <div className={feedStyles.shell}><div className={feedStyles.grid}>
       <div className={feedStyles.column}>
@@ -491,7 +497,7 @@ export default function SocialWorkspace({ profileHandle, postId }: { profileHand
       onFollow={account && !account.is_me ? () => void follow(account) : undefined}
       followLabel={account?.following ? 'Following' : account?.follow_request_pending ? 'Requested' : 'Follow'}
       onAction={(item, kind, desired) => void action(item as SocialItem, kind, desired)}
-      onVote={(item, choice) => void vote(item as SocialItem, choice)}
+      onVote={(item, choice) => vote(item as SocialItem, choice)}
       onShare={sharePost}
     /> : null}
     {storyViewer && <StoryViewer groups={storyViewer.groups} start={storyViewer.start} opener={storyViewer.opener} me={me} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={replyToStory} />}

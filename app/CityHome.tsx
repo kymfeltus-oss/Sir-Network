@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from './_sir/SiteShell';
 import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
+import DiscoverPollCard, { ProfileByline, type DiscoverPoll, type ProfileSummary } from './DiscoverPollCard';
 import styles from './EntryShell.module.css';
 
 type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number };
@@ -75,6 +76,10 @@ export default function CityHome() {
   const session = useSirSession();
   const [latest, setLatest] = useState<FeedItem[] | null>(null);
   const [channels, setChannels] = useState<Channel[] | null>(null);
+  // The poll selected for Discover in /admin (GET /api/discovery `poll`): it leads "The latest" and opens its post.
+  const [poll, setPoll] = useState<DiscoverPoll | null>(null);
+  // The founder's existing profile (GET /api/discovery `founder`), linked from the welcome section.
+  const [founder, setFounder] = useState<ProfileSummary | null>(null);
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
   const [brokenMedia, setBrokenMedia] = useState<ReadonlySet<number>>(() => new Set());
 
@@ -88,7 +93,12 @@ export default function CityHome() {
       .catch(() => { if (!cancelled) setLatest([]); });
     fetch('/api/discovery', { cache: 'no-store', credentials: 'include' })
       .then(response => (response.ok ? response.json() : { channels: [] }))
-      .then((body: { channels?: Channel[] }) => { if (!cancelled) setChannels(body.channels || []); })
+      .then((body: { channels?: Channel[]; poll?: DiscoverPoll | null; founder?: ProfileSummary | null }) => {
+        if (cancelled) return;
+        setPoll(body.poll && body.poll.discover && Number(body.poll.id) > 0 ? body.poll : null);
+        setFounder(body.founder && body.founder.handle ? body.founder : null);
+        setChannels(body.channels || []);
+      })
       .catch(() => { if (!cancelled) setChannels([]); });
     return () => { cancelled = true; };
   }, []);
@@ -113,11 +123,13 @@ export default function CityHome() {
   const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
 
   // The latest: one lead post (the newest with a picture that loads, else the newest) and three headlines after it.
+  // When a poll is selected for Discover it takes the lead spot and the four newest other posts are the headlines.
   const imageFor = (item: FeedItem) => (brokenMedia.has(item.id) ? '' : imageOf(item));
-  const posts = latest || [];
-  const lead = posts.slice(0, 5).find(item => imageFor(item)) || posts[0];
+  const posts = (latest || []).filter(item => item.id !== poll?.id);
+  const lead = poll ? undefined : posts.slice(0, 5).find(item => imageFor(item)) || posts[0];
   const leadImage = lead ? imageFor(lead) : '';
-  const headlines = posts.filter(item => item !== lead).slice(0, 3);
+  const headlines = poll ? posts.slice(0, 4) : posts.filter(item => item !== lead).slice(0, 3);
+  const latestLoading = latest === null || channels === null;
   const voices = (channels || []).slice(0, 4);
 
   return (
@@ -166,7 +178,9 @@ export default function CityHome() {
             <div className={styles.launchCopy}>
               <span className="sir-micro">SIR. NETWORK / THE LIVE ROOM</span>
               <h2 id="live-room-title">Welcome to SIR. NETWORK.</h2>
-              <p><strong>Sir William G. McCray III</strong> / Founding personality</p>
+              {founder
+                ? <ProfileByline profile={founder} role="Founding personality" />
+                : <p><strong>Sir William G. McCray III</strong> / Founding personality</p>}
               <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about, with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
               <div className={styles.row}>
                 <Link className="sir-btn sir-btn-lime" href="/live">Enter the live room</Link>
@@ -197,16 +211,16 @@ export default function CityHome() {
               <div><h2 id="latest-title">The latest<span className="sir-dot">.</span></h2><p className={styles.sectionDek}>What the community is posting right now.</p></div>
               <Link href="/social?view=feed">Open the feed</Link>
             </div>
-            {latest === null ? <p className="sir-muted" role="status">Loading the latest…</p> : lead ? (
+            {latestLoading ? <p className="sir-muted" role="status">Loading the latest…</p> : poll || lead ? (
               <div className={styles.latest}>
-                <Link className={`${styles.lead} ${leadImage ? styles.leadWithImage : ''}`} href={routeFor(lead)}>
+                {poll ? <DiscoverPollCard poll={poll} /> : lead ? <Link className={`${styles.lead} ${leadImage ? styles.leadWithImage : ''}`} href={routeFor(lead)}>
                   {leadImage ? <span className={styles.leadMedia}><img src={leadImage} alt="" loading="lazy" onError={() => setBrokenMedia(current => new Set(current).add(lead.id))} /></span> : null}
                   <span className={styles.leadText}>
                     <span className={styles.meta}>{metaFor(lead)}</span>
                     <strong>{excerpt(cleanTitle(lead.title || lead.body), 110) || 'Untitled'}</strong>
                     {lead.title && lead.body ? <span className={styles.leadDek}>{excerpt(lead.body, 150)}</span> : null}
                   </span>
-                </Link>
+                </Link> : null}
                 {headlines.length ? (
                   <ul className={styles.headlines}>
                     {headlines.map(item => (

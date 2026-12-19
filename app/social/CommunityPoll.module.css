@@ -1,0 +1,54 @@
+/* A Discover poll inside its post card (CommunityPoll.tsx): gold network mark, editorial headline, one answer,
+   rose submit, then the live split. Mobile first: one column, 56px+ touch targets, text always wraps. */
+.poll { display: grid; gap: 12px; min-width: 0; padding: 20px 16px 18px; background: radial-gradient(circle at 100% 0, #ff41681c, transparent 44%), radial-gradient(circle at 0 100%, #d8fa820d, transparent 40%), #121214; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #d5b57c73, transparent); }
+.logo { display: block; flex: none; width: auto; height: 34px; }
+.kicker { flex: none; color: var(--gold); font-size: 10px; font-weight: 800; letter-spacing: .17em; text-transform: uppercase; }
+.headline { margin: 4px 0 0; color: var(--paper); font-size: clamp(34px, 9vw, 50px); font-weight: 900; line-height: .9; letter-spacing: -.055em; text-transform: uppercase; overflow-wrap: anywhere; }
+.dek { max-width: 46ch; margin: 0; color: #c9c9cd; font-size: 15px; line-height: 1.45; }
+.question { display: block; width: 100%; margin: 8px 0 12px; padding: 0; color: var(--paper); font-size: 19px; font-weight: 800; line-height: 1.22; letter-spacing: -.02em; overflow-wrap: anywhere; }
+
+.vote { min-width: 0; }
+.options { min-width: 0; margin: 0; padding: 0; border: 0; }
+.option { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 58px; padding: 12px 14px; border: 1px solid #3b3b40; border-radius: 3px; background: #18181b; color: var(--paper); cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+.option + .option { margin-top: 8px; }
+.option:hover { border-color: #6c6c72; }
+.option:has(.radio:focus-visible) { outline: 2px solid var(--citron); outline-offset: 2px; }
+.radio { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.optionIndex { color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+.optionText { font-size: 16px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.optionMark { width: 22px; height: 22px; border: 2px solid #6c6c72; border-radius: 50%; transition: border-color .15s ease, box-shadow .15s ease; }
+.optionChosen { border-color: var(--citron); background: #d8fa8212; }
+.optionChosen .optionMark { border-color: var(--citron); box-shadow: inset 0 0 0 4px #18181b, inset 0 0 0 11px var(--citron); }
+.submitRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
+.submit { min-height: 54px; padding: 0 28px; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; }
+.submit:disabled { cursor: not-allowed; opacity: .45; }
+.note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+.results { min-width: 0; }
+.resultList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.result { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; overflow: hidden; padding: 12px 14px; border: 1px solid #3b3b40; border-radius: 3px; background: #18181b; }
+.result::before { content: ''; position: absolute; inset: 0 auto 0 0; z-index: -1; width: var(--share); background: #ff41683d; transition: width .6s ease; }
+.resultMine { border-color: var(--citron); }
+.resultMine::before { background: #d8fa8238; }
+.resultText { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; font-size: 15px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.mine { padding: 3px 6px; border-radius: 2px; background: var(--citron); color: var(--ink); font-size: 9px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+.resultShare { flex: none; font-size: 22px; font-weight: 900; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.total { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+.total strong { color: var(--paper); }
+
+/* "Tell us why." sits in the post footer, right above the comments. */
+.prompt { display: grid; gap: 5px; margin: 8px 0 2px; padding-top: 12px; border-top: 1px solid #2c2c30; }
+.prompt strong { color: var(--paper); font-size: 24px; font-weight: 900; line-height: 1; letter-spacing: -.045em; }
+.prompt span { color: #b9b9be; font-size: 14px; line-height: 1.45; }
+
+@media (min-width: 641px) {
+  .poll { padding: 24px 22px 22px; }
+}
+@media (max-width: 640px) {
+  .submit { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .option, .optionMark, .result::before { transition: none; }
+}

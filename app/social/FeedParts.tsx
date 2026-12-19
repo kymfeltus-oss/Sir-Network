@@ -3,6 +3,7 @@
 import { type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Bookmark, ChevronLeft, ChevronRight, Film, Heart, ImagePlus, LayoutGrid, MessageCircle, MoreHorizontal, Plus, Send, Settings, X } from 'lucide-react';
+import CommunityPoll, { CommunityPollPrompt, communityPollCopy } from './CommunityPoll';
 import css from './Feed.module.css';
 
 export type FeedUser = { id: number; handle: string; name: string; avatar_url?: string };
@@ -396,7 +397,7 @@ function useDoubleTap(onDoubleTap: () => void) {
 
 function quoteSize(text: string) { return text.length <= 70 ? css.quoteXL : text.length <= 160 ? css.quoteL : css.quoteM; }
 
-export function PostCard({ item, me, onAction, onVote, onShare, signInHref, detail = false, hideHeader = false, className = '' }: { item: FeedItem; me: FeedUser | null; onAction: (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void; onVote: (item: FeedItem, choice: number) => void; onShare: (item: FeedItem) => void; signInHref: string; detail?: boolean; hideHeader?: boolean; className?: string }) {
+export function PostCard({ item, me, onAction, onVote, onShare, signInHref, detail = false, hideHeader = false, className = '' }: { item: FeedItem; me: FeedUser | null; onAction: (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; signInHref: string; detail?: boolean; hideHeader?: boolean; className?: string }) {
   const extra = item.extra || {};
   const format = String(item.social?.format || extra.format || 'text');
   const mediaIds = item.social?.media_ids?.length ? item.social.media_ids : (item.social?.media || extra.media ? [String(item.social?.media || extra.media)] : []);
@@ -406,6 +407,8 @@ export function PostCard({ item, me, onAction, onVote, onShare, signInHref, deta
   const body = String(item.body || '');
   const textOnly = !mediaIds.length || format === 'audio';
   const truncated = body.length > 280;
+  // A Discover poll (lib/discover-poll.ts) shows its branded voting body in place of the quote card.
+  const pollCopy = format === 'poll' && options.length ? communityPollCopy(extra) : null;
   const [burst, setBurst] = useState(0);
   const [slide, setSlide] = useState(0);
   const [comments, setComments] = useState<Comment[] | null>(item.comment_items || null);
@@ -464,7 +467,9 @@ export function PostCard({ item, me, onAction, onVote, onShare, signInHref, deta
   const quoteText = truncated ? `${body.slice(0, 240).trimEnd()}…` : body;
   const variant = [css.quoteCitron, css.quoteRose, css.quoteGold][item.id % 3];
   let frame: ReactNode;
-  if (!textOnly && (format === 'video' || format === 'reel')) {
+  if (pollCopy) {
+    frame = <CommunityPoll postId={item.id} copy={pollCopy} question={title} body={body} options={options} votes={options.map((_, index) => Number(item.social?.votes?.[index] || 0))} myVote={item.social?.my_vote ?? null} signedIn={Boolean(me)} signInHref={signInHref} onVote={choice => onVote(item, choice)} />;
+  } else if (!textOnly && (format === 'video' || format === 'reel')) {
     frame = <div className={css.frame}><SafeVideo src={mediaUrl(mediaIds[0])} controls playsInline preload="metadata" alt={title || `Video from @${handle}`} /></div>;
   } else if (!textOnly) {
     frame = <div className={css.frame} {...doubleTap}>
@@ -492,7 +497,10 @@ export function PostCard({ item, me, onAction, onVote, onShare, signInHref, deta
     {!hideHeader && <header className={css.postHead}>
       <Link href={profileHref(handle)} className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={item.owner_avatar} name={item.owner_name || handle} size={36} /></Link>
       <div className={css.postWho}>
-        <span className={css.handleRow}><Link href={profileHref(handle)} className={`${css.handle} ${css.handleLink}`}>@{handle}</Link></span>
+        <span className={css.handleRow}>{pollCopy && item.owner_name
+          // A Discover poll names its author in full: display name, then @handle.
+          ? <><Link href={profileHref(handle)} className={`${css.handle} ${css.handleLink}`}>{item.owner_name}</Link><span className={css.time}>@{handle}</span></>
+          : <Link href={profileHref(handle)} className={`${css.handle} ${css.handleLink}`}>@{handle}</Link>}</span>
         <Link href={postHref(item.id)} className={css.timeLink} aria-label={`Open post from ${fullDate(item.created)}`}><time className={css.time} dateTime={item.created ? new Date(item.created * 1000).toISOString() : undefined} title={fullDate(item.created)}>{relativeTime(item.created)}</time></Link>
       </div>
       <details className={css.more} ref={moreMenu}>
@@ -513,17 +521,18 @@ export function PostCard({ item, me, onAction, onVote, onShare, signInHref, deta
       <button type="button" className={`${css.iconButton} ${css.bookmark} ${item.saved ? css.saved : ''}`} aria-pressed={Boolean(item.saved)} aria-label={item.saved ? 'Remove from saved' : 'Save'} onClick={event => { event.stopPropagation(); if (!me) { window.location.href = signInHref; return; } onAction(item, 'save'); }}><Bookmark aria-hidden="true" /></button>
     </div>
     <div className={css.footer}>
-      {format === 'poll' && options.length ? <div className={css.poll}>{options.map((option, index) => {
+      {format === 'poll' && options.length && !pollCopy ? <div className={css.poll}>{options.map((option, index) => {
         const votes = Number(item.social?.votes?.[index] || 0);
         const total = (item.social?.votes || []).reduce((sum, value) => sum + Number(value || 0), 0);
         return <button type="button" key={option} className={`${css.pollOption} ${item.social?.my_vote === index ? css.pollMine : ''}`} style={{ '--share': `${total ? Math.round(votes / total * 100) : 0}%` } as CSSProperties} onClick={() => { if (me) onVote(item, index); else window.location.href = signInHref; }} aria-pressed={item.social?.my_vote === index}><span>{option}</span><span>{votes}</span></button>;
       })}</div> : null}
       <p className={css.likes}>{likes ? `${likes.toLocaleString()} ${likes === 1 ? 'like' : 'likes'}` : 'Be the first to like this'}</p>
-      {!textOnly || truncated || detail ? <p className={css.caption}><Link href={profileHref(handle)} className={css.handleLink}>@{handle}</Link>{title ? <span className={css.captionTitle}>{title}</span> : null}{body ? (detail ? <span className={css.captionBody}>{body}</span> : <Link href={postHref(item.id)} className={css.captionBody}>{body}</Link>) : null}</p> : null}
+      {pollCopy ? <CommunityPollPrompt copy={pollCopy} /> : null}
+      {!pollCopy && (!textOnly || truncated || detail) ? <p className={css.caption}><Link href={profileHref(handle)} className={css.handleLink}>@{handle}</Link>{title ? <span className={css.captionTitle}>{title}</span> : null}{body ? (detail ? <span className={css.captionBody}>{body}</span> : <Link href={postHref(item.id)} className={css.captionBody}>{body}</Link>) : null}</p> : null}
       {commentCount > 0 && !detail ? <Link className={css.viewComments} href={postHref(item.id)}>{commentCount === 1 ? 'View 1 comment' : `View all ${commentCount} comments`}</Link> : null}
       {showComments && comments?.length ? <ul className={css.commentList}>{comments.map(comment => <li key={comment.id}><Link href={profileHref(comment.author?.handle || '')} className={css.handleLink}>@{comment.author?.handle || 'member'}</Link> {comment.body}</li>)}</ul> : null}
       {me ? <form className={css.addComment} onSubmit={postComment}>
-        <input ref={commentInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={5000} placeholder="Add a comment…" aria-label={`Add a comment to the post from @${handle}`} />
+        <input ref={commentInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={5000} placeholder={pollCopy ? 'Tell us why…' : 'Add a comment…'} aria-label={`Add a comment to the post from @${handle}`} />
         <button type="submit" disabled={!draft.trim()}>Post</button>
       </form> : <a className={css.signInComment} href={signInHref}>Sign in to comment</a>}
       {commentState ? <p className={css.commentState} role="status">{commentState}</p> : null}

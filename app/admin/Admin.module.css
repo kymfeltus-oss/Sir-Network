@@ -112,3 +112,35 @@
   .catalogBadges { justify-content: flex-start; }
   .catalogPreviewHeader { align-items: flex-start; flex-direction: column; }
 }
+
+/* Discover polls (DiscoverPolls.tsx): answers editor, vote bars and the preview. */
+.pollOptionsField { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.pollOptionsField legend { margin-bottom: 8px; padding: 0; }
+.pollOptionsField > .catalogAction { justify-self: start; }
+.pollOptionRow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.pollOptionIndex { color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+.pollOptionVotes { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.pollItem { display: grid; gap: 12px; min-width: 0; padding: 15px; border: 1px solid var(--line); background: #18181a; }
+.pollItem > p { margin: 0; }
+.pollResults { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pollResults li { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; overflow: hidden; padding: 8px 11px; border: 1px solid #ffffff1f; background: #101012; font-size: 13px; }
+.pollResults li::before { content: ''; position: absolute; inset: 0 auto 0 0; z-index: -1; width: var(--share); background: #ff416833; }
+.pollResults li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.pollResults li > span:last-child { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pollResults li strong { color: var(--paper); }
+.pollPreviewTabs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pollPreviewTabs [aria-pressed='true'] { border-color: var(--citron); color: var(--citron); }
+.pollPreviewDiscover { width: min(100%, 680px); }
+.pollPreviewPost { width: min(100%, 470px); border: 1px solid var(--line); background: #19191b; }
+.pollPreviewPostFooter { padding: 0 14px 14px; }
+@media (max-width: 640px) {
+  .pollOptionRow { grid-template-columns: auto minmax(0, 1fr); }
+  .pollOptionVotes, .pollOptionRow > .catalogButtons { grid-column: 2; }
+}
+.pollAuthorLabel { cursor: pointer; }
+.pollAuthor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+.pollAuthorMatch { display: flex; align-items: center; min-width: 0; min-height: 44px; letter-spacing: 0; text-transform: none; }
+.pollPreviewPostHead { padding: 8px 12px; }
+@media (max-width: 640px) {
+  .pollAuthor { grid-template-columns: 1fr; }
+}

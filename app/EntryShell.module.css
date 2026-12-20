@@ -83,7 +83,6 @@
 .launchCopy :global(.sir-micro) { color: var(--citron); }
 .launch h2 { max-width: 580px; margin: 0; font-size: clamp(34px, 5vw, 72px); line-height: .94; letter-spacing: -.065em; }
 .launchLead { max-width: 56ch; color: var(--paper); font-size: clamp(15px, 1.35vw, 20px); line-height: 1.45; }
-.liveJoin::before { content: '● '; font-size: 10px; }
 .liveScreen { display: grid; gap: 10px; min-width: 0; }
 .liveTopline, .liveCopy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .liveTopline { color: var(--citron); font-size: 10px; font-weight: 900; letter-spacing: .12em; }

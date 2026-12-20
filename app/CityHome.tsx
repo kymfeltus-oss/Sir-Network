@@ -185,7 +185,6 @@ export default function CityHome() {
               <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about, with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
               <div className={styles.row}>
                 <Link className="sir-btn sir-btn-lime" href="/live">Enter the live room</Link>
-                <Link className={`sir-btn sir-btn-rose ${styles.liveJoin}`} href="/live/join">Join live</Link>
               </div>
             </div>
             <aside className={styles.liveScreen} aria-live="polite">

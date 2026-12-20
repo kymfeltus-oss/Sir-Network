@@ -18,10 +18,71 @@ function flag(value: string | undefined) {
   return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
 }
 
-/** Coin purchases are real-money only: the live Stripe secret key is required. */
-export function coinPurchasesEnabled() {
-  return flag(process.env.COINS_ENABLED) && /^sk_live_/.test(String(process.env.STRIPE_SECRET_KEY || '').trim());
+export type StripeKeyMode = "live" | "test";
+
+/** Which Stripe mode a secret key (sk_) or restricted key (rk_) belongs to; null when it is neither. */
+export function stripeKeyMode(key: string): StripeKeyMode | null {
+  const match = /^(?:sk|rk)_(live|test)_\S+$/.exec(key);
+  return match ? (match[1] as StripeKeyMode) : null;
 }
+
+export function stripeSecretKey() {
+  return String(process.env.STRIPE_SECRET_KEY || "").trim();
+}
+
+/**
+ * The production deployment sells real coins and nothing else; every other deployment (Vercel previews, local
+ * servers) runs Stripe in test mode only. Outside Vercel, COINS_ALLOW_LIVE=1 marks a self-hosted production server.
+ */
+export function isProductionDeployment() {
+  const vercelEnv = String(process.env.VERCEL_ENV || "").trim();
+  if (vercelEnv) return vercelEnv === "production";
+  return flag(process.env.COINS_ALLOW_LIVE);
+}
+
+/** True when the configured key matches this deployment: a live key on production, a test key anywhere else. */
+export function stripeKeyUsableHere() {
+  const mode = stripeKeyMode(stripeSecretKey());
+  return mode !== null && (mode === "live") === isProductionDeployment();
+}
+
+export type CoinSalesSetup = { enabled: boolean; mode: StripeKeyMode | null; problems: string[] };
+
+/** Whether coins can be sold here and, for the owner, exactly what is missing. Never includes a key's value. */
+export function coinSalesSetup(): CoinSalesSetup {
+  const problems: string[] = [];
+  const key = stripeSecretKey();
+  const mode = stripeKeyMode(key);
+  const production = isProductionDeployment();
+  if (!flag(process.env.COINS_ENABLED)) problems.push("Coin sales are switched off. Set COINS_ENABLED=true to open them.");
+  if (!key) problems.push("STRIPE_SECRET_KEY is not set.");
+  else if (!mode) problems.push("STRIPE_SECRET_KEY is not a Stripe secret or restricted key (sk_live_, rk_live_, sk_test_ or rk_test_).");
+  else if (mode === "live" && !production) {
+    problems.push(process.env.VERCEL_ENV
+      ? "This is a preview deployment, so the live Stripe key is not used here. Real coins are only sold on the production site; use a test key (sk_test_ or rk_test_) to try checkout here."
+      : "Live Stripe keys only sell coins on the production site. Use a test key (sk_test_ or rk_test_) here, or set COINS_ALLOW_LIVE=1 on a self-hosted production server.");
+  } else if (mode === "test" && production) {
+    problems.push("The production site needs a live Stripe key (sk_live_ or rk_live_). With a test key, Stripe test cards would hand out real coins.");
+  }
+  const webhookSecret = String(process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+  if (!webhookSecret) problems.push("STRIPE_WEBHOOK_SECRET is not set, so payments could not be credited automatically.");
+  else if (!webhookSecret.startsWith("whsec_")) problems.push("STRIPE_WEBHOOK_SECRET should be the webhook signing secret, which starts with whsec_.");
+  return { enabled: problems.length === 0, mode, problems };
+}
+
+/** Coins are sold only when coin sales are switched on and Stripe is set up correctly for this deployment. */
+export function coinPurchasesEnabled() {
+  return coinSalesSetup().enabled;
+}
+
+/** Shown to buyers while a test key is in use (previews and local servers), so nobody mistakes it for a real sale. */
+export function coinTestMode() {
+  const setup = coinSalesSetup();
+  return setup.enabled && setup.mode === "test";
+}
+
+export const COINS_CLOSED_MESSAGE = "Coin purchases open soon. Coins already in your wallet still work for gifts.";
+export const WALLET_ON_HOLD_MESSAGE = "Your wallet is on hold while a payment issue is reviewed. Coins can't be bought or spent until it is cleared.";
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

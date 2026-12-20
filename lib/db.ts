@@ -30,9 +30,16 @@ CREATE TABLE IF NOT EXISTS users(
   avatar_url TEXT NOT NULL DEFAULT '',
   interests_json TEXT NOT NULL DEFAULT '[]',
   onboarding_completed INTEGER NOT NULL DEFAULT 0,
-  role TEXT NOT NULL DEFAULT 'member'
+  role TEXT NOT NULL DEFAULT 'member',
+  birth_year INTEGER,
+  email_verified_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS email_verification_tokens(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires INTEGER NOT NULL,used_at INTEGER,created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS email_verification_tokens_user ON email_verification_tokens(user_id,created);
+CREATE TABLE IF NOT EXISTS user_privacy_preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,personalized_recommendations INTEGER NOT NULL DEFAULT 1,personalized_ads INTEGER NOT NULL DEFAULT 0,marketing_emails INTEGER NOT NULL DEFAULT 0,partner_sharing INTEGER NOT NULL DEFAULT 0,terms_version TEXT NOT NULL,privacy_version TEXT NOT NULL,terms_accepted_at INTEGER NOT NULL,privacy_acknowledged_at INTEGER NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS user_consent_events(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL,granted INTEGER NOT NULL,policy_version TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'account',created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS user_consent_events_user ON user_consent_events(user_id,created);
 CREATE TABLE IF NOT EXISTS channels(id INTEGER PRIMARY KEY,owner INTEGER UNIQUE REFERENCES users(id),name TEXT NOT NULL,handle TEXT UNIQUE NOT NULL,bio TEXT NOT NULL,category TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS brands(owner INTEGER PRIMARY KEY REFERENCES users(id),name TEXT NOT NULL,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER REFERENCES users(id) ON DELETE CASCADE,following_id INTEGER REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(follower_id,following_id));
@@ -89,7 +96,7 @@ CREATE TABLE IF NOT EXISTS coin_wallets(user_id INTEGER PRIMARY KEY REFERENCES u
 CREATE TABLE IF NOT EXISTS creator_balances(user_id INTEGER PRIMARY KEY REFERENCES users(id),earned_coins INTEGER NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS live_broadcasts(id INTEGER PRIMARY KEY,host_user_id INTEGER REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at INTEGER NOT NULL,ended_at INTEGER,open_slot TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS coin_purchases(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id INTEGER,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,fulfilled_at INTEGER);
+CREATE TABLE IF NOT EXISTS coin_purchases(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id INTEGER,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,fulfilled_at INTEGER,reversed_coins INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS live_gift_events(id INTEGER PRIMARY KEY,broadcast_id INTEGER NOT NULL REFERENCES live_broadcasts(id),sender_user_id INTEGER NOT NULL REFERENCES users(id),recipient_user_id INTEGER REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),account TEXT NOT NULL,delta INTEGER NOT NULL,balance_after INTEGER NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id INTEGER,gift_event_id INTEGER,broadcast_id INTEGER,memo TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);
@@ -111,7 +118,7 @@ CREATE TABLE IF NOT EXISTS coin_wallets(user_id BIGINT PRIMARY KEY REFERENCES us
 CREATE TABLE IF NOT EXISTS creator_balances(user_id BIGINT PRIMARY KEY REFERENCES users(id),earned_coins BIGINT NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_broadcasts(id BIGSERIAL PRIMARY KEY,host_user_id BIGINT REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at BIGINT NOT NULL,ended_at BIGINT,open_slot TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT);
+CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT,reversed_coins INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_gift_events(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES live_broadcasts(id),sender_user_id BIGINT NOT NULL REFERENCES users(id),recipient_user_id BIGINT REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES users(id),account TEXT NOT NULL,delta BIGINT NOT NULL,balance_after BIGINT NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id BIGINT,gift_event_id BIGINT,broadcast_id BIGINT,memo TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL);
@@ -120,6 +127,8 @@ CREATE INDEX IF NOT EXISTS live_gift_events_sender ON live_gift_events(sender_us
 CREATE INDEX IF NOT EXISTS coin_ledger_account ON coin_ledger(user_id,account,id);
 CREATE INDEX IF NOT EXISTS coin_purchases_user ON coin_purchases(user_id,created);
 CREATE INDEX IF NOT EXISTS sir_live_chat_messages_user ON sir_live_chat_messages(user_id,created);
+-- Coins already taken back from a purchase by refunds and chargebacks, so repeated or partial refunds never take twice.
+ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS reversed_coins INTEGER NOT NULL DEFAULT 0;
 DO $sir_ledger$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'coin_ledger_append_only') THEN
@@ -131,8 +140,13 @@ END $sir_ledger$;
 }
 
 const postgresSchema = `
-CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created BIGINT NOT NULL,admin BOOLEAN NOT NULL DEFAULT FALSE,bio TEXT NOT NULL DEFAULT '',interests TEXT NOT NULL DEFAULT '',alerts BOOLEAN NOT NULL DEFAULT FALSE,website_url TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',interests_json JSONB NOT NULL DEFAULT '[]'::jsonb,onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,role TEXT NOT NULL DEFAULT 'member');
+CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created BIGINT NOT NULL,admin BOOLEAN NOT NULL DEFAULT FALSE,bio TEXT NOT NULL DEFAULT '',interests TEXT NOT NULL DEFAULT '',alerts BOOLEAN NOT NULL DEFAULT FALSE,website_url TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',interests_json JSONB NOT NULL DEFAULT '[]'::jsonb,onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,role TEXT NOT NULL DEFAULT 'member',birth_year INTEGER,email_verified_at BIGINT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS email_verification_tokens(token_hash TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL,used_at BIGINT,created BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS email_verification_tokens_user ON email_verification_tokens(user_id,created);
+CREATE TABLE IF NOT EXISTS user_privacy_preferences(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,personalized_recommendations BOOLEAN NOT NULL DEFAULT TRUE,personalized_ads BOOLEAN NOT NULL DEFAULT FALSE,marketing_emails BOOLEAN NOT NULL DEFAULT FALSE,partner_sharing BOOLEAN NOT NULL DEFAULT FALSE,terms_version TEXT NOT NULL,privacy_version TEXT NOT NULL,terms_accepted_at BIGINT NOT NULL,privacy_acknowledged_at BIGINT NOT NULL,updated BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS user_consent_events(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL,granted BOOLEAN NOT NULL,policy_version TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'account',created BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS user_consent_events_user ON user_consent_events(user_id,created);
 CREATE TABLE IF NOT EXISTS channels(id BIGSERIAL PRIMARY KEY,owner BIGINT UNIQUE REFERENCES users(id),name TEXT NOT NULL,handle TEXT UNIQUE NOT NULL,bio TEXT NOT NULL,category TEXT NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS brands(owner BIGINT PRIMARY KEY REFERENCES users(id),name TEXT NOT NULL,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS follows(follower_id BIGINT REFERENCES users(id) ON DELETE CASCADE,following_id BIGINT REFERENCES users(id) ON DELETE CASCADE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(follower_id,following_id));
@@ -170,6 +184,8 @@ CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline T
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT,is_active_on_stream BOOLEAN NOT NULL DEFAULT FALSE,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_automated BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_label TEXT;
 ALTER TABLE social_circles ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public';
@@ -197,11 +213,15 @@ function ensureSqliteSocialColumns() {
   const database = getSqlite();
   for (const statement of [
     'ALTER TABLE users ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN birth_year INTEGER',
+    'ALTER TABLE users ADD COLUMN email_verified_at INTEGER',
     "ALTER TABLE social_circles ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'",
     "ALTER TABLE social_circle_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'",
     "ALTER TABLE direct_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
     "ALTER TABLE direct_messages ADD COLUMN media TEXT NOT NULL DEFAULT ''",
-    'ALTER TABLE direct_messages ADD COLUMN shared_record_id INTEGER'
+    'ALTER TABLE direct_messages ADD COLUMN shared_record_id INTEGER',
+    // Coins already taken back from a purchase by refunds and chargebacks.
+    'ALTER TABLE coin_purchases ADD COLUMN reversed_coins INTEGER NOT NULL DEFAULT 0'
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }

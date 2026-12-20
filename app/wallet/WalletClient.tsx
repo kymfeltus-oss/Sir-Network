@@ -8,7 +8,11 @@ import { useSirSession } from '../_sir/session';
 import styles from './Wallet.module.css';
 
 type Bundle = { id: string; name: string; coins: number; bonusCoins: number; totalCoins: number; priceCents: number; currency: string };
-type Wallet = { balance: number; frozen: boolean; lifetimePurchased: number; lifetimeSpent: number; ledger: { id: number; delta: number; balanceAfter: number; kind: string; memo: string; created: number }[]; purchasesEnabled: boolean; canPurchase: boolean; purchaseMessage?: string };
+type Setup = { enabled: boolean; mode: 'live' | 'test' | null; problems: string[] };
+type Wallet = { balance: number; frozen: boolean; lifetimePurchased: number; lifetimeSpent: number; ledger: { id: number; delta: number; balanceAfter: number; kind: string; memo: string; created: number }[]; purchasesEnabled: boolean; testMode?: boolean; canPurchase: boolean; purchaseMessage?: string; setup?: Setup };
+
+const KIND_LABEL: Record<string, string> = { purchase: 'Coins bought', gift_sent: 'Gift sent', refund_reversal: 'Refund', adjustment: 'Adjustment' };
+const CLOSED_MESSAGE = 'Coin purchases open soon. Coins already in your wallet still work for gifts.';
 
 function money(cents: number, currency = 'usd') {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100);
@@ -28,6 +32,7 @@ export default function WalletClient() {
   const session = useSirSession();
   const [bundles, setBundles] = useState<Bundle[]>([]);
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
+  const [testMode, setTestMode] = useState(false);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -40,9 +45,10 @@ export default function WalletClient() {
     try {
       const bundleResponse = await fetch('/api/coins/bundles', { cache: 'no-store' });
       if (!bundleResponse.ok) throw new Error(await responseMessage(bundleResponse, 'Coin bundles unavailable'));
-      const bundleBody = await bundleResponse.json() as { bundles?: Bundle[]; purchasesEnabled?: boolean };
+      const bundleBody = await bundleResponse.json() as { bundles?: Bundle[]; purchasesEnabled?: boolean; testMode?: boolean };
       setBundles(Array.isArray(bundleBody.bundles) ? bundleBody.bundles : []);
       setPurchasesEnabled(Boolean(bundleBody.purchasesEnabled));
+      setTestMode(bundleBody.testMode === true);
       if (session.status === 'signed-in') {
         const walletResponse = await fetch('/api/wallet', { credentials: 'include', cache: 'no-store' });
         if (!walletResponse.ok) throw new Error(await responseMessage(walletResponse, 'Wallet unavailable'));
@@ -84,8 +90,7 @@ export default function WalletClient() {
 
   const unavailableReason = useMemo(() => {
     if (wallet && !wallet.canPurchase) return wallet.purchaseMessage || 'Sign in with your own account to buy coins.';
-    if (!purchasesEnabled) return 'Live coin checkout is not enabled. Configure COINS_ENABLED=true with a Stripe sk_live_ key; no demo or simulated checkout is available.';
-    if (wallet?.frozen) return 'This wallet is temporarily unavailable for purchases.';
+    if (!purchasesEnabled) return CLOSED_MESSAGE;
     return '';
   }, [purchasesEnabled, wallet]);
 
@@ -122,11 +127,13 @@ export default function WalletClient() {
         <div className={styles.walletStats}><span>Purchased<br /><b>{wallet?.lifetimePurchased.toLocaleString() || '0'}</b></span><span>Spent<br /><b>{wallet?.lifetimeSpent.toLocaleString() || '0'}</b></span></div>
       </section>
 
+      {testMode ? <p className={styles.notice} role="note"><b>Test mode.</b> Checkout uses Stripe test cards and no real money moves. The live site only sells coins with real payments.</p> : null}
       {unavailableReason ? <p className={styles.notice}>{unavailableReason}</p> : null}
+      {wallet?.setup && !wallet.setup.enabled ? <section className={styles.setup} aria-labelledby="coin-setup-title"><span className={styles.eyebrow}>ONLY STAFF SEE THIS</span><h2 id="coin-setup-title">Coin sales need setting up.</h2><ul>{wallet.setup.problems.map(problem => <li key={problem}>{problem}</li>)}</ul><p>Change these in the Vercel project settings, then redeploy. The <Link href="/owner/cockpit">Production Cockpit</Link> can test the Stripe key.</p></section> : null}
       {!session.user && session.status !== 'loading' ? <p className={styles.notice}><Link href="/account?mode=login&returnTo=%2Fwallet">Sign in</Link> to purchase coins. Your wallet belongs to your account.</p> : null}
 
       <section className={styles.section} aria-labelledby="bundles-title">
-        <div className={styles.sectionHead}><div><span className={styles.eyebrow}>COIN BUNDLES</span><h2 id="bundles-title">Choose your top-up.</h2></div><span className={styles.secure}>Stripe hosted checkout · card data never touches SIR. NETWORK</span></div>
+        <div className={styles.sectionHead}><div><span className={styles.eyebrow}>COIN BUNDLES</span><h2 id="bundles-title">Choose your top-up.</h2></div></div>
         {loading ? <p className={styles.muted}>Loading available bundles…</p> : bundles.length ? <div className={styles.grid}>{bundles.map(bundle => <article className={styles.bundle} key={bundle.id}>
           <span className={styles.bundleName}>{bundle.name}</span><strong>{bundle.totalCoins.toLocaleString()} <small>COINS</small></strong>
           <p>{bundle.coins.toLocaleString()} coins{bundle.bonusCoins ? ` + ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</p>
@@ -134,7 +141,7 @@ export default function WalletClient() {
         </article>)}</div> : <p className={styles.notice}>No coin bundles are available.</p>}
       </section>
 
-      <section className={styles.section} aria-labelledby="transactions-title"><div className={styles.sectionHead}><div><span className={styles.eyebrow}>WALLET HISTORY</span><h2 id="transactions-title">Your transactions.</h2></div></div>{wallet?.ledger.length ? <div className={styles.ledger}>{wallet.ledger.map(row => <div className={styles.ledgerRow} key={row.id}><span><strong>{row.kind.replaceAll('_', ' ')}</strong><small>{row.memo || 'Coin wallet activity'} · {dateLabel(row.created)}</small></span><b className={row.delta > 0 ? styles.credit : styles.debit}>{row.delta > 0 ? '+' : ''}{row.delta.toLocaleString()}</b></div>)}</div> : <p className={styles.muted}>{session.user ? 'No coin transactions recorded yet.' : 'Sign in to view wallet history.'}</p>}</section>
+      <section className={styles.section} aria-labelledby="transactions-title"><div className={styles.sectionHead}><div><span className={styles.eyebrow}>WALLET HISTORY</span><h2 id="transactions-title">Your transactions.</h2></div></div>{wallet?.ledger.length ? <div className={styles.ledger}>{wallet.ledger.map(row => <div className={styles.ledgerRow} key={row.id}><span><strong>{KIND_LABEL[row.kind] || row.kind.replaceAll('_', ' ')}</strong><small>{row.memo || 'Coin wallet activity'} · {dateLabel(row.created)}</small></span><b className={row.delta > 0 ? styles.credit : styles.debit}>{row.delta > 0 ? '+' : ''}{row.delta.toLocaleString()}</b></div>)}</div> : <p className={styles.muted}>{session.user ? 'No coin transactions recorded yet.' : 'Sign in to view wallet history.'}</p>}</section>
       <SiteFooter />
     </main>
     <SiteNav active="wallet" session={session} returnTo="/wallet" />

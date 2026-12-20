@@ -25,11 +25,14 @@ import {
   setSocietyLiveGate,
   societyLiveState,
   societyMessages,
+  societyMediaResponse,
+  societyPageImage,
   societyState,
   societyViewerContext,
   togglePostLike,
   togglePostSave,
   updateSocietyCollection,
+  updateSocietyPage,
   updateSocietyPost,
   updateSocietyTier,
   voteOnSocietyPoll
@@ -49,6 +52,10 @@ export async function GET(request: Request, context: Context) {
     const society = await defaultSociety();
     const user = await currentUser(request);
     if (path.length === 0 || path[0] === 'state') return NextResponse.json(await societyState(request), { headers: { 'Cache-Control': 'no-store' } });
+    if (path[0] === 'page' && (path[1] === 'banner' || path[1] === 'avatar') && path.length === 2) {
+      // Public front-page artwork (the banner and profile photo the creator uploaded).
+      return societyMediaResponse(request, await societyPageImage(society.id, path[1]));
+    }
     if (path[0] === 'posts') return NextResponse.json({ items: await listSocietyPosts(request, user, society.id) }, { headers: { 'Cache-Control': 'no-store' } });
     if (path[0] === 'collections') return NextResponse.json({ items: await listSocietyCollections(request, user, society.id) }, { headers: { 'Cache-Control': 'no-store' } });
     if (path[0] === 'threads') return NextResponse.json({ items: await listSocietyThreads(request, user, society.id) }, { headers: { 'Cache-Control': 'no-store' } });
@@ -145,6 +152,7 @@ export async function PUT(request: Request, context: Context) {
     const user = await currentUser(request);
     const viewer = await societyViewerContext(request, user, society.id);
     if (path[0] === 'posts' && path[1]) return NextResponse.json(await updateSocietyPost(requireSocietyCreator(viewer), id(path[1]), await readJson(request)));
+    if (path[0] === 'page' && path.length === 1) return NextResponse.json(await updateSocietyPage(requireSocietyCreator(viewer), society.id, await readJson(request)));
     if (path[0] === 'tiers' && path[1]) {
       requireSocietyCreator(viewer);
       return NextResponse.json(await updateSocietyTier(society.id, id(path[1]), await readJson(request)));

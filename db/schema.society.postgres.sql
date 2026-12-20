@@ -43,3 +43,7 @@ ALTER TABLE society_tiers ADD COLUMN IF NOT EXISTS benefits TEXT;
 ALTER TABLE society_tiers ADD COLUMN IF NOT EXISTS welcome_note TEXT;
 ALTER TABLE society_posts ADD COLUMN IF NOT EXISTS members_only INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE society_posts ADD COLUMN IF NOT EXISTS notified INTEGER NOT NULL DEFAULT 1;
+-- The Society front page: banner and profile images (society_media ids) and social links (a JSON list of URLs).
+ALTER TABLE creator_societies ADD COLUMN IF NOT EXISTS banner_media_id TEXT;
+ALTER TABLE creator_societies ADD COLUMN IF NOT EXISTS avatar_media_id TEXT;
+ALTER TABLE creator_societies ADD COLUMN IF NOT EXISTS links TEXT;

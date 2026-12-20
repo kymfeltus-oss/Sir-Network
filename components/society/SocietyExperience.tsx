@@ -15,7 +15,7 @@ type TierInfo = {id:number;title:string;description:string;tierRank:number;benef
 type Membership = {kind:'paid'|'free';tier:string;tierRank:number;status:string;billingInterval:string;currentPeriodEnd:number|null;cancelAtPeriodEnd:boolean;scheduledRank:number|null;scheduledAt:number|null;rssToken:string};
 type Collection = {id:number;slug:string;title:string;description:string;minTierRank:number;oneTimePriceCents:number|null;postCount:number;unlocked:boolean};
 type State = {
-  society:{id:number;name:string;description:string;ownerId:number};
+  society:{id:number;name:string;description:string;ownerId:number;bannerUrl:string|null;avatarUrl:string|null;links:string[];creator:{name:string;handle:string}};
   viewer:{signedIn:boolean;id:number|null;name:string;handle:string;avatar:string;tier:Tier;tierRank:number;isMember:boolean;realTier:Tier;realRank:number;viewAs:Tier|null;canViewAs:boolean;isCreator:boolean;isOwner:boolean};
   membership:Membership|null;
   checkoutReady:boolean;
@@ -42,6 +42,11 @@ const TIER_KEYS:Tier[]=['visitor','free','socialite','premier','founder','admin'
 const TIER_BY_RANK=['visitor','socialite','premier','founder'] as const;
 const SIGN_IN='/account?mode=login&returnTo=%2Fsociety';
 const TABS:[string,string][]=[['home','Home'],['posts','Posts'],['collections','Collections'],['community','Community'],['live','Live'],['benefits','Benefits'],['messages','Messages'],['membership','Membership'],['notifications','Notifications']];
+/** Visitors see the front page, posts, collections and membership; members and the creator see every tab. */
+const VISITOR_TABS=['home','posts','collections','membership'];
+/** SIR artwork the front page uses until the creator uploads their own banner and profile photo. */
+const DEFAULT_BANNER='/assets/network.webp';
+const DEFAULT_AVATAR='/assets/founder.webp';
 const ROOMS=[{rank:1,slug:'socialites'},{rank:2,slug:'premier'},{rank:3,slug:'founders'}];
 const PERK_STATUS:Record<string,string>={pending:'Being prepared',in_progress:'In progress',shipped:'On its way',completed:'Delivered'};
 const NOTICE_TEXT:Record<string,string>={society_post:'published a new Society post',society_live:'updated who can join Society Live',message:'sent you a message',follow:'followed you',like:'liked your post',comment:'commented on your post',reply:'replied to you',mention:'mentioned you'};
@@ -203,8 +208,11 @@ export default function SocietyExperience(){
   const tier=state.viewer.tier;
   const rank=state.viewer.tierRank;
   const member=state.membership;
+  // While the owner previews another level, the tabs are that level's; Creator Studio stays so they can get back.
+  const inside=(state.viewer.isCreator&&!state.viewer.viewAs)||state.viewer.isMember;
+  const baseTabs=inside?TABS:TABS.filter(([key])=>VISITOR_TABS.includes(key));
+  const tabs=state.viewer.isCreator?[...baseTabs,['creator','Creator Studio'] as [string,string]]:baseTabs;
   const isFree=member?.kind==='free';
-  const tabs=state.viewer.isCreator?[...TABS,['creator','Creator Studio'] as [string,string]]:TABS;
   const levelName=rank>=99?'creator':rank===0&&state.viewer.isMember?'free member':names[Math.min(rank,3)];
   const joinFree=()=>act('free');
   return <main className={styles.page}>
@@ -220,16 +228,7 @@ export default function SocietyExperience(){
     <nav className={styles.tabbar} aria-label="SIR. Society">{tabs.map(([key,label])=><button key={key} aria-current={tab===key?'page':undefined} className={tab===key?styles.tabOn:''} onClick={()=>go(key)}>{label}</button>)}</nav>
     {notice&&<div className={styles.notice} role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Dismiss">×</button></div>}
 
-    {tab==='home'&&<>
-      <section className={styles.hero}><div><p className={styles.kicker}>SIR. NETWORK / PRIVATE MEMBERSHIP</p><h1>WELCOME,<br/><em>SOCIALITES<span>.</span></em></h1><p className={styles.heroCopy}>Member-only posts, private conversations, collections, exclusive Live rooms, one-time unlocks, direct creator access and the closest seat inside SIR Network.</p><div className={styles.actions}><button onClick={()=>go('posts')}>ENTER SOCIETY</button><button className={styles.pink} onClick={()=>go('live')}>JOIN LIVE</button><button className={styles.outline} onClick={()=>go('membership')}>VIEW MEMBERSHIPS</button></div></div><div className={styles.seal}>SIR.<small>SOCIETY</small></div></section>
-      <section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Membership Levels</p><h2>Choose your Society access.</h2></div><p>Join free, or pick a level. Higher levels include everything below them.{state.viewer.canViewAs?' Owner test access previews each level without changing real billing.':''}</p></div>
-        <div className={styles.tiers}>
-          {state.freeTier&&<article><p>Free</p><h3>{state.freeTier.title}</h3><strong>$0</strong><span>{state.freeTier.description}</span>
-            <button disabled={!state.viewer.canViewAs&&(isFree||member?.kind==='paid')} onClick={()=>state.viewer.canViewAs?selectViewAs('free'):state.viewer.signedIn?joinFree():location.assign(SIGN_IN)}>{state.viewer.canViewAs?'Preview free':isFree?'Your level':member?.kind==='paid'?'Included':state.viewer.signedIn?'Join for free':'Sign in to join free'}</button></article>}
-          {state.tiers.map(t=><article key={t.id} className={tierClass(t.tierRank)}><p>Level {t.tierRank}</p><h3>{t.title}</h3><strong>{price(t.amountCents)}<small>/month</small></strong><span>{t.description}</span><button onClick={()=>state.viewer.canViewAs?selectViewAs(TIER_BY_RANK[t.tierRank] as Tier):go('membership')}>{state.viewer.canViewAs?'Preview level':member?.kind==='paid'&&member.tierRank===t.tierRank?'Your level':member?.kind==='paid'?'Change level':'Join'}</button></article>)}
-        </div></section>
-      <section className={styles.section}><div className={styles.quickGrid}><button onClick={()=>go('posts')}><b>{state.posts.length}</b><span>Society Posts</span></button><button onClick={()=>go('collections')}><b>{state.collections.length}</b><span>Collections</span></button><button onClick={()=>go('community')}><b>{state.threads.length}</b><span>Community Threads</span></button><button onClick={()=>go('messages')}><b>1:1</b><span>Message Creator</span></button></div></section>
-    </>}
+    {tab==='home'&&<SocietyHome state={state} names={names} go={go} viewAs={viewAs} setNotice={setNotice} onJoinFree={joinFree} onEditPage={()=>{setCreatorTab('page');go('creator')}}/>}
 
     {tab==='posts'&&<section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Society Feed</p><h2>For your access.</h2></div></div><div className={styles.filters}>{['all','text','image','video','audio','poll','saved','pinned'].map(f=><button key={f} className={postFilter===f?styles.selected:''} onClick={()=>setPostFilter(f)}>{f}</button>)}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search posts…" aria-label="Search posts"/></div>{collectionId&&<button className={styles.back} onClick={()=>setCollectionId(null)}>← Back to all posts</button>}<div className={styles.feed}>{posts.length===0&&<p className={styles.empty}>{state.posts.length?'No posts match.':'No Society posts yet.'}</p>}{posts.map(p=>{const label=audience(names,p.minTierRank,p.membersOnly);const freeOnly=p.membersOnly&&p.minTierRank===0;return <article key={p.id} className={`${styles.post} ${p.isPinned?styles.pinned:''}`}><div className={styles.postHead}><div><b>SIR. Society</b><small>{new Date(p.created*1000).toLocaleDateString()} • {p.type.toUpperCase()}</small></div><span>{label}</span></div>{p.unlocked&&p.hasMedia&&(p.type==='video'?<video controls playsInline src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:p.type==='audio'?<audio controls src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:<img src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`} alt=""/>)}<div className={styles.postBody}><h3>{p.title}</h3><p>{p.unlocked?p.body:p.teaser||(freeOnly?'This post is for Society members. Joining is free.':`This post is for ${label} members and up.`)}</p>{p.poll&&<Poll post={p} onVote={optionId=>mutate(`posts/${p.id}/vote`,{optionId})}/>}</div>{p.unlocked?<><div className={styles.postActions}><button className={p.likedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/like`,{}):location.assign(SIGN_IN)}>{p.likedByMe?'♥':'♡'} {p.likesCount}</button><button onClick={()=>setOpenComments(v=>({...v,[p.id]:!v[p.id]}))}>Comments {p.commentsCount}</button><button className={p.savedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/save`,{}):location.assign(SIGN_IN)}>{p.savedByMe?'Saved':'Save'}</button>{state.viewer.isCreator&&<><button onClick={()=>mutate(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))mutate(`posts/${p.id}`,{},'DELETE')}}>Delete</button></>}</div>{openComments[p.id]&&<div className={styles.comments}>{p.comments.map(c=><div key={c.id}><b>{c.author.name}</b><span>{c.author.tierRank>=1&&names[c.author.tierRank]}</span><p>{c.body}</p></div>)}{state.viewer.signedIn?<form onSubmit={e=>{e.preventDefault();mutate(`posts/${p.id}/comments`,{body:commentDraft[p.id]||''});setCommentDraft(v=>({...v,[p.id]:''}))}}><input value={commentDraft[p.id]||''} onChange={e=>setCommentDraft(v=>({...v,[p.id]:e.target.value}))} placeholder="Write a comment…" aria-label="Write a comment"/><button>Post</button></form>:<a className={styles.inlineLink} href={SIGN_IN}>Sign in to comment</a>}</div>}</>
       :freeOnly?<div className={styles.lock}><div><b>For Society members.</b><span>Join for free to read it.</span></div><div><button onClick={()=>state.viewer.signedIn?joinFree():location.assign(SIGN_IN)}>{state.viewer.signedIn?'Join for free':'Sign in to join'}</button></div></div>
@@ -373,8 +372,8 @@ function MembershipTab({state,names,interval,setInterval,checkout,act}:{state:St
   </section>;
 }
 
-type CreatorTab='publish'|'posts'|'members'|'tiers'|'collections'|'benefits'|'messages'|'live';
-const CREATOR_TABS:[CreatorTab,string][]=[['publish','Publish'],['posts','Posts'],['members','Members'],['tiers','Levels'],['collections','Collections'],['benefits','Perks'],['messages','Creator updates'],['live','Live']];
+type CreatorTab='page'|'publish'|'posts'|'members'|'tiers'|'collections'|'benefits'|'messages'|'live';
+const CREATOR_TABS:[CreatorTab,string][]=[['page','Front page'],['publish','Publish'],['posts','Posts'],['members','Members'],['tiers','Levels'],['collections','Collections'],['benefits','Perks'],['messages','Creator updates'],['live','Live']];
 const MAX_UPLOAD=4*1024*1024;
 
 function CreatorStudio({state,names,creatorTab,setCreatorTab,viewHeader,reload,setNotice,onMessage}:{state:State;names:Names;creatorTab:CreatorTab;setCreatorTab:(v:CreatorTab)=>void;viewHeader:Record<string,string>;reload:()=>void;setNotice:(v:string)=>void;onMessage:(id:number)=>void}){
@@ -403,6 +402,7 @@ function CreatorStudio({state,names,creatorTab,setCreatorTab,viewHeader,reload,s
   },'Message could not be sent.')}
   const levelOptions=<>{[0,1,2,3].map(r=><option key={r} value={r}>{r===0?'Public':r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</>;
   return <section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Creator Studio</p><h2>Run SIR. Society.</h2></div></div><div className={styles.creatorTabs}>{CREATOR_TABS.map(([t,label])=><button key={t} className={creatorTab===t?styles.selected:''} onClick={()=>setCreatorTab(t)}>{label}</button>)}</div>
+    {creatorTab==='page'&&<PageEditor society={state.society} viewHeader={viewHeader} save={async body=>{await request('page',body,'PUT')}} setNotice={setNotice}/>}
     {creatorTab==='publish'&&<form className={styles.creatorForm} onSubmit={publish}><input placeholder="Post title" aria-label="Post title" value={form.title} onChange={e=>setForm({...form,title:e.target.value})} required/><select aria-label="Post type" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option>text</option><option>image</option><option>video</option><option>audio</option><option>poll</option></select><select aria-label="Who can open it" value={form.audience} onChange={e=>setForm({...form,audience:e.target.value})}><option value="public">Public (everyone)</option><option value="free">Free members (and paid)</option>{[1,2,3].map(r=><option key={r} value={r}>{r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</select><select aria-label="Collection" value={form.collectionId} onChange={e=>setForm({...form,collectionId:e.target.value})}><option value="">No collection</option>{state.collections.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select><input placeholder="Public teaser" aria-label="Public teaser" value={form.teaser} onChange={e=>setForm({...form,teaser:e.target.value})}/><textarea placeholder="Members-only content" aria-label="Members-only content" value={form.body} onChange={e=>setForm({...form,body:e.target.value})} required/>{form.type==='poll'&&<textarea aria-label="Poll options, one per line" value={form.pollOptions} onChange={e=>setForm({...form,pollOptions:e.target.value})}/>}<input type="file" aria-label="Media (4 MB or smaller)" accept="image/*,video/*,audio/*" onChange={e=>setFile(e.target.files?.[0]||null)}/><input type="number" min="1" step=".01" placeholder="One-time unlock price (optional)" aria-label="One-time unlock price" value={form.oneTimePrice} onChange={e=>setForm({...form,oneTimePrice:e.target.value})}/><input type="datetime-local" aria-label="Schedule for later (optional)" value={form.scheduledFor} onChange={e=>setForm({...form,scheduledFor:e.target.value})}/><button>{form.scheduledFor?'Schedule post':'Publish to Society'}</button></form>}
     {creatorTab==='posts'&&<div className={styles.manage}>{state.posts.length===0&&<p className={styles.empty}>No posts yet.</p>}{state.posts.map(p=><div key={p.id}><span>{p.isPinned?'Pinned • ':''}{p.title} • {audience(names,p.minTierRank,p.membersOnly)}</span><div><button onClick={()=>attempt(()=>request(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT'),'Update failed.')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))attempt(()=>request(`posts/${p.id}`,{},'DELETE'),'Delete failed.')}}>Delete</button></div></div>)}</div>}
     {creatorTab==='members'&&<MembersPanel state={state} names={names} onMessage={onMessage} setNotice={setNotice}/>}
@@ -471,4 +471,153 @@ function CollectionEditor({collection,levelOptions,save,cancel}:{collection:Coll
     <input type="number" min="1" step=".01" placeholder="One-time unlock price (optional)" aria-label="One-time unlock price" value={cost} onChange={e=>setCost(e.target.value)}/>
     <button>Save collection</button><button type="button" className={styles.outline} onClick={cancel}>Cancel</button>
   </form>;
+}
+
+const LINK_NAMES:[RegExp,string][]=[[/(^|\.)(youtube\.com|youtu\.be)$/,'YouTube'],[/(^|\.)instagram\.com$/,'Instagram'],[/(^|\.)(x|twitter)\.com$/,'X'],[/(^|\.)tiktok\.com$/,'TikTok'],[/(^|\.)facebook\.com$/,'Facebook'],[/(^|\.)threads\.(net|com)$/,'Threads'],[/(^|\.)spotify\.com$/,'Spotify'],[/(^|\.)linkedin\.com$/,'LinkedIn'],[/(^|\.)twitch\.tv$/,'Twitch'],[/(^|\.)sirwilliamnetwork\.live$/,'SIR. NETWORK']];
+function linkLabel(url:string){try{const host=new URL(url).hostname.replace(/^www\./,'');return LINK_NAMES.find(([pattern])=>pattern.test(host))?.[1]||host}catch{return url}}
+const TYPE_LABEL:Record<string,string>={text:'Post',image:'Photo',video:'Video',audio:'Audio',poll:'Poll'};
+const TYPE_GLYPH:Record<string,string>={text:'✦',image:'◧',video:'▶',audio:'♪',poll:'▤'};
+function shortDate(ts:number){return new Date(ts*1000).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}
+function LockIcon(){return <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V7a3 3 0 0 0-6 0v3Z"/></svg>}
+function ShareIcon(){return <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="currentColor" d="M18 2a4 4 0 1 1-3.1 6.53l-5.98 3a4.05 4.05 0 0 1 0 .94l5.98 3A4 4 0 1 1 14 18c0-.16 0-.32.03-.47l-5.98-3a4 4 0 1 1 0-5.06l5.98-3A4 4 0 0 1 18 2Z"/></svg>}
+
+const isVisual=(post:Post)=>post.type==='image'||post.type==='video';
+
+/** The art shown for a post: its photo or video when the viewer can open it, otherwise a tile for its kind. */
+function PostMedia({post,mediaUrl,large=false}:{post:Post;mediaUrl:(p:Post)=>string;large?:boolean}){
+  if(post.unlocked&&post.hasMedia&&post.type==='image')return <img className={styles.mediaFill} src={mediaUrl(post)} alt="" loading="lazy"/>;
+  if(large&&post.unlocked&&post.hasMedia&&post.type==='video')return <video className={styles.mediaFill} controls playsInline preload="metadata" src={mediaUrl(post)}/>;
+  // Written posts show their opening words (the public teaser) rather than an empty picture.
+  if(!isVisual(post)&&post.type!=='audio'&&post.teaser)return <span className={`${styles.mediaArt} ${styles.mediaText} ${post.unlocked?'':styles.mediaLocked}`} aria-hidden="true"><span className={styles.quote}>{post.teaser}</span></span>;
+  return <span className={`${styles.mediaArt} ${post.unlocked?'':styles.mediaLocked}`} aria-hidden="true"><span>{TYPE_GLYPH[post.type]||'✦'}</span></span>;
+}
+
+/** SIR. Society's front page: banner, profile, the way in, and the latest posts. Everything else is one tab away. */
+function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{state:State;names:Names;go:(key:string)=>void;viewAs:Tier|null;setNotice:(v:string)=>void;onJoinFree:()=>void;onEditPage:()=>void}){
+  const [fullText,setFullText]=useState(false);
+  const [allLinks,setAllLinks]=useState(false);
+  const {society,viewer,live}=state;
+  const featured=state.posts.find(p=>p.isPinned)??state.posts[0]??null;
+  const recent=state.posts.filter(p=>p.id!==featured?.id).slice(0,3);
+  const links=society.links.map(url=>({url,label:linkLabel(url)}));
+  const shownLinks=allLinks?links:links.slice(0,3);
+  const mediaUrl=(p:Post)=>`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`;
+  // The page shows what the viewer's level sees; the owner previewing another level ("View as") sees that level's page.
+  const creatorView=viewer.isCreator&&!viewer.viewAs;
+  const paid=!creatorView&&viewer.isMember&&viewer.tierRank>=1, free=!creatorView&&viewer.isMember&&viewer.tierRank===0;
+  const join=()=>viewer.signedIn?onJoinFree():location.assign(SIGN_IN);
+  const primary=creatorView?{label:'Edit page',run:onEditPage}:paid?{label:'Your membership',run:()=>go('membership')}:free?{label:'Upgrade',run:()=>go('membership')}:{label:'Join for free',run:join};
+  async function share(){
+    const url=`${location.origin}/society`;
+    try{
+      if(navigator.share){await navigator.share({title:society.name,url});return}
+      await navigator.clipboard.writeText(url);setNotice('Link to the Society copied.');
+    }catch{/* The share sheet was closed. */}
+  }
+  const unlock=(p:Post)=>p.membersOnly&&p.minTierRank===0?join():go('membership');
+  return <>
+    <section className={styles.creatorPage} aria-labelledby="society-name">
+      <div className={styles.banner}><img src={society.bannerUrl||DEFAULT_BANNER} alt="" fetchPriority="high"/></div>
+      <div className={styles.profileInner}>
+        <div className={`${styles.avatar} ${live.isLive?styles.avatarLive:''}`}><img src={society.avatarUrl||DEFAULT_AVATAR} alt=""/>{live.isLive&&<span>LIVE</span>}</div>
+        <div className={styles.profileActions}>
+          <button type="button" className={styles.roundButton} onClick={share} aria-label="Share SIR. Society"><ShareIcon/></button>
+          {(creatorView||(!paid&&!free))&&<button type="button" className={styles.pillDark} onClick={()=>go('membership')}>Membership options</button>}
+          <button type="button" className={styles.pillLight} onClick={primary.run}>{primary.label}</button>
+        </div>
+        <div className={styles.identity}>
+          <h1 id="society-name">{society.name}</h1>
+          {paid&&<p className={styles.memberChip}>You’re a {names[Math.min(viewer.tierRank,3)]}</p>}
+          {free&&<p className={styles.memberChip}>You’re a free member</p>}
+          {society.description&&<p className={fullText?styles.descriptionOpen:styles.description}>{society.description}</p>}
+          {society.description.length>150&&<button type="button" className={styles.textButton} onClick={()=>setFullText(v=>!v)}>{fullText?'Show less':'Read more'}</button>}
+          {links.length>0&&<div className={styles.socialLinks}>{shownLinks.map(l=><a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}{!allLinks&&links.length>3&&<button type="button" onClick={()=>setAllLinks(true)} aria-label={`Show ${links.length-3} more links`}>+{links.length-3}</button>}</div>}
+        </div>
+      </div>
+    </section>
+    <div className={styles.homeBody}>
+      {live.isLive&&<section className={styles.liveNow} aria-label="Society Live"><div><span className={styles.liveTag}>LIVE NOW</span><h2>Society Live is on.</h2><p>{live.allowed?'Come into the room.':`For ${names[Math.min(live.minTierRank,3)]} members and up.`}</p></div><button type="button" className={styles.pillLight} onClick={()=>go('live')}>{live.allowed?'Join Live':'See how to join'}</button></section>}
+      <section aria-labelledby="society-featured">
+        <h2 id="society-featured" className={styles.homeTitle}>{featured?.isPinned?'Featured':'Latest'}</h2>
+        {featured?<FeaturedPost post={featured} names={names} mediaUrl={mediaUrl} open={()=>go('posts')} unlock={()=>unlock(featured)}/>
+          :<p className={styles.empty}>Nothing has been posted yet. {creatorView?'Publish the first post from Creator Studio.':'Join for free to hear when the first post goes up.'}</p>}
+      </section>
+      {recent.length>0&&<section aria-labelledby="society-recent"><div className={styles.homeHead}><h2 id="society-recent" className={styles.homeTitle}>Recent posts</h2><button type="button" className={styles.textButton} onClick={()=>go('posts')}>See all {state.posts.length} posts</button></div>
+        <div className={styles.tileGrid}>{recent.map(p=><PostTile key={p.id} post={p} names={names} mediaUrl={mediaUrl} open={()=>go('posts')}/>)}</div></section>}
+    </div>
+  </>;
+}
+
+function FeaturedPost({post,names,mediaUrl,open,unlock}:{post:Post;names:Names;mediaUrl:(p:Post)=>string;open:()=>void;unlock:()=>void}){
+  const label=audience(names,post.minTierRank,post.membersOnly);
+  const freeOnly=post.membersOnly&&post.minTierRank===0;
+  const isPublic=post.minTierRank===0&&!post.membersOnly;
+  const text=post.unlocked?(post.body||post.teaser):(post.teaser||(freeOnly?'For Society members. Joining is free.':`For ${label} members and up.`));
+  // Photos and videos get the big picture panel; written posts, polls and audio read across the whole card.
+  return <article className={`${styles.featured} ${isVisual(post)?'':styles.featuredSolo}`}>
+    {isVisual(post)&&<div className={styles.featuredMedia}><PostMedia post={post} mediaUrl={mediaUrl} large/></div>}
+    <div className={styles.featuredText}>
+      <p className={styles.postMeta}>{TYPE_LABEL[post.type]||'Post'} · {shortDate(post.created)}</p>
+      <h3>{post.title}</h3>
+      <p className={styles.excerpt}>{text}</p>
+      {post.unlocked&&post.hasMedia&&post.type==='audio'&&<audio controls preload="none" src={mediaUrl(post)}/>}
+      <div className={styles.featuredFoot}>
+        <span className={`${styles.access} ${post.unlocked?'':styles.accessLocked}`}>{post.unlocked?(isPublic?'Public':label):<><LockIcon/>{label}</>}</span>
+        {post.unlocked?<button type="button" className={styles.pillDark} onClick={open}>Open post</button>:<button type="button" className={styles.pillLight} onClick={unlock}>{freeOnly?'Join for free to unlock':`Unlock with ${label}`}</button>}
+      </div>
+      {post.unlocked&&<p className={styles.postStats}>{post.likesCount} {post.likesCount===1?'like':'likes'} · {post.commentsCount} {post.commentsCount===1?'comment':'comments'}</p>}
+    </div>
+  </article>;
+}
+
+function PostTile({post,names,mediaUrl,open}:{post:Post;names:Names;mediaUrl:(p:Post)=>string;open:()=>void}){
+  const label=audience(names,post.minTierRank,post.membersOnly);
+  return <button type="button" className={styles.tile} onClick={open}>
+    <span className={styles.tileMedia}><PostMedia post={post} mediaUrl={mediaUrl}/>{!post.unlocked&&<span className={styles.tileLock}><LockIcon/>{label}</span>}</span>
+    <span className={styles.postMeta}>{TYPE_LABEL[post.type]||'Post'} · {shortDate(post.created)}</span>
+    <strong>{post.title}</strong>
+  </button>;
+}
+
+/** Creator Studio: the front page everyone sees first (name, description, social links, banner and profile photo). */
+function PageEditor({society,viewHeader,save,setNotice}:{society:State['society'];viewHeader:Record<string,string>;save:(body:Record<string,unknown>)=>Promise<void>;setNotice:(v:string)=>void}){
+  const [name,setName]=useState(society.name);
+  const [description,setDescription]=useState(society.description);
+  const [links,setLinks]=useState(society.links.join('\n'));
+  const [busy,setBusy]=useState('');
+  async function run(key:string,work:()=>Promise<void>,done:string,fallback:string){
+    setBusy(key);
+    try{await work();setNotice(done)}catch(e){setNotice(errorText(e,fallback))}finally{setBusy('')}
+  }
+  function upload(which:'banner'|'avatar',file:File|undefined){
+    if(!file)return;
+    if(!file.type.startsWith('image/')){setNotice('Choose an image file (JPG, PNG or WebP).');return}
+    if(file.size>MAX_UPLOAD){setNotice('Images must be 4 MB or smaller.');return}
+    void run(which,async()=>{
+      const fd=new FormData();fd.append('file',file);
+      const media=await jsonFetch('/api/society/media',{method:'POST',headers:viewHeader,body:fd});
+      await save({[which==='banner'?'bannerMediaId':'avatarMediaId']:media.id});
+    },which==='banner'?'Banner updated.':'Profile photo updated.','The image could not be uploaded.');
+  }
+  function submit(e:FormEvent){
+    e.preventDefault();
+    void run('text',()=>save({name,description,links:links.split('\n').map(l=>l.trim()).filter(Boolean)}),'Front page saved.','The front page could not be saved.');
+  }
+  return <div className={styles.pageEditor}>
+    <p className={styles.hint}>This is what everyone sees first. Images can be up to 4 MB; a wide banner (about 1800 × 600) works best.</p>
+    <div className={styles.imageEditors}>
+      <div><span className={styles.fieldLabel}>Banner</span><img className={styles.bannerPreview} src={society.bannerUrl||DEFAULT_BANNER} alt="Current banner"/>
+        <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='banner'?'Uploading…':'Upload banner'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('banner',e.target.files?.[0]);e.target.value=''}}/></label>
+          {society.bannerUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('banner',()=>save({bannerMediaId:null}),'Banner set back to the SIR artwork.','The banner could not be changed.')}>Use SIR artwork</button>}</div></div>
+      <div><span className={styles.fieldLabel}>Profile photo</span><img className={styles.avatarPreview} src={society.avatarUrl||DEFAULT_AVATAR} alt="Current profile photo"/>
+        <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='avatar'?'Uploading…':'Upload photo'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('avatar',e.target.files?.[0]);e.target.value=''}}/></label>
+          {society.avatarUrl?.startsWith('/api/society/page/avatar')&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('avatar',()=>save({avatarMediaId:null}),'Profile photo set back to your SIR profile photo.','The photo could not be changed.')}>Use my profile photo</button>}</div></div>
+    </div>
+    <form className={styles.pageForm} onSubmit={submit}>
+      <label><span className={styles.fieldLabel}>Page name</span><input value={name} maxLength={60} required onChange={e=>setName(e.target.value)}/></label>
+      <label><span className={styles.fieldLabel}>Description</span><textarea value={description} maxLength={1000} rows={4} onChange={e=>setDescription(e.target.value)}/></label>
+      <label><span className={styles.fieldLabel}>Social links (one per line, up to 6)</span><textarea value={links} rows={6} placeholder={'https://youtube.com/@…\nhttps://instagram.com/…'} onChange={e=>setLinks(e.target.value)}/></label>
+      <button disabled={busy==='text'}>{busy==='text'?'Saving…':'Save front page'}</button>
+    </form>
+  </div>;
 }

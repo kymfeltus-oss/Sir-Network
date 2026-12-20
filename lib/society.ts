@@ -336,7 +336,11 @@ const SOCIETY_COLUMNS: [table: string, column: string, sqlite: string, postgres:
   ['society_tiers', 'welcome_note', 'TEXT', 'TEXT'],
   ['society_posts', 'members_only', 'INTEGER NOT NULL DEFAULT 0', 'INTEGER NOT NULL DEFAULT 0'],
   // 1 once members were told about the post; a scheduled post is 0 until it goes up. Existing posts count as told.
-  ['society_posts', 'notified', 'INTEGER NOT NULL DEFAULT 1', 'INTEGER NOT NULL DEFAULT 1']
+  ['society_posts', 'notified', 'INTEGER NOT NULL DEFAULT 1', 'INTEGER NOT NULL DEFAULT 1'],
+  // The creator's front page: banner and profile images (society_media ids) and social links (a JSON list of URLs).
+  ['creator_societies', 'banner_media_id', 'TEXT', 'TEXT'],
+  ['creator_societies', 'avatar_media_id', 'TEXT', 'TEXT'],
+  ['creator_societies', 'links', 'TEXT', 'TEXT']
 ];
 
 async function addSocietyColumns() {
@@ -366,7 +370,7 @@ function requestedViewAs(request: Request) {
   return Object.hasOwn(SOCIETY_TIER_RANK, value) ? value : null;
 }
 
-export type SocietyRow = DbRow & { id: number; owner: number; slug: string; name: string; description: string };
+export type SocietyRow = DbRow & { id: number; owner: number; slug: string; name: string; description: string; banner_media_id?: string | null; avatar_media_id?: string | null; links?: string | null };
 
 const SOCIETY_SLUG = 'sir-society';
 
@@ -970,8 +974,13 @@ export async function societyState(request:Request){
     };
   });
   const paidTiers=tiers.filter(t=>t.tierRank>=1);
+  const creator=await dbGet<DbRow>('SELECT name,handle,avatar_url FROM users WHERE id=?',[society.owner]);
   return {
-    society:{id:society.id,slug:society.slug,name:society.name,description:society.description,ownerId:society.owner},
+    society:{id:society.id,slug:society.slug,name:society.name,description:society.description,ownerId:society.owner,
+      // Each upload gets its own address so a new image shows at once; with none set the page uses SIR artwork.
+      bannerUrl:society.banner_media_id?`/api/society/page/banner?v=${society.banner_media_id}`:null,
+      avatarUrl:society.avatar_media_id?`/api/society/page/avatar?v=${society.avatar_media_id}`:String(creator?.avatar_url||'')||null,
+      links:storedLinks(society.links),creator:{name:String(creator?.name||''),handle:String(creator?.handle||'')}},
     viewer:{signedIn:Boolean(user),id:user?.id||null,name:user?.name||'',handle:user?.handle||'',avatar:user?.avatar_url||'',tier:context.tier,tierRank:context.tierRank,isMember:context.isMember,realTier:context.realTier,realRank:context.realRank,viewAs:context.viewAs,canViewAs:context.canViewAs,isCreator:context.isCreator,isOwner:context.isOwner},
     membership:membership&&context.kind!=='none'?{
       kind:context.kind,tier:String(membership.tier),tierRank:context.realRank,status:String(membership.status),
@@ -1115,6 +1124,67 @@ export async function updateSocietyTier(societyId:number,tierId:number,input:Rec
   const welcome=String(input.welcomeNote??'').trim(); if(welcome.length>2000) throw new ApiError('Welcome note must be 2,000 characters or fewer.',400);
   await dbRun('UPDATE society_tiers SET title=?,description=?,benefits=?,welcome_note=? WHERE id=?',[title,description,JSON.stringify(benefits),welcome||null,tierId]);
   return {updated:true};
+}
+
+const PAGE_LINK_LIMIT = 6;
+
+/** Stored social links: only web addresses, at most PAGE_LINK_LIMIT. */
+function storedLinks(value: unknown): string[] {
+  try {
+    const list = JSON.parse(String(value || '[]'));
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string' && /^https?:\/\//i.test(item)).slice(0, PAGE_LINK_LIMIT) : [];
+  } catch { return []; }
+}
+
+function cleanLinks(value: unknown) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new ApiError('Links must be a list.', 400);
+  const links: string[] = [];
+  for (const raw of value) {
+    const text = String(raw ?? '').trim();
+    if (!text) continue;
+    let url: URL;
+    try { url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`); } catch { throw new ApiError(`“${text.slice(0, 60)}” is not a web address.`, 400); }
+    if (!['https:', 'http:'].includes(url.protocol) || !url.hostname.includes('.')) throw new ApiError(`“${text.slice(0, 60)}” is not a web address.`, 400);
+    const href = url.toString();
+    if (href.length > 300) throw new ApiError('Each link must be 300 characters or fewer.', 400);
+    if (!links.includes(href)) links.push(href);
+  }
+  if (links.length > PAGE_LINK_LIMIT) throw new ApiError(`Add up to ${PAGE_LINK_LIMIT} links.`, 400);
+  return links;
+}
+
+/** Creator edits to the Society front page: name, description, social links, banner and profile image. */
+export async function updateSocietyPage(user: UserRow, societyId: number, input: Record<string, unknown>) {
+  const society = await dbGet<SocietyRow>('SELECT * FROM creator_societies WHERE id=?', [societyId]);
+  if (!society) throw new ApiError('Society unavailable.', 404);
+  const name = input.name === undefined ? String(society.name) : String(input.name ?? '').trim();
+  if (!name || name.length > 60) throw new ApiError('A page name of up to 60 characters is required.', 400);
+  const description = input.description === undefined ? String(society.description) : String(input.description ?? '').trim();
+  if (description.length > 1000) throw new ApiError('The description must be 1,000 characters or fewer.', 400);
+  const links = input.links === undefined ? storedLinks(society.links) : cleanLinks(input.links);
+  // An image is one the editor uploaded; null or '' removes it (the page then falls back to the defaults).
+  const image = async (key: 'bannerMediaId' | 'avatarMediaId', current: string | null | undefined) => {
+    const value = input[key];
+    if (value === undefined) return current ?? null;
+    if (value === null || value === '') return null;
+    const media = await dbGet<{ mime: string }>('SELECT mime FROM society_media WHERE id=? AND owner=?', [String(value), user.id]);
+    if (!media) throw new ApiError('That image upload was not found. Upload it again.', 404);
+    if (!/^image\//i.test(String(media.mime))) throw new ApiError('Use an image file (JPG, PNG or WebP).', 400);
+    return String(value);
+  };
+  const banner = await image('bannerMediaId', society.banner_media_id);
+  const avatar = await image('avatarMediaId', society.avatar_media_id);
+  await dbRun('UPDATE creator_societies SET name=?,description=?,links=?,banner_media_id=?,avatar_media_id=? WHERE id=?', [name, description, JSON.stringify(links), banner, avatar, societyId]);
+  return { updated: true };
+}
+
+/** The front page's banner or profile image, for anyone (the page is public). */
+export async function societyPageImage(societyId: number, which: 'banner' | 'avatar') {
+  const column = which === 'banner' ? 'banner_media_id' : 'avatar_media_id';
+  const row = await dbGet<DbRow>(`SELECT m.mime,m.bytes,m.data FROM creator_societies s JOIN society_media m ON m.id=s.${column} WHERE s.id=?`, [societyId]);
+  if (!row) throw new ApiError('No image has been set.', 404);
+  return { mime: String(row.mime), bytes: Number(row.bytes), data: row.data as Uint8Array };
 }
 
 /** Creator edits to a collection: name, description, level and one-time price. */

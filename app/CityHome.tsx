@@ -7,6 +7,7 @@ import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem 
 import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
 import DiscoverPollCard, { ProfileByline, type DiscoverPoll, type ProfileSummary } from './DiscoverPollCard';
+import DiscoverReplays from './DiscoverReplays';
 import styles from './EntryShell.module.css';
 
 type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number };
@@ -233,6 +234,8 @@ export default function CityHome() {
               <p className={styles.empty}>Independent stories and conversations will appear here as members publish.</p>
             )}
           </section>
+
+          <DiscoverReplays />
 
           {/* Shown only when there are creators to point to: "Own your voice" above already invites new ones. */}
           {voices.length ? (

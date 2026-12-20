@@ -48,6 +48,8 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const [hostHandle, setHostHandle] = useState<string | null>(null);
   const [catalogVideos, setCatalogVideos] = useState<CatalogVideo[]>([]);
   const [selectedCatalogId, setSelectedCatalogId] = useState<number | null>(null);
+  // Raised by Watch Now: the catalog video restarts with sound (see CatalogVideoPlayer `soundStart`).
+  const [soundStart, setSoundStart] = useState(0);
   const [hostHealth, setHostHealth] = useState<PlayerHealth>("connecting");
   const retryTimerRef = useRef<number | undefined>(undefined);
   // A coin checkout started in this room returns here (?coins=…); read once, shown live or off air.
@@ -175,6 +177,21 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     setSelectedCatalogId(id); router.replace(`/live/stream?catalog=${encodeURIComponent(String(id))}`, { scroll: false });
     window.requestAnimationFrame(() => heroStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
+  /* Watch Now: the video on the page autoplays muted, so this starts it properly, from the beginning with sound.
+     File and HLS players are unmuted here, inside the click, which is what lets the browser play sound; a YouTube
+     embed is reloaded unmuted through `soundStart`. */
+  const watchNow = (id: number) => {
+    chooseCatalog(id);
+    setSoundStart((count) => count + 1);
+    heroStageRef.current?.querySelectorAll("video").forEach((video) => {
+      video.muted = false;
+      video.currentTime = 0;
+      void video.play().catch(() => undefined);
+    });
+  };
+  // Sound is for the video Watch Now was pressed on: another video starts muted again.
+  const catalogVideoId = catalogVideo?.id;
+  useEffect(() => { setSoundStart(0); }, [catalogVideoId]);
   if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
 
   // Live players fill the stage edge to edge (immersive); the HUD is a sibling layer, not a child of the player.
@@ -206,7 +223,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   }
 
   // Off air: the Live Hub catalog page.
-  const player = catalogVideo ? <CatalogVideoPlayer url={catalogVideo.playbackUrl} sourceType={catalogVideo.sourceType} title={catalogVideo.title} /> : null;
+  const player = catalogVideo ? <CatalogVideoPlayer url={catalogVideo.playbackUrl} sourceType={catalogVideo.sourceType} title={catalogVideo.title} soundStart={soundStart} /> : null;
   const playing = Boolean(catalogVideo?.playbackUrl);
   const statusLabel = catalogVideo ? "CATALOG" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
   const pageTitle = catalogVideo?.title || "The live room";
@@ -228,7 +245,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
               {graphicsNotice}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}
             </div>
-            {catalogVideo ? <div className={styles.heroMeta}><div><span className={styles.eyebrow}>{catalogVideo.category}{catalogVideo.durationLabel ? ` · ${catalogVideo.durationLabel}` : ""}</span><h2>{catalogVideo.title}</h2><p>{catalogVideo.description || "A Live Hub selection from SIR. NETWORK."}</p></div><button className="sir-btn sir-btn-lime" type="button" onClick={() => chooseCatalog(catalogVideo.id)}>Watch Now ↗</button></div> : null}
+            {catalogVideo ? <div className={styles.heroMeta}><div><span className={styles.eyebrow}>{catalogVideo.category}{catalogVideo.durationLabel ? ` · ${catalogVideo.durationLabel}` : ""}</span><h2>{catalogVideo.title}</h2><p>{catalogVideo.description || "A Live Hub selection from SIR. NETWORK."}</p></div><button className="sir-btn sir-btn-lime" type="button" onClick={() => watchNow(catalogVideo.id)}>Watch Now ↗</button></div> : null}
           </section>
         </div>
         <section className={styles.hubPrompt} aria-label="Live Hub">

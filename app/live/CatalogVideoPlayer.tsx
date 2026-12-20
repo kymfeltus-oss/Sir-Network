@@ -19,7 +19,12 @@ function youtubeVideoId(url: string) {
   } catch { return ''; }
 }
 
-export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children, onPlaybackReady, onPlaybackError, onAspectRatioChange }: { url: string; sourceType?: string; title?: string; children?: ReactNode; onPlaybackReady?: () => void; onPlaybackError?: () => void; onAspectRatioChange?: (ratio: number) => void }) {
+/**
+ * Plays a Live Hub catalog video: HLS (Mux), YouTube or a plain video file. It starts muted (browsers only autoplay
+ * silently). `soundStart` is a counter: each time it goes up, a YouTube embed reloads from the start with sound on
+ * (the click that raised it lets the browser allow sound); file and HLS videos are unmuted by the caller in that click.
+ */
+export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub catalog video', children, onPlaybackReady, onPlaybackError, onAspectRatioChange, soundStart = 0 }: { url: string; sourceType?: string; title?: string; children?: ReactNode; onPlaybackReady?: () => void; onPlaybackError?: () => void; onAspectRatioChange?: (ratio: number) => void; soundStart?: number }) {
   const [aspectRatio, setAspectRatio] = useState<number | null>(null);
   const onAspectRatioChangeRef = useRef(onAspectRatioChange);
   useEffect(() => { onAspectRatioChangeRef.current = onAspectRatioChange; }, [onAspectRatioChange]);
@@ -32,7 +37,7 @@ export default function CatalogVideoPlayer({ url, sourceType, title = 'Live Hub 
     handleAspectRatio(video.videoWidth / video.videoHeight);
   };
   if (isHlsSource(url)) return <HlsViewer url={url} framed={false} controls fitToVideo={Boolean(onAspectRatioChange)} onAspectRatioChange={handleAspectRatio} onHealthChange={(health) => { if (health === 'playing') onPlaybackReady?.(); else if (health === 'reconnecting') onPlaybackError?.(); }}>{children}</HlsViewer>;
-  if (videoId) return <div className={styles.stage}><iframe className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=1&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
+  if (videoId) return <div className={styles.stage}><iframe key={soundStart} className={styles.embed} src={`https://youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&mute=${soundStart ? 0 : 1}&rel=0`} title={title} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen onLoad={onPlaybackReady} />{children}</div>;
   return <div className={styles.stage} style={onAspectRatioChange && aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined}>
     <video className={styles.video} src={url} autoPlay muted controls playsInline preload="metadata" aria-label={title} onLoadedMetadata={(event) => { reportAspectRatio(event.currentTarget); onPlaybackReady?.(); }} onError={onPlaybackError} style={aspectRatio ? { aspectRatio: String(aspectRatio) } : undefined} />
     {children}

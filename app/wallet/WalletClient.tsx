@@ -137,7 +137,7 @@ export default function WalletClient() {
         {loading ? <p className={styles.muted}>Loading available bundles…</p> : bundles.length ? <div className={styles.grid}>{bundles.map(bundle => <article className={styles.bundle} key={bundle.id}>
           <span className={styles.bundleName}>{bundle.name}</span><strong>{bundle.totalCoins.toLocaleString()} <small>COINS</small></strong>
           <p>{bundle.coins.toLocaleString()} coins{bundle.bonusCoins ? ` + ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</p>
-          <button className="sir-btn sir-btn-lime" type="button" disabled={Boolean(busy) || !session.user || !purchasesEnabled || !wallet?.canPurchase || Boolean(wallet?.frozen)} onClick={() => void checkout(bundle)}>{busy === bundle.id ? 'Opening Stripe…' : money(bundle.priceCents, bundle.currency)}</button>
+          <button className="sir-btn sir-btn-lime" type="button" disabled={Boolean(busy) || session.status === 'loading' || !purchasesEnabled || (Boolean(session.user) && (!wallet?.canPurchase || Boolean(wallet?.frozen)))} onClick={() => void checkout(bundle)}>{busy === bundle.id ? 'Opening Stripe…' : !session.user ? 'Sign in to buy' : money(bundle.priceCents, bundle.currency)}</button>
         </article>)}</div> : <p className={styles.notice}>No coin bundles are available.</p>}
       </section>
 

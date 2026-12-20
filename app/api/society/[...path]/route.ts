@@ -5,25 +5,36 @@ import {
   addSocietyComment,
   addSocietyThreadReply,
   advanceBenefit,
+  createSocietyCollection,
   createSocietyPost,
   createSocietyThread,
   defaultSociety,
+  deleteSocietyCollection,
   deleteSocietyPost,
+  joinSocietyFree,
+  leaveSociety,
   listBenefits,
   listSocietyCollections,
+  listSocietyMembers,
   listSocietyPosts,
   listSocietyThreads,
   massMessageSociety,
+  requirePostAccess,
   requireSocietyCreator,
+  sendSocietyMessage,
   setSocietyLiveGate,
   societyLiveState,
+  societyMessages,
   societyState,
   societyViewerContext,
   togglePostLike,
   togglePostSave,
+  updateSocietyCollection,
   updateSocietyPost,
+  updateSocietyTier,
   voteOnSocietyPoll
 } from '@/lib/society';
+import { manageSocietyMembership } from '@/lib/society-stripe';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,6 +57,13 @@ export async function GET(request: Request, context: Context) {
       requireSocietyCreator(await societyViewerContext(request, user, society.id));
       return NextResponse.json({ items: await listBenefits(society.id) }, { headers: { 'Cache-Control': 'no-store' } });
     }
+    if (path[0] === 'members' && path.length === 1) {
+      requireSocietyCreator(await societyViewerContext(request, user, society.id));
+      return NextResponse.json({ items: await listSocietyMembers(society.id) }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (path[0] === 'messages' && path.length <= 2) {
+      return NextResponse.json(await societyMessages(request, authRequired(user), society.id, path[1] ? id(path[1]) : undefined), { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json({ detail: 'Society route not found.' }, { status: 404 });
   } catch (error) { return handleError(error); }
 }
@@ -61,15 +79,37 @@ export async function POST(request: Request, context: Context) {
       const creator = requireSocietyCreator(viewer);
       return NextResponse.json(await createSocietyPost(creator, society.id, await readJson(request)), { status: 201 });
     }
-    if (path[0] === 'posts' && path[2] === 'like') return NextResponse.json(await togglePostLike(authRequired(user), id(path[1])));
-    if (path[0] === 'posts' && path[2] === 'save') return NextResponse.json(await togglePostSave(authRequired(user), id(path[1])));
-    if (path[0] === 'posts' && path[2] === 'comments') {
+    if (path[0] === 'posts' && ['like', 'save', 'comments', 'vote'].includes(path[2])) {
+      // Members act only on posts their level, or a purchase, opens to them.
+      const member = authRequired(user);
+      const postId = id(path[1]);
+      await requirePostAccess(request, member, society.id, postId);
+      if (path[2] === 'like') return NextResponse.json(await togglePostLike(member, postId));
+      if (path[2] === 'save') return NextResponse.json(await togglePostSave(member, postId));
       const body = await readJson(request);
-      return NextResponse.json(await addSocietyComment(authRequired(user), id(path[1]), String(body.body || '')), { status: 201 });
+      if (path[2] === 'comments') return NextResponse.json(await addSocietyComment(member, postId, String(body.body || '')), { status: 201 });
+      return NextResponse.json(await voteOnSocietyPoll(member, postId, id(String(body.optionId || ''))));
     }
-    if (path[0] === 'posts' && path[2] === 'vote') {
-      const body = await readJson(request);
-      return NextResponse.json(await voteOnSocietyPoll(authRequired(user), id(path[1]), id(String(body.optionId || ''))));
+    if (path[0] === 'collections' && path.length === 1) {
+      requireSocietyCreator(viewer);
+      return NextResponse.json(await createSocietyCollection(society.id, await readJson(request)), { status: 201 });
+    }
+    if (path[0] === 'membership' && path.length === 2) {
+      const member = authRequired(user);
+      if (path[1] === 'free') return NextResponse.json(await joinSocietyFree(member, society.id));
+      if (path[1] === 'leave') return NextResponse.json(await leaveSociety(member, society.id));
+      if (['change', 'cancel', 'resume'].includes(path[1])) {
+        const body = await readJson(request);
+        try {
+          return NextResponse.json(await manageSocietyMembership(member, { ...body, action: path[1] }));
+        } catch (error) {
+          if (error instanceof ApiError) throw error;
+          throw new ApiError('Stripe could not make that change, so nothing changed and nothing was charged. Try again in a moment.', 502);
+        }
+      }
+    }
+    if (path[0] === 'messages' && path.length === 1) {
+      return NextResponse.json(await sendSocietyMessage(request, authRequired(user), society.id, await readJson(request)), { status: 201 });
     }
     if (path[0] === 'threads' && path.length === 1) {
       const body = await readJson(request);
@@ -105,6 +145,14 @@ export async function PUT(request: Request, context: Context) {
     const user = await currentUser(request);
     const viewer = await societyViewerContext(request, user, society.id);
     if (path[0] === 'posts' && path[1]) return NextResponse.json(await updateSocietyPost(requireSocietyCreator(viewer), id(path[1]), await readJson(request)));
+    if (path[0] === 'tiers' && path[1]) {
+      requireSocietyCreator(viewer);
+      return NextResponse.json(await updateSocietyTier(society.id, id(path[1]), await readJson(request)));
+    }
+    if (path[0] === 'collections' && path[1]) {
+      requireSocietyCreator(viewer);
+      return NextResponse.json(await updateSocietyCollection(society.id, id(path[1]), await readJson(request)));
+    }
     if (path[0] === 'live') {
       const body = await readJson(request);
       return NextResponse.json(await setSocietyLiveGate(requireSocietyCreator(viewer), Number(body.minTierRank)));
@@ -120,6 +168,10 @@ export async function DELETE(request: Request, context: Context) {
     const user = await currentUser(request);
     const viewer = await societyViewerContext(request, user, society.id);
     if (path[0] === 'posts' && path[1]) return NextResponse.json(await deleteSocietyPost(requireSocietyCreator(viewer), id(path[1])));
+    if (path[0] === 'collections' && path[1]) {
+      requireSocietyCreator(viewer);
+      return NextResponse.json(await deleteSocietyCollection(society.id, id(path[1])));
+    }
     return NextResponse.json({ detail: 'Society route not found.' }, { status: 404 });
   } catch (error) { return handleError(error); }
 }

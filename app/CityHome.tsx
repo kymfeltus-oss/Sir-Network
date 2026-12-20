@@ -64,6 +64,7 @@ const discoverMenuItems: SiteMenuItem[] = [
   { href: '/', label: 'Discover', active: true },
   { href: '/social?view=feed', label: 'Feed' },
   { href: '/live', label: 'Live' },
+  { href: '/society', label: 'Society' },
   { href: '/social?view=reels', label: 'Reels' },
   { href: '/social?view=stories', label: 'Stories' },
   { href: '/social?view=people', label: 'People' },

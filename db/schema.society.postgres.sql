@@ -1,5 +1,9 @@
 -- SIR Society extension for the existing SIR Network PostgreSQL/Neon database.
--- Idempotent. It assumes users, creator_societies and society_tiers already exist.
+-- Idempotent. It assumes users and records already exist. creator_societies and society_tiers come from
+-- db/schema.postgres.sql and are repeated here (same columns) so this file also works on a fresh database.
+
+CREATE TABLE IF NOT EXISTS creator_societies(id BIGSERIAL PRIMARY KEY,owner BIGINT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,payouts_enabled BOOLEAN NOT NULL DEFAULT FALSE,is_live BOOLEAN NOT NULL DEFAULT FALSE,created BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS society_tiers(id BIGSERIAL PRIMARY KEY,society_id BIGINT NOT NULL REFERENCES creator_societies(id) ON DELETE CASCADE,record_id BIGINT UNIQUE REFERENCES records(id) ON DELETE CASCADE,title TEXT NOT NULL,description TEXT NOT NULL,amount_cents INTEGER NOT NULL,tier_rank INTEGER NOT NULL DEFAULT 1,product_id TEXT UNIQUE NOT NULL,price_id TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS society_memberships(
   user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -28,3 +32,14 @@ CREATE TABLE IF NOT EXISTS society_live_gate(id TEXT PRIMARY KEY,min_tier_rank I
 CREATE INDEX IF NOT EXISTS society_posts_feed ON society_posts(society_id,status,is_pinned,scheduled_for,created);
 CREATE INDEX IF NOT EXISTS society_threads_channel ON society_threads(society_id,channel_slug,pinned,created);
 CREATE INDEX IF NOT EXISTS society_comments_post ON society_post_comments(post_id,created);
+-- Added for Patreon-style membership: cancellations and downgrades that take effect on the billing date,
+-- welcome notes, editable level benefits, free-member posts and scheduled-post alerts. lib/society.ts adds them too.
+ALTER TABLE society_memberships ADD COLUMN IF NOT EXISTS cancel_at_period_end INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE society_memberships ADD COLUMN IF NOT EXISTS scheduled_tier TEXT;
+ALTER TABLE society_memberships ADD COLUMN IF NOT EXISTS scheduled_at BIGINT;
+ALTER TABLE society_memberships ADD COLUMN IF NOT EXISTS joined BIGINT;
+ALTER TABLE society_memberships ADD COLUMN IF NOT EXISTS welcomed_rank INTEGER;
+ALTER TABLE society_tiers ADD COLUMN IF NOT EXISTS benefits TEXT;
+ALTER TABLE society_tiers ADD COLUMN IF NOT EXISTS welcome_note TEXT;
+ALTER TABLE society_posts ADD COLUMN IF NOT EXISTS members_only INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE society_posts ADD COLUMN IF NOT EXISTS notified INTEGER NOT NULL DEFAULT 1;

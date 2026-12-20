@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,18 +17,14 @@ import {
 import {
   decodeGraphicsPresetMetadata,
   formatGraphicsTypeLabel,
-  type GraphicLayoutMode,
-  type GraphicPositionAnchor,
+  normalizeGraphicsPreset,
   type OwnerGraphicsPreset,
+  type OwnerGraphicsTheme,
   OWNER_GRAPHICS_EVENT_ID,
 } from "@/lib/owner/graphics-data-plane";
 import type { OwnerAudioTelemetry } from "@/lib/owner/audio-contracts";
 import OwnerProductionSideMenu from "@/components/owner/OwnerProductionSideMenu";
-import {
-  BroadcastLowerThirdPreset,
-  BroadcastPresentationSlate,
-  BroadcastVideoCanvas,
-} from "@/components/owner/BroadcastGraphicPresets";
+import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
 
 type ApiPresetResponse = {
   success: boolean;
@@ -37,6 +33,12 @@ type ApiPresetResponse = {
   clearedCount?: number;
   error?: string;
   message?: string;
+};
+
+type ApiThemeResponse = {
+  success: boolean;
+  theme?: OwnerGraphicsTheme | null;
+  error?: string;
 };
 
 type RuntimeTimer = {
@@ -414,93 +416,28 @@ function graphicBuilderLabel(preset: OwnerGraphicsPreset) {
   return metadata.builderKind === "SANCTUARY_VIDEO" ? "Sanctuary Video" : formatGraphicsTypeLabel(preset.type);
 }
 
-function graphicPlacementStyle(
-  layoutMode: GraphicLayoutMode,
-  positionAnchor: GraphicPositionAnchor,
-  xPercent: number,
-  yPercent: number,
-  widthPercent: number,
-  heightPercent: number,
-): CSSProperties {
-  if (positionAnchor === "FULLSCREEN" || layoutMode === "fullscreen" || layoutMode === "sanctuary_video") {
-    return { inset: 0, width: "100%", height: "100%" };
-  }
-
-  if (layoutMode === "ticker") {
-    return { left: "4%", right: "4%", bottom: "6%", minHeight: "9%" };
-  }
-
-  if (positionAnchor === "CENTER") {
-    return {
-      left: "50%",
-      top: "50%",
-      width: `${widthPercent}%`,
-      minHeight: `${heightPercent}%`,
-      transform: "translate(-50%, -50%)",
-    };
-  }
-
-  return {
-    left: `${xPercent}%`,
-    top: `${yPercent}%`,
-    width: `${widthPercent}%`,
-    minHeight: `${heightPercent}%`,
-  };
-}
-
 function ProgramReturnPanel({
-  livePreset,
+  activePresets,
+  theme,
 }: {
-  livePreset: OwnerGraphicsPreset | null;
+  activePresets: OwnerGraphicsPreset[];
+  theme: OwnerGraphicsTheme | null;
 }) {
-  const metadata = livePreset ? decodeGraphicsPresetMetadata(livePreset) : null;
-  const primary = scrubCockpitBranding(livePreset?.content_primary) || "NO LIVE OVERLAY";
-  const secondary = scrubCockpitBranding(metadata?.secondaryText) || "STAGED IN DECK QUEUE";
-  const logoUrl = safeCockpitImageUrl(metadata?.imageUrl);
-  const mediaStyle = metadata
-    ? graphicPlacementStyle(
-        metadata.layoutMode,
-        metadata.positionAnchor,
-        metadata.xPercent,
-        metadata.yPercent,
-        metadata.widthPercent,
-        metadata.heightPercent,
-      )
-    : undefined;
-  const isLiveMedia = Boolean(metadata?.builderKind === "SANCTUARY_VIDEO" && metadata.mediaUrl);
+  const renderGraphics = activePresets.map(normalizeGraphicsPreset);
 
   return (
     <CockpitPanel className="flex min-h-0 flex-col p-2">
       <div className="mb-1.5 font-ui text-[0.58rem] font-bold uppercase tracking-[0.08em] text-white/72 sm:text-[0.64rem]">
         LIVE PROGRAM RETURN (16:9) - TITLE-SAFE LOCKED (5% INSET)
       </div>
-      {isLiveMedia && metadata?.mediaUrl ? (
-        <BroadcastVideoCanvas className="rounded-md border border-white/20 xl:min-h-0 xl:flex-1">
-          <div
-            className="absolute overflow-hidden rounded-md border border-cyan-200/25 bg-black shadow-[0_0_24px_rgba(0,221,235,0.28)]"
-            style={{ ...mediaStyle, zIndex: metadata.zIndex }}
-          >
-            <video src={metadata.mediaUrl} className="h-full w-full object-cover" autoPlay muted loop playsInline />
-            <div className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 font-ui text-[0.48rem] font-black uppercase tracking-[0.1em] text-cyan-100">
-              Sanctuary Video
-            </div>
+      <div className="relative min-h-[12rem] flex-1 overflow-hidden rounded-md border border-white/20 bg-black aspect-video">
+        <GraphicsRenderer graphics={renderGraphics} theme={theme} />
+        {!renderGraphics.length ? (
+          <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_18%,rgba(0,168,255,0.24),transparent_24%),linear-gradient(180deg,#10132c_0%,#050710_52%,#010102_100%)] font-ui text-xs font-black uppercase tracking-[0.16em] text-white/60">
+            No live graphics
           </div>
-        </BroadcastVideoCanvas>
-      ) : metadata?.builderKind === "SLATE" || metadata?.layoutMode === "fullscreen" ? (
-        <BroadcastPresentationSlate
-          headerText={primary}
-          bodyText={secondary}
-          logoUrl={logoUrl}
-          className="rounded-md border border-white/20 xl:min-h-0 xl:flex-1"
-        />
-      ) : (
-        <BroadcastLowerThirdPreset
-          mainText={primary}
-          subtitleText={secondary}
-          logoUrl={logoUrl}
-          className="rounded-md border border-white/20 xl:min-h-0 xl:flex-1"
-        />
-      )}
+        ) : null}
+      </div>
     </CockpitPanel>
   );
 }
@@ -1008,6 +945,7 @@ function InfrastructureFooter({ synced }: { synced: boolean }) {
 
 export default function ProductionCockpitClient() {
   const [presets, setPresets] = useState<OwnerGraphicsPreset[]>([]);
+  const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [runtimeTimers, setRuntimeTimers] = useState<Record<string, RuntimeTimer>>({});
   const [now, setNow] = useState(() => Date.now());
   const [countdownTargetIso, setCountdownTargetIso] = useState<string | null>(null);
@@ -1031,8 +969,8 @@ export default function ProductionCockpitClient() {
   const [systemSynced, setSystemSynced] = useState(false);
   const autoClearedIds = useRef<Set<string>>(new Set());
 
-  const livePreset = useMemo(
-    () => presets.find((preset) => preset.is_active_on_stream) ?? null,
+  const activeGraphics = useMemo(
+    () => presets.filter((preset) => preset.is_active_on_stream),
     [presets],
   );
 
@@ -1098,14 +1036,22 @@ export default function ProductionCockpitClient() {
     setGraphicsError(null);
 
     try {
-      const presetResponse = await fetch("/api/owner/graphics/presets", { cache: "no-store" });
+      const [presetResponse, themeResponse] = await Promise.all([
+        fetch("/api/owner/graphics/presets", { cache: "no-store" }),
+        fetch("/api/owner/graphics/theme", { cache: "no-store" }),
+      ]);
       const presetJson = (await presetResponse.json()) as ApiPresetResponse;
+      const themeJson = (await themeResponse.json()) as ApiThemeResponse;
 
       if (!presetResponse.ok || !presetJson.success) {
         throw new Error(presetJson.error || "Unable to load graphics cockpit.");
       }
+      if (!themeResponse.ok || !themeJson.success) {
+        throw new Error(themeJson.error || "Unable to load graphics theme.");
+      }
 
       setPresets(sortPresets(presetJson.presets ?? []));
+      setGraphicsTheme(themeJson.theme ?? null);
       setSystemSynced(true);
     } catch (loadError) {
       setSystemSynced(false);
@@ -1173,9 +1119,10 @@ export default function ProductionCockpitClient() {
           autoClearedIds.current.delete(preset.id);
 
           if (durationSeconds > 0) {
-            setRuntimeTimers({
+            setRuntimeTimers((current) => ({
+              ...current,
               [preset.id]: { startedAt: Date.now(), durationSeconds },
-            });
+            }));
           } else {
             setRuntimeTimers((current) => {
               const next = { ...current };
@@ -1441,7 +1388,7 @@ export default function ProductionCockpitClient() {
 
         <div className="grid min-h-0 flex-1 gap-2 xl:grid-cols-[17rem_minmax(0,1fr)_26rem]">
           <section className="order-1 grid min-h-0 gap-2 xl:order-2 xl:grid-rows-[minmax(0,1fr)_12.5rem]">
-            <ProgramReturnPanel livePreset={livePreset} />
+            <ProgramReturnPanel activePresets={activeGraphics} theme={graphicsTheme} />
             <StreamMatrixPanel
               broadcastPending={broadcastPending}
               broadcastMessage={broadcastMessage}

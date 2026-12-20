@@ -5,6 +5,7 @@ import { requireOwner, ownerResponse } from "@/lib/live/auth";
 import { loadProductionConfig, saveGraphicPreset, setGraphicActive } from "@/lib/live/production";
 import {
   cleanGraphicsText, decodeGraphicsPresetMetadata, encodeGraphicsPresetMetadata, graphicsBuilderKindToPresetType,
+  cleanGraphicsImageUrl, cleanGraphicsMediaUrl,
   normalizeDurationSeconds, normalizeGraphicsBuilderKind, normalizeGraphicLayoutMode, normalizeGraphicPositionAnchor,
   normalizeGraphicPercent, normalizeGraphicZIndex, type OwnerGraphicsPreset, type OwnerGraphicsPresetMetadata,
 } from "@/lib/owner/graphics-data-plane";
@@ -18,7 +19,9 @@ function metadata(body: Record<string, unknown>, existing?: OwnerGraphicsPreset)
   const previous = existing ? decodeGraphicsPresetMetadata(existing) : undefined;
   const kind = normalizeGraphicsBuilderKind(body.type ?? previous?.builderKind) ?? previous?.builderKind ?? "LOWER_THIRD";
   const base = previous ?? decodeGraphicsPresetMetadata({ type: graphicsBuilderKindToPresetType(kind), content_secondary: null });
-  return { secondaryText: cleanGraphicsText(body.contentSecondary ?? base.secondaryText ?? "", 260) || null, builderKind: kind, layoutMode: normalizeGraphicLayoutMode(body.layoutMode ?? base.layoutMode, kind), positionAnchor: normalizeGraphicPositionAnchor(body.positionAnchor ?? base.positionAnchor), xPercent: normalizeGraphicPercent(body.xPercent, base.xPercent), yPercent: normalizeGraphicPercent(body.yPercent, base.yPercent), widthPercent: normalizeGraphicPercent(body.widthPercent, base.widthPercent, 5, 100), heightPercent: normalizeGraphicPercent(body.heightPercent, base.heightPercent, 5, 100), zIndex: normalizeGraphicZIndex(body.zIndex ?? base.zIndex), mediaUrl: typeof body.mediaUrl === "string" && body.mediaUrl.trim() ? body.mediaUrl.trim() : base.mediaUrl, imageUrl: typeof body.imageUrl === "string" && body.imageUrl.trim() ? body.imageUrl.trim() : base.imageUrl };
+  const mediaUrl = Object.prototype.hasOwnProperty.call(body, "mediaUrl") ? cleanGraphicsMediaUrl(body.mediaUrl) : base.mediaUrl;
+  const imageUrl = Object.prototype.hasOwnProperty.call(body, "imageUrl") ? cleanGraphicsImageUrl(body.imageUrl) : base.imageUrl;
+  return { secondaryText: cleanGraphicsText(body.contentSecondary ?? base.secondaryText ?? "", 260) || null, builderKind: kind, layoutMode: normalizeGraphicLayoutMode(body.layoutMode ?? base.layoutMode, kind), positionAnchor: normalizeGraphicPositionAnchor(body.positionAnchor ?? base.positionAnchor), xPercent: normalizeGraphicPercent(body.xPercent, base.xPercent), yPercent: normalizeGraphicPercent(body.yPercent, base.yPercent), widthPercent: normalizeGraphicPercent(body.widthPercent, base.widthPercent, 5, 100), heightPercent: normalizeGraphicPercent(body.heightPercent, base.heightPercent, 5, 100), zIndex: normalizeGraphicZIndex(body.zIndex ?? base.zIndex), mediaUrl, imageUrl };
 }
 
 export async function GET(request: Request) {

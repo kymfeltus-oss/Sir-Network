@@ -1,0 +1,163 @@
+import type { CSSProperties, PointerEvent } from "react";
+import {
+  normalizeGraphicsTheme,
+  sortGraphicsForRender,
+  type GraphicsRenderModel,
+  type OwnerGraphicsTheme,
+} from "@/lib/owner/graphics-data-plane";
+import styles from "./GraphicsRenderer.module.css";
+
+type GraphicsRendererProps = {
+  graphics: GraphicsRenderModel[];
+  theme?: OwnerGraphicsTheme | null;
+  className?: string;
+  interactive?: boolean;
+  showInactive?: boolean;
+  mediaControls?: boolean;
+  onGraphicPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
+  onGraphicPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
+  onGraphicPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
+  onGraphicPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
+};
+
+function graphicPlacementStyle(graphic: GraphicsRenderModel): CSSProperties {
+  if (graphic.positionAnchor === "FULLSCREEN" || graphic.layoutMode === "fullscreen" || graphic.layoutMode === "sanctuary_video") {
+    return { inset: 0, width: "100%", height: "100%" };
+  }
+
+  if (graphic.layoutMode === "ticker") {
+    return {
+      left: "4%",
+      right: "4%",
+      bottom: "6%",
+      minHeight: `${graphic.heightPercent}%`,
+    };
+  }
+
+  if (graphic.positionAnchor === "CENTER") {
+    return {
+      left: "50%",
+      top: "50%",
+      width: `${graphic.widthPercent}%`,
+      minHeight: `${graphic.heightPercent}%`,
+      transform: "translate(-50%, -50%)",
+    };
+  }
+
+  return {
+    left: `${graphic.xPercent}%`,
+    top: `${graphic.yPercent}%`,
+    width: `${graphic.widthPercent}%`,
+    minHeight: `${graphic.heightPercent}%`,
+  };
+}
+function graphicClassName(graphic: GraphicsRenderModel) {
+  if (graphic.builderKind === "SANCTUARY_VIDEO") return styles.sanctuaryVideo;
+  if (graphic.layoutMode === "fullscreen") return styles.fullscreen;
+  if (graphic.layoutMode === "ticker") return styles.ticker;
+  if (graphic.layoutMode === "corner_bug") return styles.cornerBug;
+  return styles.lowerThird;
+}
+
+function Graphic({
+  graphic,
+  theme,
+  mediaControls,
+  interactive,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+}: {
+  graphic: GraphicsRenderModel;
+  theme: OwnerGraphicsTheme;
+  mediaControls: boolean;
+  interactive: boolean;
+  onPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
+}) {
+  const hasMedia = Boolean(graphic.mediaUrl);
+  const graphicStyle = {
+    ...graphicPlacementStyle(graphic),
+    zIndex: graphic.zIndex,
+    borderRadius: `${theme.corner_radius_px}px`,
+    padding: `${theme.padding_px}px`,
+    "--graphics-background-opacity": `${theme.background_opacity_percent / 100}`,
+  } as CSSProperties;
+
+  return (
+    <div
+      className={`${styles.graphic} ${graphicClassName(graphic)} ${interactive ? styles.interactiveGraphic : ""}`}
+      style={graphicStyle}
+      data-graphic-id={graphic.id}
+      data-layout-mode={graphic.layoutMode}
+      data-builder-kind={graphic.builderKind}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+    >
+      {graphic.mediaUrl ? (
+        <video
+          className={styles.media}
+          src={graphic.mediaUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          controls={mediaControls}
+          aria-hidden="true"
+        />
+      ) : null}
+      {hasMedia ? <div className={styles.mediaShade} aria-hidden="true" /> : null}
+      {graphic.imageUrl || theme.custom_logo_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className={styles.logo} src={graphic.imageUrl ?? theme.custom_logo_url ?? undefined} alt="" draggable={false} />
+      ) : null}
+      <div className={styles.copy}>
+        <strong>{graphic.primaryText}</strong>
+        {graphic.secondaryText ? <span>{graphic.secondaryText}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+export default function GraphicsRenderer({
+  graphics,
+  theme,
+  className = "",
+  interactive = false,
+  showInactive = false,
+  mediaControls = false,
+  onGraphicPointerDown,
+  onGraphicPointerMove,
+  onGraphicPointerUp,
+  onGraphicPointerCancel,
+}: GraphicsRendererProps) {
+  const normalizedTheme = normalizeGraphicsTheme(theme);
+  const visibleGraphics = sortGraphicsForRender(graphics).filter((graphic) => showInactive || graphic.isActive);
+
+  return (
+    <div
+      className={`${styles.root} ${interactive ? styles.interactive : ""} ${className}`}
+      aria-label={visibleGraphics.length ? "Active broadcast graphics" : undefined}
+    >
+      {visibleGraphics.map((graphic) => (
+        <Graphic
+          key={graphic.id}
+          graphic={graphic}
+          theme={normalizedTheme}
+          mediaControls={mediaControls}
+          interactive={interactive}
+          onPointerDown={onGraphicPointerDown}
+          onPointerMove={onGraphicPointerMove}
+          onPointerUp={onGraphicPointerUp}
+          onPointerCancel={onGraphicPointerCancel}
+        />
+      ))}
+    </div>
+  );
+}
+

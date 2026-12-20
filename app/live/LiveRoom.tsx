@@ -15,11 +15,13 @@ import LiveOverlay from "./overlay/LiveOverlay";
 import { useCoinCheckoutReturn } from "./overlay/useCoinCheckoutReturn";
 import { useLiveFeed } from "./overlay/useLiveFeed";
 import StreamerPov from "./StreamerPov";
+import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
+import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
-type Graphic = { type: string; content_primary: string; content_secondary?: string | null; expires_at?: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
+type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null };
 
 function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string; detail?: string }) => body.error || body.detail || `${message} (${response.status}).`); }
 
@@ -39,7 +41,8 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [cameraChannel, setCameraChannel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [graphics, setGraphics] = useState<Graphic[]>([]);
+  const [graphics, setGraphics] = useState<GraphicsRenderModel[]>([]);
+  const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
   const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
   const [hostHandle, setHostHandle] = useState<string | null>(null);
@@ -67,13 +70,13 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     }
     setState(next);
     if (!next.isLive) {
-      setGraphics([]); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+      setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
       return;
     }
     const [production, source] = await Promise.allSettled([
       fetch("/api/live/production", { cache: "no-store" }).then(async (response) => {
         if (!response.ok) throw new Error(await errorText(response, "Live graphics unavailable"));
-        return ((await response.json()) as { graphics?: Graphic[] }).graphics ?? [];
+        return (await response.json()) as ProductionGraphicsResponse;
       }),
       next.publishMode === "browser_camera"
         ? fetch("/api/stream/direct-camera", { cache: "no-store" }).then(async (response) => {
@@ -86,7 +89,8 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
         }),
     ]);
     // Graphics are secondary: a failed read hides them rather than keeping ones that may have been taken off air.
-    setGraphics(production.status === "fulfilled" ? production.value : []);
+    setGraphics(production.status === "fulfilled" ? production.value.graphics ?? [] : []);
+    setGraphicsTheme(production.status === "fulfilled" ? production.value.theme ?? null : null);
     if (source.status === "fulfilled") {
       setCameraChannel(source.value.cameraChannel); setPlaybackUrl(source.value.playbackUrl); setLoadError("");
     } else {
@@ -128,9 +132,9 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   }, [feedSaysOffAir, live, load]);
   // Graphics carry their server-side expiry; drop each one on time between status reads.
   useEffect(() => {
-    const expiries = graphics.map((graphic) => Date.parse(graphic.expires_at ?? "")).filter(Number.isFinite);
+    const expiries = graphics.map((graphic) => Date.parse(graphic.expiresAt ?? "")).filter(Number.isFinite);
     if (!expiries.length) return;
-    const timer = window.setTimeout(() => setGraphics((current) => current.filter((graphic) => !graphic.expires_at || Date.parse(graphic.expires_at) > Date.now())), Math.max(0, Math.min(...expiries) - Date.now()) + 50);
+    const timer = window.setTimeout(() => setGraphics((current) => current.filter((graphic) => !graphic.expiresAt || Date.parse(graphic.expiresAt) > Date.now())), Math.max(0, Math.min(...expiries) - Date.now()) + 50);
     return () => window.clearTimeout(timer);
   }, [graphics]);
   useEffect(() => {
@@ -171,7 +175,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     setSelectedCatalogId(id); router.replace(`/live/stream?catalog=${encodeURIComponent(String(id))}`, { scroll: false });
     window.requestAnimationFrame(() => heroStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} onExit={() => router.replace("/live")} />;
+  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
 
   // Live players fill the stage edge to edge (immersive); the HUD is a sibling layer, not a child of the player.
   const hostPlayer = live && cameraChannel
@@ -180,7 +184,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   // Only a mounted host player reports health; with no player there is nothing to be reconnecting.
   const reconnecting = Boolean(hostPlayer) && hostHealth === "reconnecting";
   const guestChannel = guest?.mediaChannel ?? null;
-  const graphicsNotice = graphics.length ? <div className={live ? styles.liveGraphics : styles.notice}>{graphics.map((graphic) => <div key={`${graphic.type}-${graphic.content_primary}`}><strong>{graphic.content_primary}</strong>{graphic.content_secondary ? ` · ${graphic.content_secondary}` : ""}</div>)}</div> : null;
+  const graphicsNotice = graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null;
 
   /* Live: the stage is the whole viewport (100vw x 100dvh, video cover) with the HUD over it; no header row, footer
      or scrolling page. */

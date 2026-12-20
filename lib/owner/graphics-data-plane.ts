@@ -1,4 +1,4 @@
-export const OWNER_GRAPHICS_EVENT_ID = "300-awakening";
+export const OWNER_GRAPHICS_EVENT_ID = "current_event";
 
 export const OWNER_GRAPHICS_DEFAULT_THEME = {
   event_id: OWNER_GRAPHICS_EVENT_ID,
@@ -73,6 +73,27 @@ export type OwnerGraphicsTheme = {
   placement_anchor: GraphicsPlacementAnchor;
   custom_logo_url: string | null;
   updated_at: string;
+};
+
+export type GraphicsRenderModel = {
+  id: string;
+  type: GraphicsPresetType;
+  primaryText: string;
+  secondaryText: string | null;
+  isActive: boolean;
+  durationSeconds: number;
+  expiresAt: string | null;
+  createdAt: string;
+  builderKind: GraphicsBuilderKind;
+  layoutMode: GraphicLayoutMode;
+  positionAnchor: GraphicPositionAnchor;
+  xPercent: number;
+  yPercent: number;
+  widthPercent: number;
+  heightPercent: number;
+  zIndex: number;
+  mediaUrl: string | null;
+  imageUrl: string | null;
 };
 
 export type CreateGraphicsPresetPayload = {
@@ -356,6 +377,115 @@ export function decodeGraphicsPresetMetadata(
   } catch {
     return fallback;
   }
+}
+
+export function normalizeGraphicsPreset(preset: {
+  id?: unknown;
+  type?: unknown;
+  content_primary?: unknown;
+  content_secondary?: unknown;
+  is_active_on_stream?: unknown;
+  duration_seconds?: unknown;
+  expires_at?: unknown;
+  created_at?: unknown;
+}): GraphicsRenderModel {
+  const type = normalizeGraphicsPresetType(preset.type) ?? "SLATE";
+  const contentSecondary = typeof preset.content_secondary === "string" ? preset.content_secondary : null;
+  const metadata = decodeGraphicsPresetMetadata({ type, content_secondary: contentSecondary });
+  const duration = typeof preset.duration_seconds === "number"
+    ? preset.duration_seconds
+    : Number.parseInt(String(preset.duration_seconds ?? 0), 10);
+
+  return {
+    id: String(preset.id ?? `${type}-${String(preset.content_primary ?? "graphic")}`),
+    type,
+    primaryText: cleanGraphicsText(preset.content_primary, 180),
+    secondaryText: metadata.secondaryText,
+    isActive: preset.is_active_on_stream === true || preset.is_active_on_stream === 1 || preset.is_active_on_stream === "1",
+    durationSeconds: Number.isFinite(duration) ? Math.max(0, Math.min(3600, Math.trunc(duration))) : 0,
+    expiresAt: preset.expires_at == null ? null : String(preset.expires_at),
+    createdAt: String(preset.created_at ?? ""),
+    builderKind: metadata.builderKind,
+    layoutMode: metadata.layoutMode,
+    positionAnchor: metadata.positionAnchor,
+    xPercent: metadata.xPercent,
+    yPercent: metadata.yPercent,
+    widthPercent: metadata.widthPercent,
+    heightPercent: metadata.heightPercent,
+    zIndex: metadata.zIndex,
+    mediaUrl: metadata.mediaUrl,
+    imageUrl: metadata.imageUrl,
+  };
+}
+
+export function normalizeGraphicsTheme(value: unknown): OwnerGraphicsTheme {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const numberOrDefault = (candidate: unknown, fallback: number) => {
+    const parsed = typeof candidate === "number" ? candidate : Number(candidate);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+
+  return {
+    id: String(row.id ?? OWNER_GRAPHICS_EVENT_ID),
+    event_id: OWNER_GRAPHICS_EVENT_ID,
+    corner_radius_px: Math.max(0, Math.min(64, numberOrDefault(row.corner_radius_px, OWNER_GRAPHICS_DEFAULT_THEME.corner_radius_px))),
+    padding_px: Math.max(0, Math.min(128, numberOrDefault(row.padding_px, OWNER_GRAPHICS_DEFAULT_THEME.padding_px))),
+    background_opacity_percent: Math.max(0, Math.min(100, numberOrDefault(row.background_opacity_percent, OWNER_GRAPHICS_DEFAULT_THEME.background_opacity_percent))),
+    placement_anchor: normalizePlacementAnchor(row.placement_anchor),
+    custom_logo_url: cleanGraphicsMediaUrl(row.custom_logo_url),
+    updated_at: String(row.updated_at ?? ""),
+  };
+}
+
+export function createGraphicsPreviewModel(input: {
+  id?: string;
+  type: GraphicsBuilderKind;
+  primaryText: string;
+  secondaryText?: string | null;
+  isActive?: boolean;
+  durationSeconds?: number;
+  layoutMode?: GraphicLayoutMode;
+  positionAnchor?: GraphicPositionAnchor;
+  xPercent?: number;
+  yPercent?: number;
+  widthPercent?: number;
+  heightPercent?: number;
+  zIndex?: number;
+  mediaUrl?: string | null;
+  imageUrl?: string | null;
+}): GraphicsRenderModel {
+  const builderKind = normalizeGraphicsBuilderKind(input.type) ?? "LOWER_THIRD";
+  const base = defaultGraphicsMetadataForKind(builderKind);
+  return {
+    id: input.id ?? "graphics-preview",
+    type: graphicsBuilderKindToPresetType(builderKind),
+    primaryText: cleanGraphicsText(input.primaryText, 180),
+    secondaryText: cleanGraphicsText(input.secondaryText ?? "", 260) || null,
+    isActive: input.isActive ?? true,
+    durationSeconds: normalizeDurationSeconds(input.durationSeconds ?? 0),
+    expiresAt: null,
+    createdAt: "",
+    builderKind,
+    layoutMode: normalizeGraphicLayoutMode(input.layoutMode ?? base.layoutMode, builderKind),
+    positionAnchor: normalizeGraphicPositionAnchor(input.positionAnchor ?? base.positionAnchor),
+    xPercent: normalizeGraphicPercent(input.xPercent, base.xPercent),
+    yPercent: normalizeGraphicPercent(input.yPercent, base.yPercent),
+    widthPercent: normalizeGraphicPercent(input.widthPercent, base.widthPercent, 5, 100),
+    heightPercent: normalizeGraphicPercent(input.heightPercent, base.heightPercent, 5, 100),
+    zIndex: normalizeGraphicZIndex(input.zIndex ?? base.zIndex),
+    mediaUrl: cleanGraphicsMediaUrl(input.mediaUrl),
+    imageUrl: cleanGraphicsImageUrl(input.imageUrl),
+  };
+}
+
+export function sortGraphicsForRender(graphics: GraphicsRenderModel[]): GraphicsRenderModel[] {
+  return [...graphics].sort((a, b) => {
+    if (a.zIndex !== b.zIndex) return a.zIndex - b.zIndex;
+    const createdDifference = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+    return Number.isFinite(createdDifference) && createdDifference !== 0
+      ? createdDifference
+      : a.id.localeCompare(b.id);
+  });
 }
 
 export function formatGraphicsTypeLabel(type: GraphicsPresetType): string {

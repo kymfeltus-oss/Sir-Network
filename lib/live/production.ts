@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbBool, dbGet, dbRun } from "@/lib/db";
 import { ensureLiveState } from "@/lib/live/state";
+import {
+  cleanGraphicsMediaUrl,
+  normalizeDurationSeconds,
+  normalizeGraphicsTheme,
+  normalizePlacementAnchor,
+  type OwnerGraphicsTheme,
+} from "@/lib/owner/graphics-data-plane";
 
 export type CountdownConfig = {
   id: string;
@@ -36,15 +43,7 @@ export type GraphicPreset = {
   created_at: string;
 };
 
-export type GraphicsTheme = {
-  id: string;
-  corner_radius_px: number;
-  padding_px: number;
-  background_opacity_percent: number;
-  placement_anchor: string;
-  custom_logo_url: string | null;
-  updated_at: string;
-};
+export type GraphicsTheme = OwnerGraphicsTheme;
 
 function bool(value: unknown) { return value === true || value === 1 || value === "1"; }
 
@@ -83,12 +82,21 @@ function normalizeCountdown(row: Record<string, unknown> | null): CountdownConfi
 }
 
 function normalizePreset(row: Record<string, unknown>): GraphicPreset {
-  return { id: String(row.id), type: String(row.type), content_primary: String(row.content_primary), content_secondary: row.content_secondary == null ? null : String(row.content_secondary), is_active_on_stream: bool(row.is_active_on_stream), duration_seconds: Number(row.duration_seconds) || 15, expires_at: isoOrNull(row.expires_at), created_at: String(row.created_at) };
+  const rawDuration = row.duration_seconds == null ? 15 : Number(row.duration_seconds);
+  return {
+    id: String(row.id),
+    type: String(row.type),
+    content_primary: String(row.content_primary),
+    content_secondary: row.content_secondary == null ? null : String(row.content_secondary),
+    is_active_on_stream: bool(row.is_active_on_stream),
+    duration_seconds: Number.isFinite(rawDuration) ? Math.max(0, Math.min(3600, Math.trunc(rawDuration))) : 0,
+    expires_at: isoOrNull(row.expires_at),
+    created_at: String(row.created_at),
+  };
 }
 
 function normalizeTheme(row: Record<string, unknown> | null): GraphicsTheme | null {
-  if (!row) return null;
-  return { id: String(row.id), corner_radius_px: Number(row.corner_radius_px) || 8, padding_px: Number(row.padding_px) || 24, background_opacity_percent: Number(row.background_opacity_percent) || 80, placement_anchor: String(row.placement_anchor), custom_logo_url: row.custom_logo_url == null ? null : String(row.custom_logo_url), updated_at: String(row.updated_at) };
+  return row ? normalizeGraphicsTheme(row) : null;
 }
 
 export async function loadProductionConfig() {
@@ -134,9 +142,13 @@ export async function saveGraphicPreset(input: Record<string, unknown>, updatedB
   if (!type || !primary || !["LOWER_THIRD", "OFFERING", "SCRIPTURE", "SLATE", "TICKER"].includes(type)) throw new Error("A supported graphic type and primary content are required.");
   const id = randomUUID();
   const active = input.is_active_on_stream === true;
-  const duration = Math.max(1, Math.min(600, Number(input.duration_seconds) || 15));
+  const duration = input.duration_seconds == null ? 15 : normalizeDurationSeconds(input.duration_seconds);
   // An explicit expiry wins; a graphic created already on air otherwise expires after its duration, like setGraphicActive.
-  const expiresAt = typeof input.expires_at === "string" && input.expires_at ? new Date(input.expires_at).toISOString() : active ? new Date(Date.now() + duration * 1000).toISOString() : null;
+  const expiresAt = typeof input.expires_at === "string" && input.expires_at
+    ? new Date(input.expires_at).toISOString()
+    : active && duration > 0
+      ? new Date(Date.now() + duration * 1000).toISOString()
+      : null;
   await dbRun("INSERT INTO owner_graphics_presets(id,type,content_primary,content_secondary,is_active_on_stream,duration_seconds,expires_at,updated_by) VALUES(?,?,?,?,?,?,?,?)", [id, type, primary, typeof input.content_secondary === "string" ? input.content_secondary.trim() || null : null, active ? 1 : 0, duration, expiresAt, updatedBy]);
   const row = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_presets WHERE id=?", [id]);
   if (!row) throw new Error("Graphic preset was not saved.");
@@ -145,7 +157,16 @@ export async function saveGraphicPreset(input: Record<string, unknown>, updatedB
 
 export async function saveGraphicsTheme(input: Record<string, unknown>, updatedBy: string): Promise<GraphicsTheme> {
   await ensureLiveState();
-  await dbRun("INSERT INTO owner_graphics_global_theme(id,corner_radius_px,padding_px,background_opacity_percent,placement_anchor,custom_logo_url,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET corner_radius_px=excluded.corner_radius_px,padding_px=excluded.padding_px,background_opacity_percent=excluded.background_opacity_percent,placement_anchor=excluded.placement_anchor,custom_logo_url=excluded.custom_logo_url,updated_at=excluded.updated_at,updated_by=excluded.updated_by", ["current_event", Math.max(0, Math.min(64, Number(input.corner_radius_px) || 8)), Math.max(0, Math.min(128, Number(input.padding_px) || 24)), Math.max(0, Math.min(100, Number(input.background_opacity_percent) || 80)), String(input.placement_anchor || "BOTTOM_LEFT"), typeof input.custom_logo_url === "string" && input.custom_logo_url ? input.custom_logo_url.trim() : null, new Date().toISOString(), updatedBy]);
+  const numberOrDefault = (value: unknown, fallback: number) => {
+    const parsed = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+  const cornerRadius = Math.max(0, Math.min(64, numberOrDefault(input.corner_radius_px, 8)));
+  const padding = Math.max(0, Math.min(128, numberOrDefault(input.padding_px, 24)));
+  const opacity = Math.max(0, Math.min(100, numberOrDefault(input.background_opacity_percent, 80)));
+  const placement = normalizePlacementAnchor(input.placement_anchor);
+  const logo = cleanGraphicsMediaUrl(input.custom_logo_url);
+  await dbRun("INSERT INTO owner_graphics_global_theme(id,corner_radius_px,padding_px,background_opacity_percent,placement_anchor,custom_logo_url,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET corner_radius_px=excluded.corner_radius_px,padding_px=excluded.padding_px,background_opacity_percent=excluded.background_opacity_percent,placement_anchor=excluded.placement_anchor,custom_logo_url=excluded.custom_logo_url,updated_at=excluded.updated_at,updated_by=excluded.updated_by", ["current_event", cornerRadius, padding, opacity, placement, logo, new Date().toISOString(), updatedBy]);
   const row = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_global_theme WHERE id=?", ["current_event"]);
   if (!row) throw new Error("Graphics theme was not saved.");
   return normalizeTheme(row) as GraphicsTheme;

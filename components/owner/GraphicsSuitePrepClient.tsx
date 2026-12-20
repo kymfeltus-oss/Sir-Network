@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  type CSSProperties,
   type FormEvent,
   type PointerEvent,
   useCallback,
@@ -31,6 +30,7 @@ import {
 } from "lucide-react";
 import {
   decodeGraphicsPresetMetadata,
+  createGraphicsPreviewModel,
   defaultGraphicsMetadataForKind,
   formatGraphicsTypeLabel,
   getGraphicsTypeHelp,
@@ -44,10 +44,7 @@ import {
   type OwnerGraphicsPreset,
   type OwnerGraphicsTheme,
 } from "@/lib/owner/graphics-data-plane";
-import {
-  BroadcastLowerThirdPreset,
-  BroadcastPresentationSlate,
-} from "@/components/owner/BroadcastGraphicPresets";
+import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
 
 const BUILDER_KINDS = [...GRAPHICS_PRESET_TYPES, "SANCTUARY_VIDEO"] as const;
 
@@ -83,28 +80,28 @@ const UPLOAD_SLOTS = [
     key: "logo",
     label: "Logo",
     description: "Main event or ministry mark",
-    accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+    accept: "image/png,image/jpeg,image/webp",
     target: "image",
   },
   {
     key: "offering-logo",
     label: "Offering Logo",
     description: "Giving, seed, QR, or offering art",
-    accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+    accept: "image/png,image/jpeg,image/webp",
     target: "image",
   },
   {
     key: "custom-graphic",
     label: "Other Graphic",
     description: "Any full-screen or supporting image",
-    accept: "image/png,image/jpeg,image/webp,image/svg+xml",
+    accept: "image/png,image/jpeg,image/webp",
     target: "image",
   },
   {
     key: "sanctuary-video",
     label: "Video",
-    description: "MP4, WEBM, or MOV for full-screen stream playback",
-    accept: "video/mp4,video/webm,video/quicktime",
+    description: "MP4 or WEBM for full-screen stream playback",
+    accept: "video/mp4,video/webm",
     target: "video",
   },
 ] as const;
@@ -170,15 +167,6 @@ function getBuilderHelp(kind: GraphicsBuilderKind) {
   return getGraphicsTypeHelp(kind);
 }
 
-function previewAccent(kind: GraphicsBuilderKind) {
-  if (kind === "SANCTUARY_VIDEO") return "from-cyan-300 via-blue-400 to-emerald-300";
-  if (kind === "OFFERING") return "from-lime-300 via-emerald-400 to-cyan-300";
-  if (kind === "SCRIPTURE") return "from-amber-300 via-yellow-400 to-orange-400";
-  if (kind === "SLATE") return "from-violet-300 via-purple-500 to-fuchsia-400";
-  if (kind === "TICKER") return "from-yellow-300 via-orange-400 to-rose-400";
-  return "from-[#0984ff] via-[#6c49ff] to-[#ff3fae]";
-}
-
 function sortPresets(presets: OwnerGraphicsPreset[]) {
   return [...presets].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
@@ -193,40 +181,6 @@ function defaultTheme(): OwnerGraphicsTheme {
     placement_anchor: OWNER_GRAPHICS_DEFAULT_THEME.placement_anchor,
     custom_logo_url: OWNER_GRAPHICS_DEFAULT_THEME.custom_logo_url,
     updated_at: new Date(0).toISOString(),
-  };
-}
-
-function placementStyle(
-  layoutMode: GraphicLayoutMode,
-  positionAnchor: GraphicPositionAnchor,
-  xPercent: number,
-  yPercent: number,
-  widthPercent: number,
-  heightPercent: number,
-): CSSProperties {
-  if (positionAnchor === "FULLSCREEN" || layoutMode === "fullscreen" || layoutMode === "sanctuary_video") {
-    return { inset: 0, width: "100%", height: "100%" };
-  }
-
-  if (layoutMode === "ticker") {
-    return { left: "4%", right: "4%", bottom: "6%", minHeight: "9%" };
-  }
-
-  if (positionAnchor === "CENTER") {
-    return {
-      left: "50%",
-      top: "50%",
-      width: `${widthPercent}%`,
-      minHeight: `${heightPercent}%`,
-      transform: "translate(-50%, -50%)",
-    };
-  }
-
-  return {
-    left: `${xPercent}%`,
-    top: `${yPercent}%`,
-    width: `${widthPercent}%`,
-    minHeight: `${heightPercent}%`,
   };
 }
 
@@ -268,8 +222,22 @@ export default function GraphicsSuitePrepClient() {
 
   const selectedHelp = useMemo(() => getBuilderHelp(selectedKind), [selectedKind]);
   const activeDurationSeconds = getDurationSeconds(durationMode, customDuration);
-  const previewBoxStyle = placementStyle(layoutMode, positionAnchor, xPercent, yPercent, widthPercent, heightPercent);
   const isMediaBuilder = selectedKind === "SANCTUARY_VIDEO" || layoutMode === "sanctuary_video";
+  const previewGraphic = useMemo(() => createGraphicsPreviewModel({
+    type: selectedKind,
+    primaryText: primary || selectedHelp.placeholderPrimary,
+    secondaryText: secondary || selectedHelp.placeholderSecondary,
+    durationSeconds: activeDurationSeconds,
+    layoutMode,
+    positionAnchor,
+    xPercent,
+    yPercent,
+    widthPercent,
+    heightPercent,
+    zIndex,
+    mediaUrl,
+    imageUrl,
+  }), [activeDurationSeconds, heightPercent, imageUrl, layoutMode, mediaUrl, positionAnchor, primary, secondary, selectedHelp.placeholderPrimary, selectedHelp.placeholderSecondary, selectedKind, widthPercent, xPercent, yPercent, zIndex]);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -957,83 +925,26 @@ export default function GraphicsSuitePrepClient() {
                 <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
                   Preview <span className="text-white/45">(title-safe applied)</span>
                 </p>
-                {selectedKind === "LOWER_THIRD" && layoutMode === "lower_third" ? (
-                  <BroadcastLowerThirdPreset
-                    mainText={primary || selectedHelp.placeholderPrimary}
-                    subtitleText={secondary || selectedHelp.placeholderSecondary}
-                    logoUrl={imageUrl.trim() || null}
-                    className="rounded-[6px] border border-[#315ebd]/70 shadow-inner"
+                <div ref={previewSurfaceRef} className="relative aspect-video overflow-hidden rounded-[6px] border border-[#315ebd]/70 bg-[radial-gradient(circle_at_18%_18%,rgba(0,115,255,0.42),transparent_34%),radial-gradient(circle_at_82%_82%,rgba(255,40,174,0.34),transparent_38%),linear-gradient(135deg,#061022,#110727)] shadow-inner">
+                  <GraphicsRenderer
+                    graphics={[previewGraphic]}
+                    theme={{
+                      ...theme,
+                      corner_radius_px: themeDraft.cornerRadiusPx,
+                      padding_px: themeDraft.paddingPx,
+                      background_opacity_percent: themeDraft.backgroundOpacityPercent,
+                      placement_anchor: themeDraft.placementAnchor,
+                      custom_logo_url: themeDraft.customLogoUrl || theme.custom_logo_url,
+                    }}
+                    interactive
+                    showInactive
+                    mediaControls
+                    onGraphicPointerDown={handlePreviewDragStart}
+                    onGraphicPointerMove={handlePreviewDragMove}
+                    onGraphicPointerUp={handlePreviewDragEnd}
+                    onGraphicPointerCancel={handlePreviewDragEnd}
                   />
-                ) : selectedKind === "SLATE" || layoutMode === "fullscreen" ? (
-                  <BroadcastPresentationSlate
-                    headerText={primary || selectedHelp.placeholderPrimary}
-                    bodyText={secondary || selectedHelp.placeholderSecondary}
-                    logoUrl={imageUrl.trim() || null}
-                    className="rounded-[6px] border border-[#315ebd]/70 shadow-inner"
-                  />
-                ) : (
-                  <div className="aspect-video rounded-[6px] border border-[#315ebd]/70 bg-[radial-gradient(circle_at_18%_18%,rgba(0,115,255,0.42),transparent_34%),radial-gradient(circle_at_82%_82%,rgba(255,40,174,0.34),transparent_38%),linear-gradient(135deg,#061022,#110727)] p-[5%] shadow-inner">
-                  <div ref={previewSurfaceRef} className="relative h-full w-full overflow-hidden rounded-[6px] bg-black/20">
-                    {imageUrl.trim() ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={imageUrl.trim()}
-                        alt=""
-                        className="absolute right-4 top-4 max-h-12 max-w-[28%] object-contain drop-shadow-[0_0_14px_rgba(0,168,255,0.45)]"
-                      />
-                    ) : (
-                      <div className="absolute right-4 top-4 text-right font-headline text-2xl font-black leading-none text-[#5ca8ff]">
-                        300
-                        <span className="block font-ui text-[0.48rem] tracking-[0.16em] text-white">AWAKENING</span>
-                      </div>
-                    )}
-                    <div
-                      className="absolute cursor-move touch-none"
-                      onPointerDown={handlePreviewDragStart}
-                      onPointerMove={handlePreviewDragMove}
-                      onPointerUp={handlePreviewDragEnd}
-                      onPointerCancel={handlePreviewDragEnd}
-                      style={{ ...previewBoxStyle, zIndex }}
-                    >
-                      {isMediaBuilder ? (
-                        <div className="flex h-full min-h-20 w-full items-center justify-center overflow-hidden rounded-[6px] border border-cyan-300/35 bg-black">
-                          {mediaUrl.trim() ? (
-                            <video src={mediaUrl.trim()} muted loop playsInline controls className="h-full w-full object-cover" />
-                          ) : (
-                            <div className="text-center">
-                              <Film className="mx-auto mb-2 h-8 w-8 text-cyan-200" />
-                              <p className="font-ui text-xs uppercase tracking-[0.18em] text-white">Sanctuary Video</p>
-                            </div>
-                          )}
-                        </div>
-                      ) : layoutMode === "ticker" ? (
-                        <div className="overflow-hidden rounded-full border border-white/15 bg-black/70 px-5 py-3">
-                          <p className={`bg-gradient-to-r ${previewAccent(selectedKind)} bg-clip-text font-ui text-sm uppercase tracking-[0.18em] text-transparent`}>
-                            {primary || selectedHelp.placeholderPrimary} / {secondary || selectedHelp.placeholderSecondary}
-                          </p>
-                        </div>
-                      ) : (
-                        <div
-                          className="h-full border border-white/15 bg-black/70"
-                          style={{
-                            borderRadius: themeDraft.cornerRadiusPx,
-                            padding: themeDraft.paddingPx,
-                            backgroundColor: `rgba(0,0,0,${themeDraft.backgroundOpacityPercent / 100})`,
-                          }}
-                        >
-                          <div className={`mb-3 h-1.5 w-40 max-w-full rounded-full bg-gradient-to-r ${previewAccent(selectedKind)}`} />
-                          <h3 className="font-headline text-2xl uppercase tracking-[0.08em] text-white sm:text-3xl">
-                            {primary || selectedHelp.placeholderPrimary}
-                          </h3>
-                          <p className="mt-1 font-ui text-sm uppercase tracking-[0.16em] text-[#ff4eb7]">
-                            {secondary || selectedHelp.placeholderSecondary}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
                 </div>
-                )}
               </div>
 
               <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">

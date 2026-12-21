@@ -21,8 +21,8 @@ export type Wearable = {
 };
 
 export const WEARABLES: Readonly<Record<string, Wearable>> = {
-  crown: { attachment: 'head', asset: '/gifts/wearables/crown.svg', width: 1.25, aspect: 120 / 200, lift: 0.35, seat: 0.5 },
-  'diamond-brim': { attachment: 'head', asset: '/gifts/wearables/diamond-brim.svg', width: 1.75, aspect: 150 / 240, lift: 0.35, seat: 0.5 },
+  crown: { attachment: 'head', asset: '/gifts/wearables/crown.svg', width: 1.5, aspect: 120 / 200, lift: 0.35, seat: 0.5 },
+  'diamond-brim': { attachment: 'head', asset: '/gifts/wearables/diamond-brim.svg', width: 2.1, aspect: 150 / 240, lift: 0.35, seat: 0.5 },
   // No glasses gift is in the catalog yet: a catalog gift with the id `shades` is worn on the eyes.
   shades: { attachment: 'eyes', asset: '/gifts/wearables/shades.svg', width: 1.15, aspect: 80 / 220, lift: 0, seat: 0.35 },
 };

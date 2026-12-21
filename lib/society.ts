@@ -358,8 +358,26 @@ function flag(value: string | undefined) {
   return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
 }
 
+function societyAdminEmails() {
+  return new Set(
+    String(process.env.ADMIN_EMAILS || '')
+      .split(/[\s,]+/)
+      .map(email => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function isSocietyStaff(user: UserRow | null) {
+  if (!user) return false;
+  const role = String(user.role || '').toLowerCase();
+  return Boolean(user.admin)
+    || role === 'owner'
+    || role === 'admin'
+    || societyAdminEmails().has(String(user.email || '').trim().toLowerCase());
+}
+
 export function canUseSocietyViewAs(user: UserRow | null) {
-  if (!user || !(Boolean(user.admin) || ['owner', 'admin'].includes(String(user.role || '').toLowerCase()))) return false;
+  if (!isSocietyStaff(user)) return false;
   return process.env.NODE_ENV !== 'production' || flag(process.env.SOCIETY_VIEW_AS_ENABLED);
 }
 
@@ -517,7 +535,7 @@ export async function societyViewerContext(request: Request, user: UserRow | nul
   const viewAs = canUseSocietyViewAs(user) ? requestedViewAs(request) : null;
   const society = await dbGet<{ owner: number }>('SELECT owner FROM creator_societies WHERE id=?', [societyId]);
   const isOwner = Boolean(user && society && Number(user.id) === Number(society.owner));
-  const isCreator = Boolean(user && (isOwner || user.admin || ['owner','admin'].includes(String(user.role || '').toLowerCase())));
+  const isCreator = Boolean(user && (isOwner || isSocietyStaff(user)));
   // The creator sees everything they publish; View As (owner QA) still previews a member level.
   const tier = viewAs || (isCreator ? 'admin' : realTier);
   const tierRank = viewAs ? SOCIETY_TIER_RANK[viewAs] : isCreator ? SOCIETY_TIER_RANK.admin : realRank;

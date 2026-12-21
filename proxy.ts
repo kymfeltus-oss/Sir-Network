@@ -9,15 +9,19 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // contains 'unsafe-eval'.
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
+// Wearable gifts track the streamer's face in the browser with MediaPipe (app/live/overlay/faceTracker.ts): its WASM
+// loader script comes from cdn.jsdelivr.net (already a script source), the WASM binary is fetched from there and the
+// face model from storage.googleapis.com (connect-src), and 'wasm-unsafe-eval' allows compiling WebAssembly only;
+// JavaScript eval stays blocked in production.
 function contentSecurityPolicy(production: boolean) {
-  const scriptSrc = ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', ...(production ? [] : ["'unsafe-eval'"])];
+  const scriptSrc = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", 'https://cdn.jsdelivr.net', ...(production ? [] : ["'unsafe-eval'"])];
   return [
     "default-src 'self'",
     `script-src ${scriptSrc.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "media-src 'self' https: blob:",
-    "connect-src 'self' https://stream.mux.com https://*.mux.com",
+    "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com",
     "frame-src 'self' https://youtube.com https://www.youtube.com https://youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",

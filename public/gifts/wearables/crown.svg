@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" role="img" aria-label="Crown">
+  <defs>
+    <linearGradient id="crown-gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6b0"/>
+      <stop offset=".45" stop-color="#ffd84d"/>
+      <stop offset="1" stop-color="#c97a12"/>
+    </linearGradient>
+    <linearGradient id="crown-band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd84d"/>
+      <stop offset="1" stop-color="#a85f0c"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 92 10 30l44 34L100 12l46 52 44-34-6 62Z" fill="url(#crown-gold)" stroke="#fff4a8" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M38 76 100 30l62 46" fill="none" stroke="#fff8c8" stroke-width="3" stroke-linecap="round" opacity=".55"/>
+  <rect x="12" y="88" width="176" height="28" rx="9" fill="url(#crown-band)" stroke="#fff4a8" stroke-width="3"/>
+  <circle cx="10" cy="28" r="8" fill="#fff4a8"/>
+  <circle cx="100" cy="10" r="8" fill="#fff4a8"/>
+  <circle cx="190" cy="28" r="8" fill="#fff4a8"/>
+  <circle cx="54" cy="102" r="7" fill="#ff4168" stroke="#fff4a8" stroke-width="2"/>
+  <path d="M100 92l9 10-9 10-9-10Z" fill="#7fe0ff" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="146" cy="102" r="7" fill="#d8fa82" stroke="#fff4a8" stroke-width="2"/>
+</svg>

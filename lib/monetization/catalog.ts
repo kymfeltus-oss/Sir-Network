@@ -1,5 +1,6 @@
 import { dbAll, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, dbBool, type DbRow } from '@/lib/db';
 import { now } from '@/lib/auth';
+import { wearableFor, type WearableAttachment } from '@/lib/live/wearables';
 
 export type GiftTier = 'low' | 'mid' | 'high';
 export type GiftAssetType = 'unicode' | 'svg' | 'png' | 'image' | 'lottie';
@@ -30,6 +31,8 @@ export type GiftCatalogItem = {
   animation: string;
   sortOrder: number;
   active: boolean;
+  /* Set for gifts worn on the streamer's face while they play (lib/live/wearables.ts); null for every other gift. */
+  attachment: WearableAttachment | null;
 };
 
 const DEFAULT_GIFTS = [
@@ -55,6 +58,7 @@ function itemOutput(row: GiftCatalogRow): GiftCatalogItem {
     animation: String(row.animation || 'trail'),
     sortOrder: Number(row.sort_order || 0),
     active: Boolean(row.active),
+    attachment: wearableFor(String(row.id))?.attachment ?? null,
   };
 }
 

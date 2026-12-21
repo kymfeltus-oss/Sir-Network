@@ -1,17 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { wearableFor } from '../../../lib/live/wearables';
 import { TAKEOVER_MIN_COINS } from './giftTiers';
 import type { LiveGiftItem, LiveReactionItem } from './useLiveFeed';
+import WearableGift, { WEARABLE_MS } from './WearableGift';
 import styles from './LiveOverlay.module.css';
 
 type Visual = { id: string; event: LiveGiftItem; kind: 'trail' | 'mid' | 'combo'; drift: number; delay: number };
 /* A floating reaction. Each one gets its own start offset, sway direction and size, tilt, rise height and duration, so
    a run of reactions flows up as a loose stream instead of a single file. */
 type Heart = { id: string; glyph: string; x: number; dir: 1 | -1; sway: number; tilt: number; rise: number; duration: number; delay: number };
-/* A gift that has the screen to itself for a moment: the centre card (high tier) or the full-screen takeover
-   (1,000+ coins). They share one first-in, first-out queue so they never overlap. */
-type Spotlight = { event: LiveGiftItem; kind: 'card' | 'takeover' };
+/* A gift that has the screen to itself for a moment: the centre card (high tier), the full-screen takeover
+   (1,000+ coins) or a wearable worn on the streamer's head (lib/live/wearables.ts). They share one first-in,
+   first-out queue so they never overlap. */
+type Spotlight = { event: LiveGiftItem; kind: 'card' | 'takeover' | 'wearable' };
 
 const CARD_MS = 5_200;
 const TAKEOVER_MS = 6_400;
@@ -91,7 +94,7 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
       const next = queue.current.shift();
       if (next) show(next);
       else { playing.current = false; setSpotlight(null); }
-    }, item.kind === 'takeover' ? TAKEOVER_MS : CARD_MS);
+    }, item.kind === 'takeover' ? TAKEOVER_MS : item.kind === 'wearable' ? WEARABLE_MS : CARD_MS);
   }, []);
 
   const enqueue = useCallback((item: Spotlight) => {
@@ -107,6 +110,11 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     seen.current.add(key);
     setBanner(event);
     window.setTimeout(() => setBanner(current => current?.clientRequestId === event.clientRequestId ? null : current), 4200);
+    // Wearables are worn whatever they cost, and also with reduced motion (without the drop): it is how they are seen.
+    if (wearableFor(event.giftId)) {
+      enqueue({ event, kind: 'wearable' });
+      return;
+    }
     // The takeover also plays with reduced motion, as a still frame: it is how a big gift is seen.
     if (event.coinsTotal >= TAKEOVER_MIN_COINS) {
       enqueue({ event, kind: 'takeover' });
@@ -158,6 +166,8 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
 
   const takeover = spotlight?.kind === 'takeover' ? spotlight.event : null;
   const card = spotlight?.kind === 'card' ? spotlight.event : null;
+  const worn = spotlight?.kind === 'wearable' ? spotlight.event : null;
+  const wearable = worn ? wearableFor(worn.giftId) : null;
   return <>
   <div className={styles.animationLayer} aria-live="polite">
     {banner ? <div className={styles.giftBanner}><Asset event={banner} className={styles.bannerAsset} /><span><strong>@{banner.sender}</strong> sent {banner.giftName}{banner.quantity > 1 ? ` ×${banner.quantity}` : ''}</span></div> : null}
@@ -165,6 +175,7 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
       {visuals.map(item => <div className={`${styles.visual} ${styles[item.kind]}`} key={item.id} style={{ '--gift-drift': `${item.drift}px`, '--gift-delay': `${item.delay}ms` } as CSSProperties}><Asset event={item.event} className={styles.visualAsset} />{item.kind === 'combo' ? <b>x{item.event.comboCount}</b> : null}</div>)}
       {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--r-x': `${heart.x}px`, '--r-dir': heart.dir, '--r-sway': heart.sway, '--r-tilt': heart.tilt, '--r-rise': `${heart.rise}px`, '--r-dur': `${heart.duration}ms`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}><span className={styles.heartGlyph}>{heart.glyph}</span></div>)}
     </div>
+    {worn && wearable ? <WearableGift key={giftKey(worn)} wearable={wearable} /> : null}
     {card ? <div className={styles.centerBurst}><div className={styles.burstRing} /><Asset event={card} className={styles.burstAsset} /><strong>@{card.sender} · {card.giftName}</strong><span>{card.coinsTotal.toLocaleString()} coins</span></div> : null}
   </div>
   {/* Full viewport and never in the way of taps. The banner above announces the gift to screen readers. */}

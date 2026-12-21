@@ -131,6 +131,24 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   animation: reaction-sway var(--r-dur, 2.8s) ease-in-out var(--gift-delay, 0ms) both;
 }
 
+/* Wearable gifts (WearableGift): size, position and tilt are set every frame from the face tracker, or centred as a
+   hero (with a glow) while no face is in view. The asset drops in with a bounce and fades out at the end. */
+.wearable { position: absolute; top: 0; left: 0; z-index: 3; pointer-events: none; will-change: transform; }
+.wearableAsset {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 40%));
+  transition: opacity .5s ease, filter .4s ease;
+  animation: wearable-drop .7s cubic-bezier(.2, .9, .3, 1) backwards;
+  user-select: none;
+}
+.wearable[data-mode='hero'] .wearableAsset { filter: drop-shadow(0 0 22px rgb(255 216 77 / 55%)) drop-shadow(0 6px 14px rgb(0 0 0 / 40%)); }
+.wearableOut .wearableAsset { opacity: 0; }
+
 /* Custom reaction graphics, if a reaction ever uses an image instead of an emoji. */
 .heartGlyph img { display: block; width: 44px; height: 44px; object-fit: contain; }
 
@@ -173,6 +191,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 @keyframes tap-heart { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(.4); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1.15); } 32% { transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -140%) rotate(var(--tap-tilt, 0deg)) scale(.9); } }
 @keyframes banner-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes float-up { 0% { opacity: 0; transform: translate(0, 25px) scale(.65) rotate(-10deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gift-drift, 0px), -64vh) scale(1.2) rotate(12deg); } }
+@keyframes wearable-drop { 0% { opacity: 0; transform: translateY(-140%) scale(1.06); } 55% { opacity: 1; transform: translateY(6%) scale(1.04, .95); } 72% { transform: translateY(-5%) scale(.98, 1.03); } 88% { transform: translateY(1.5%); } 100% { opacity: 1; transform: none; } }
 @keyframes reaction-rise { from { translate: var(--r-x, 0px) 0; } to { translate: var(--r-x, 0px) calc(var(--r-rise, 320px) * -1); } }
 @keyframes reaction-pop { 0% { scale: .5; } 45% { scale: 1.15; } 100% { scale: 1; } }
 @keyframes reaction-fade { 0% { opacity: 0; } 4%, 70% { opacity: 1; } 100% { opacity: 0; } }
@@ -201,4 +220,5 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   /* A still frame: no fade, spin, pop, pulse or confetti. */
   .takeover, .takeoverRays, .takeoverCard, .takeoverRing { animation: none; }
   .takeoverConfetti { display: none; }
+  .wearableAsset { animation: none; }
 }

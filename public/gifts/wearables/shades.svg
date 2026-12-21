@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 80" role="img" aria-label="Shades">
+  <defs>
+    <linearGradient id="shades-lens" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2f45"/>
+      <stop offset=".6" stop-color="#0b0c14"/>
+      <stop offset="1" stop-color="#1d2033"/>
+    </linearGradient>
+  </defs>
+  <path d="M6 22h208" stroke="#111" stroke-width="8" stroke-linecap="round"/>
+  <path d="M14 22h78q4 0 4 6l-4 22q-4 22-36 22T14 46l-4-18q0-6 4-6Z" fill="url(#shades-lens)" stroke="#111" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M206 22h-78q-4 0-4 6l4 22q4 22 36 22t42-26l4-18q0-6-4-6Z" fill="url(#shades-lens)" stroke="#111" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M96 28q14-8 28 0" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/>
+  <path d="M26 32l22 0M136 32l22 0" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".45"/>
+  <path d="M30 44l12-10M140 44l12-10" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".3"/>
+</svg>

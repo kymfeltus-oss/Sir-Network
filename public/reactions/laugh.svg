@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Tears of joy">
+  <defs>
+    <radialGradient id="face" cx="38%" cy="30%" r="78%">
+      <stop offset="0" stop-color="#fff3a0"/>
+      <stop offset=".45" stop-color="#ffd23a"/>
+      <stop offset=".85" stop-color="#f5a312"/>
+      <stop offset="1" stop-color="#c97a08"/>
+    </radialGradient>
+    <linearGradient id="mouth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a1a0c"/>
+      <stop offset="1" stop-color="#2a0905"/>
+    </linearGradient>
+    <linearGradient id="tear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bff0ff"/>
+      <stop offset="1" stop-color="#2b9cf0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="52" fill="url(#face)"/>
+  <ellipse cx="48" cy="34" rx="20" ry="11" transform="rotate(-25 48 34)" fill="#fff" opacity=".55"/>
+  <path d="M30 50q10-12 22 0M76 50q10-12 22 0" fill="none" stroke="#5a2a08" stroke-width="6" stroke-linecap="round"/>
+  <path d="M28 68h72q0 34-36 34T28 68Z" fill="url(#mouth)"/>
+  <path d="M34 70h60q-2 8-6 10H40q-4-2-6-10Z" fill="#fff"/>
+  <path d="M46 94q18-12 36 0q-8 6-18 6t-18-6Z" fill="#ff6b6b"/>
+  <path d="M16 54c-6 10-10 18-10 24a10 10 0 0 0 20 0c0-6-4-14-10-24Z" fill="url(#tear)"/>
+  <path d="M112 54c-6 10-10 18-10 24a10 10 0 0 0 20 0c0-6-4-14-10-24Z" fill="url(#tear)"/>
+  <ellipse cx="12" cy="76" rx="2.5" ry="4" fill="#fff" opacity=".8"/>
+  <ellipse cx="108" cy="76" rx="2.5" ry="4" fill="#fff" opacity=".8"/>
+</svg>

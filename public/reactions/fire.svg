@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Fire">
+  <defs>
+    <linearGradient id="outer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a1a"/>
+      <stop offset=".55" stop-color="#ff3d14"/>
+      <stop offset="1" stop-color="#c41a0c"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd23a"/>
+      <stop offset="1" stop-color="#ff8a1a"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="70%" r="60%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset=".6" stop-color="#ffe98a"/>
+      <stop offset="1" stop-color="#ffc93a"/>
+    </radialGradient>
+    <radialGradient id="shade" cx="78%" cy="80%" r="55%">
+      <stop offset="0" stop-color="#7a0d05" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#7a0d05" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#outer)"/>
+  <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#shade)"/>
+  <path d="M64 46c7 15 22 24 22 44 0 15-10 25-22 25-13 0-22-9-22-22 0-11 6-17 11-24 2 9 6 13 11 15-2-13-2-25 0-38Z" fill="url(#middle)"/>
+  <path d="M64 80c7 8 11 15 11 22 0 8-5 13-11 13s-11-5-11-13c0-7 4-14 11-22Z" fill="url(#core)"/>
+  <path d="M46 52c-6 9-9 17-8 27" fill="none" stroke="#ffd08a" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+  <ellipse cx="58" cy="30" rx="4" ry="9" transform="rotate(-18 58 30)" fill="#fff" opacity=".45"/>
+</svg>

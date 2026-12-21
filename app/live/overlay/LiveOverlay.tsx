@@ -6,7 +6,8 @@ import LiveModerationPanel from '../../../components/live-social/LiveModerationP
 import LiveProfileCard from '../../../components/live-social/LiveProfileCard';
 import LiveShareButton from '../../../components/live-social/LiveShareButton';
 import { useLiveProfile } from '../../../components/live-social/useLiveProfile';
-import GiftAnimationLayer from './GiftAnimationLayer';
+import { LIVE_REACTION_SET, canonicalReaction, reactionArt, type LiveReactionKey } from '../../../lib/live/reactions';
+import GiftAnimationLayer, { type GiftAnimationHandle } from './GiftAnimationLayer';
 import LiveActionRail, { RailButton, RailLink, railItemClassName } from './LiveActionRail';
 import LiveChatOverlay, { chatAccessoryClassName, chatNoticeClassName } from './LiveChatOverlay';
 import LiveCreatorBadge from './LiveCreatorBadge';
@@ -19,17 +20,8 @@ import styles from './LiveOverlay.module.css';
 
 type Bundle = { id: string; name: string; totalCoins: number; priceCents: number; currency: string; bonusCoins: number };
 type WalletSnapshot = { balance: number; frozen: boolean; canPurchase: boolean; purchasesEnabled: boolean; purchaseMessage?: string };
-type ReactionName = 'like' | 'heart' | 'fire' | 'clap' | 'wow';
 type Sheet = { kind: 'creator' } | { kind: 'viewer'; handle: string } | { kind: 'moderation' };
 type TapHeart = { id: string; x: number; y: number; tilt: number };
-
-const REACTIONS: { name: ReactionName; glyph: string; label: string }[] = [
-  { name: 'like', glyph: '👍', label: 'Like' },
-  { name: 'heart', glyph: '❤', label: 'Heart' },
-  { name: 'fire', glyph: '🔥', label: 'Fire' },
-  { name: 'clap', glyph: '👏', label: 'Clap' },
-  { name: 'wow', glyph: '🤯', label: 'Wow' },
-];
 
 const COMBO_STEPS = [1, 2, 3, 5] as const;
 const STATUS_MS = 5_000;
@@ -107,6 +99,7 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
   const [coinsError, setCoinsError] = useState('');
   const combo = useRef<{ giftId: string; comboId: string; count: number; expires: number } | null>(null);
   const reactionInFlight = useRef(false);
+  const animations = useRef<GiftAnimationHandle>(null);
 
   useEffect(() => {
     if (!status) return;
@@ -224,15 +217,22 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     }
   }, [busy, composer, refresh]);
 
-  /* Reactions are sent one at a time; a tap while one is on its way still shows its heart but is not sent again. */
-  const sendReaction = useCallback(async (reaction: ReactionName) => {
-    if (!feed.live || reactionInFlight.current) return;
+  /* Every tap floats at once (GiftAnimationLayer), and its copy from the next feed poll is skipped. Reactions are sent
+     one at a time; a tap while one is on its way still floats and shows its heart but is not sent again. */
+  const sendReaction = useCallback(async (reaction: LiveReactionKey) => {
+    if (!feed.live) return;
+    const sending = !reactionInFlight.current;
+    const own = animations.current?.launchOwn(reaction, sending);
+    if (!sending) return;
     reactionInFlight.current = true;
     try {
       const response = await fetch('/api/live/reactions', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reaction, clientRequestId: requestId() }) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Reaction was not sent'));
+      const result = await response.json().catch(() => null) as { accepted?: unknown } | null;
+      own?.settle(result?.accepted !== false);
       void refresh();
     } catch (cause) {
+      own?.settle(false);
       setStatus(cause instanceof Error ? cause.message : 'Reaction was not sent.');
     } finally {
       reactionInFlight.current = false;
@@ -335,7 +335,8 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const reactionCounts = useMemo(() => feed.reactions.reduce<Record<string, number>>((counts, reaction) => {
-    counts[reaction.reaction] = (counts[reaction.reaction] || 0) + 1;
+    const key = canonicalReaction(reaction.reaction);
+    counts[key] = (counts[key] || 0) + 1;
     return counts;
   }, {}), [feed.reactions]);
   const walletNotice = wallet?.purchaseMessage || walletMessage;
@@ -344,8 +345,8 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
   const shownViewers = viewerCount ?? (loaded ? feed.viewerCount : null);
 
   return <div className={styles.root} ref={rootRef} aria-label="Live engagement overlay">
-    {feed.live ? <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
-    <div className={styles.tapHearts} aria-hidden="true">{tapHearts.map(heart => <span key={heart.id} style={{ left: heart.x, top: heart.y, '--tap-tilt': `${heart.tilt}deg` } as CSSProperties}>❤</span>)}</div>
+    {feed.live ? <GiftAnimationLayer ref={animations} gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
+    <div className={styles.tapHearts} aria-hidden="true">{tapHearts.map(heart => <span key={heart.id} style={{ left: heart.x, top: heart.y, '--tap-tilt': `${heart.tilt}deg` } as CSSProperties}><img src={reactionArt('heart').asset} alt="" draggable={false} /></span>)}</div>
 
     <LiveCreatorBadge handle={creatorHandle} fallbackName={fallbackName} profile={creatorProfile} reconnecting={reconnecting} viewerCount={shownViewers} topSupporter={feed.supporters[0] ?? null} onOpenProfile={() => setSheet({ kind: 'creator' })} />
 
@@ -357,7 +358,7 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
         onAuthor={author => setSheet({ kind: 'viewer', handle: author })}
         composer={{ value: composer, onChange: setComposer, onSubmit: sendChat, placeholder: 'Say something…', label: 'Live chat message', sending: busy === 'chat' }}
         notice={notice ? <p className={chatNoticeClassName} role="status">{notice}</p> : null}
-        above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{REACTIONS.map(reaction => <button type="button" key={reaction.name} onClick={() => void sendReaction(reaction.name)} aria-label={`Send ${reaction.label} reaction`}>{reaction.glyph}{reactionCounts[reaction.name] ? <span>{reactionCounts[reaction.name]}</span> : null}</button>)}</div> : null}
+        above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{LIVE_REACTION_SET.map(reaction => <button type="button" key={reaction.key} onClick={() => void sendReaction(reaction.key)} aria-label={`Send ${reaction.label} reaction`}><img src={reaction.asset} alt="" draggable={false} />{reactionCounts[reaction.key] ? <span>{reactionCounts[reaction.key]}</span> : null}</button>)}</div> : null}
         accessory={<button className={chatAccessoryClassName} type="button" onClick={() => setPickerOpen(current => !current)} aria-expanded={pickerOpen} aria-controls="live-reaction-picker" aria-label="More reactions"><SmilePlus size={17} aria-hidden="true" /></button>}
       />
       : <p className={`${styles.chat} ${styles.chatPending}`} role="status">{feedError ? `Live chat is unavailable: ${feedError}` : 'Connecting to live chat…'}</p>}

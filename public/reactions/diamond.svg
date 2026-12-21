@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Diamond">
+  <defs>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9fbff"/>
+      <stop offset="1" stop-color="#7fd8ff"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5cc8ff"/>
+      <stop offset="1" stop-color="#1a6fd6"/>
+    </linearGradient>
+    <linearGradient id="right" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3fa8f5"/>
+      <stop offset="1" stop-color="#0d3f99"/>
+    </linearGradient>
+    <linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a8ecff"/>
+      <stop offset="1" stop-color="#2a86e6"/>
+    </linearGradient>
+  </defs>
+  <path d="M34 22h60l24 28-54 64L10 50Z" fill="#0d3f99"/>
+  <path d="M34 22h60L80 50H48Z" fill="url(#top)"/>
+  <path d="M34 22 48 50H10Z" fill="#bff0ff"/>
+  <path d="M94 22l24 28H80Z" fill="#8fdcff"/>
+  <path d="M10 50h38l16 64Z" fill="url(#left)"/>
+  <path d="M48 50h32l-16 64Z" fill="url(#mid)"/>
+  <path d="M80 50h38L64 114Z" fill="url(#right)"/>
+  <path d="M34 22h60l24 28-54 64L10 50Z" fill="none" stroke="#e9fbff" stroke-width="2.5" stroke-linejoin="round" opacity=".8"/>
+  <path d="M44 28h22l-6 14H50Z" fill="#fff" opacity=".7"/>
+  <path d="M104 10l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#fff"/>
+  <path d="M20 84l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#e9fbff"/>
+</svg>

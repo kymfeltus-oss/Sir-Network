@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Crown">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3a6"/>
+      <stop offset=".35" stop-color="#ffd23f"/>
+      <stop offset=".75" stop-color="#e79a17"/>
+      <stop offset="1" stop-color="#a8600a"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe066"/>
+      <stop offset=".5" stop-color="#f0a91c"/>
+      <stop offset="1" stop-color="#9c5508"/>
+    </linearGradient>
+    <radialGradient id="ball" cx="35%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset=".5" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#b86d0c"/>
+    </radialGradient>
+    <radialGradient id="ruby" cx="35%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#ffb3c6"/>
+      <stop offset=".45" stop-color="#ff2d5e"/>
+      <stop offset="1" stop-color="#8a0627"/>
+    </radialGradient>
+    <radialGradient id="sapphire" cx="35%" cy="30%" r="70%">
+      <stop offset="0" stop-color="#d6f6ff"/>
+      <stop offset=".45" stop-color="#36b8ff"/>
+      <stop offset="1" stop-color="#0b4f9e"/>
+    </radialGradient>
+  </defs>
+  <path d="M16 88 10 34l30 26 24-38 24 38 30-26-6 54Z" fill="url(#gold)" stroke="#a8600a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M22 80 18 46l22 19M64 30l20 32M106 46l-4 34" fill="none" stroke="#fff6c2" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+  <rect x="14" y="84" width="100" height="26" rx="8" fill="url(#band)" stroke="#9c5508" stroke-width="2"/>
+  <rect x="20" y="88" width="88" height="6" rx="3" fill="#fff6c2" opacity=".55"/>
+  <circle cx="10" cy="32" r="8" fill="url(#ball)"/>
+  <circle cx="64" cy="18" r="9" fill="url(#ball)"/>
+  <circle cx="118" cy="32" r="8" fill="url(#ball)"/>
+  <circle cx="40" cy="98" r="7" fill="url(#ruby)"/>
+  <circle cx="64" cy="98" r="8" fill="url(#sapphire)"/>
+  <circle cx="88" cy="98" r="7" fill="url(#ruby)"/>
+  <circle cx="61" cy="95" r="2.5" fill="#fff" opacity=".85"/>
+  <circle cx="38" cy="96" r="2" fill="#fff" opacity=".8"/>
+  <circle cx="86" cy="96" r="2" fill="#fff" opacity=".8"/>
+</svg>

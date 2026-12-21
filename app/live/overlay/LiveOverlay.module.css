@@ -22,14 +22,17 @@
 
 .chatPending { margin: 0; padding: 7px 11px; width: fit-content; max-width: min(340px, calc(100% - 96px)); border-radius: 999px; background: rgb(8 8 10 / 70%); color: rgb(255 255 255 / 80%); font-size: 12px; }
 
-.picker { display: flex; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border-radius: 999px; background: rgb(8 8 10 / 76%); backdrop-filter: blur(8px); }
-.picker button { display: inline-flex; align-items: center; gap: 2px; min-width: 40px; min-height: 40px; justify-content: center; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; font: inherit; font-size: 20px; }
+.picker { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 4px; border-radius: 999px; background: rgb(8 8 10 / 76%); backdrop-filter: blur(8px); }
+.picker button { display: inline-flex; align-items: center; gap: 2px; min-width: 38px; min-height: 40px; justify-content: center; padding: 0 5px; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; font: inherit; font-size: 20px; }
 .picker button:hover, .picker button:focus-visible { background: rgb(216 250 130 / 18%); outline: none; }
 .picker button span { color: var(--citron); font-size: 10px; font-weight: 800; }
+/* 3D reaction art (public/reactions), on a transparent background. */
+.picker img { display: block; width: 28px; height: 28px; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); user-select: none; }
 
 /* Double-tap hearts, where the stage was tapped. */
+.tapHearts img { display: block; width: 74px; height: 74px; user-select: none; }
 .tapHearts { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
-.tapHearts span { position: absolute; color: #ff4f7b; font-size: 74px; line-height: 1; filter: drop-shadow(0 6px 14px rgb(0 0 0 / 45%)); transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)); animation: tap-heart .9s ease-out both; }
+.tapHearts span { position: absolute; line-height: 0; filter: drop-shadow(0 6px 14px rgb(0 0 0 / 45%)); transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)); animation: tap-heart .9s ease-out both; }
 
 .backdrop { position: absolute; inset: 0; z-index: 20; display: grid; place-items: end center; padding: max(14px, env(safe-area-inset-bottom)) 14px; background: rgb(0 0 0 / 58%); pointer-events: auto; }
 .sheet { display: grid; gap: 10px; width: min(420px, 100%); max-height: min(78dvh, 640px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 18px; background: #151517f5; box-shadow: 0 22px 70px rgb(0 0 0 / 50%); }
@@ -93,7 +96,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 .visual.combo .visualAsset { width: 58px; height: 58px; }
 
 /* Floating reactions: a TikTok-style stream rising from the right-side reaction cluster, just left of the action
-   rail's Like button. Bare emoji, no box. The outer element rises, pops in and fades out; the glyph inside sways in
+   rail's Like button. 3D reaction art (public/reactions), no box. The outer element rises, pops in and fades out; the glyph inside sways in
    an S-curve and tilts. Per-reaction values (--r-*) are set in GiftAnimationLayer. */
 .heart {
   position: absolute;
@@ -109,9 +112,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   border: none;
   box-shadow: none;
   outline: none;
-  color: #ff4f7b;
-  font-size: 42px;
-  line-height: 1;
+  line-height: 0;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
   pointer-events: none;
   animation:
@@ -126,8 +127,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   border: none;
   box-shadow: none;
   outline: none;
-  font-size: 42px;
-  line-height: 1;
+  line-height: 0;
   animation: reaction-sway var(--r-dur, 2.8s) ease-in-out var(--gift-delay, 0ms) both;
 }
 
@@ -149,8 +149,8 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 .wearable[data-mode='hero'] .wearableAsset { filter: drop-shadow(0 0 22px rgb(255 216 77 / 55%)) drop-shadow(0 6px 14px rgb(0 0 0 / 40%)); }
 .wearableOut .wearableAsset { opacity: 0; }
 
-/* Custom reaction graphics, if a reaction ever uses an image instead of an emoji. */
-.heartGlyph img { display: block; width: 44px; height: 44px; object-fit: contain; }
+/* The reaction art inside each floating reaction. */
+.heartGlyph img { display: block; width: 44px; height: 44px; object-fit: contain; user-select: none; }
 
 .centerBurst {
   position: absolute;

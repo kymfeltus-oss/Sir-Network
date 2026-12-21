@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbGet, dbRun } from "@/lib/db";
+import { ACCEPTED_LIVE_REACTIONS } from "@/lib/live/reactions";
 import { getActiveLiveSession, publishLiveEvent, LiveSessionError } from "@/lib/live/session";
 
-export const LIVE_REACTIONS = ["like", "heart", "fire", "clap", "wow"] as const;
+/* The current reaction set plus the earlier keys older clients still send (lib/live/reactions.ts). */
+export const LIVE_REACTIONS = ACCEPTED_LIVE_REACTIONS;
 export type LiveReaction = (typeof LIVE_REACTIONS)[number];
 
 export async function recordLiveReaction(userId: number, value: unknown, requestIdValue: unknown) {

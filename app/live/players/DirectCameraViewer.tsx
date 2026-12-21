@@ -194,10 +194,8 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
       if (cancelled) return;
       const current = attempt;
       if (current) {
-        const controller = new AbortController();
-        const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
         try {
-          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { cache: "no-store", signal: controller.signal });
+          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { cache: "no-store" });
           if (response.status !== lastPollStatus) { lastPollStatus = response.status; log("signal-poll-status", { status: response.status }); }
           // 403: the server no longer accepts this camera channel (broadcast ended or camera stopped). Ask the page to
           // recheck live status now rather than at its next 30-second refresh; if it is still live, nothing changes.
@@ -213,8 +211,6 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
         } catch {
           if (lastPollStatus !== -1) { lastPollStatus = -1; log("signal-poll-error"); }
           if (!cancelled && !mediaConnected) show("reconnecting");
-        } finally {
-          window.clearTimeout(abortTimer);
         }
       }
       if (!cancelled) pollTimer = window.setTimeout(() => void poll(), mediaConnected ? 3000 : 1000);

@@ -26,7 +26,7 @@ let server;
 async function startLocalServer() {
   server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
     cwd: process.cwd(),
-    env: { ...process.env, SIR_TEST_BASE_URL: undefined },
+    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_TEST_BASE_URL: undefined },
     stdio: ['ignore', 'ignore', 'ignore']
   });
   for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -79,18 +79,27 @@ function assertPage(result, limit, label) {
 }
 
 async function register(suffix) {
+  const email = `sprint2-${suffix}-${runId}@example.test`;
   const result = await request('/api/register', {
     method: 'POST',
     body: {
-      email: `sprint2-${suffix}-${runId}@example.test`,
+      email,
       handle: `s2_${suffix}_${runId}`.slice(0, 30),
       name: `Sprint Two ${suffix}`,
-      password
+      password,
+      birthDate: '1990-01-01',
+      termsAccepted: true,
+      privacyAcknowledged: true
     }
   });
   assertStatus(result, 201, `register ${suffix}`);
-  assert.ok(result.cookie, `register ${suffix}: session cookie missing`);
-  return result.cookie;
+  assert.equal(result.json?.verificationRequired, true, `register ${suffix}: verification should be required`);
+  assert.equal(result.json?.email, email, `register ${suffix}: email should be echoed`);
+  assert.equal(result.cookie, '', `register ${suffix}: must not issue a session cookie`);
+  const login = await request('/api/login', { method: 'POST', body: { identifier: email, password } });
+  assertStatus(login, 200, `login ${suffix} after registration`);
+  assert.ok(login.cookie, `login ${suffix}: session cookie missing`);
+  return login.cookie;
 }
 
 if (managedServer) await startLocalServer();

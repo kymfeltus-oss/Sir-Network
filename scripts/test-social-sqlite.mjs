@@ -50,10 +50,27 @@ function assertStatus(result, status, label) {
 }
 
 async function register(label) {
-  const result = await request('/api/register', { method: 'POST', body: { email: `${label}-${runId}@example.test`, handle: `${label}_${runId}`.slice(0, 30), name: `Social ${label}`, password } });
+  const email = `${label}-${runId}@example.test`;
+  const result = await request('/api/register', {
+    method: 'POST',
+    body: {
+      email,
+      handle: `${label}_${runId}`.slice(0, 30),
+      name: `Social ${label}`,
+      password,
+      birthDate: '1990-01-01',
+      termsAccepted: true,
+      privacyAcknowledged: true
+    }
+  });
   assertStatus(result, 201, `register ${label}`);
-  assert.ok(result.cookie, `register ${label}: session cookie missing`);
-  return { cookie: result.cookie, user: result.json };
+  assert.equal(result.json?.verificationRequired, true, `register ${label}: verification should be required`);
+  assert.equal(result.json?.email, email, `register ${label}: email should be echoed`);
+  assert.equal(result.cookie, '', `register ${label}: must not issue a session cookie`);
+  const login = await request('/api/login', { method: 'POST', body: { identifier: email, password } });
+  assertStatus(login, 200, `login ${label} after registration`);
+  assert.ok(login.cookie, `login ${label}: session cookie missing`);
+  return { cookie: login.cookie, user: result.json.user };
 }
 
 async function startLocalServer() {
@@ -62,7 +79,7 @@ async function startLocalServer() {
   const command = win ? `""${process.execPath}" "${nextBin}" start --hostname 127.0.0.1 --port ${port}"` : '';
   server = spawn(win ? (process.env.ComSpec || 'cmd.exe') : process.execPath, win ? ['/d', '/c', command] : [nextBin, 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
     cwd: process.cwd(),
-    env: { ...process.env, SIR_DB: dbPath, DATABASE_URL: undefined, DATABASE_URL_DATABASE_URL: undefined, DATABASE_URL_POSTGRES_URL: undefined, POSTGRES_URL: undefined, VERCEL: undefined },
+    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_DB: dbPath, DATABASE_URL: undefined, DATABASE_URL_DATABASE_URL: undefined, DATABASE_URL_POSTGRES_URL: undefined, POSTGRES_URL: undefined, VERCEL: undefined, VERCEL_ENV: undefined },
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
     windowsVerbatimArguments: win

@@ -32,7 +32,7 @@ const migrated = new Set([
 
 const exact = {
   'GET /api/me': ['session required', 'users, channels, brands, sessions', 'sir_session cookie', '{user, channel, brand, onboarding_required, capabilities}; 401 when missing/invalid', 'public/index.html: refreshMe on boot'],
-  'POST /api/register': ['public', 'users, sessions, audit', '{email, handle, name, password}', 'user object; HttpOnly sir_session cookie', 'public/index.html: auth form'],
+  'POST /api/register': ['public', 'users, user_privacy_preferences, email_verification_tokens', '{email, handle, name, password, birthDate, termsAccepted, privacyAcknowledged; optional consent flags}', '201: {verificationRequired, email, user}; no session cookie until email verification; 503 when email delivery is unavailable', 'public/index.html: auth form'],
   'POST /api/login': ['public', 'users, sessions', '{email, password}', 'user object; HttpOnly sir_session cookie', 'public/index.html: auth form'],
   'POST /api/logout': ['session optional', 'sessions', 'empty JSON', '{ok:true}; expired HttpOnly cookie', 'public/index.html: logout action'],
   'PATCH /api/users/me/onboarding': ['session required', 'users, audit', '{display_name,bio,website_url,interests,role,complete}', '{user,onboarding_completed}', 'public/index.html: onboardingSave'],

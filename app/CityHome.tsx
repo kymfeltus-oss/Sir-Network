@@ -14,6 +14,12 @@ type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?
 type Channel = { id: number; name: string; handle: string; bio?: string; category?: string; followers?: number };
 type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string; playback_url?: string; poster_url?: string; source_type?: string };
 
+function isSpotlight(value: unknown): value is Spotlight {
+  if (!value || typeof value !== 'object') return false;
+  const mode = (value as Record<string, unknown>).mode;
+  return mode === 'live' || mode === 'catalog' || mode === 'offline' || mode === 'unavailable';
+}
+
 const socialViews = new Set(['feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels', 'circles', 'drafts', 'scheduling', 'polls']);
 const legacySocialViews: Record<string, string> = {
   all: 'feed', following: 'feed', trending: 'feed', tea: 'feed', saved: 'feed', reposts: 'feed', compose: 'feed', profile: 'feed',
@@ -90,18 +96,30 @@ export default function CityHome() {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/social/feed?view=all', { cache: 'no-store', credentials: 'include' })
-      .then(response => (response.ok ? response.json() : { items: [] }))
-      .then((body: { items?: FeedItem[] }) => { if (!cancelled) setLatest(body.items || []); })
-      .catch(() => { if (!cancelled) setLatest([]); });
-    fetch('/api/discovery', { cache: 'no-store', credentials: 'include' })
-      .then(response => (response.ok ? response.json() : { channels: [] }))
-      .then((body: { channels?: Channel[]; poll?: DiscoverPoll | null; founder?: ProfileSummary | null }) => {
-        if (cancelled) return;
-        setPoll(body.poll && body.poll.discover && Number(body.poll.id) > 0 ? body.poll : null);
-        setFounder(body.founder && body.founder.handle ? body.founder : null);
-        setChannels(body.channels || []);
+      .then(async response => {
+        if (!response.ok) throw new Error(`Social feed request failed (${response.status}).`);
+        return response.json() as Promise<{ items?: FeedItem[] }>;
       })
-      .catch(() => { if (!cancelled) setChannels([]); });
+      .then(body => {
+        if (cancelled || !Array.isArray(body.items)) return;
+        const items = body.items;
+        setLatest(current => current && current.length > 0 && items.length === 0 ? current : items);
+      })
+      .catch(() => { /* Keep the server-rendered or last successful feed visible. */ });
+    fetch('/api/discovery', { cache: 'no-store', credentials: 'include' })
+      .then(async response => {
+        if (!response.ok) throw new Error(`Discovery request failed (${response.status}).`);
+        return response.json() as Promise<{ channels?: Channel[]; poll?: DiscoverPoll | null; founder?: ProfileSummary | null }>;
+      })
+      .then(body => {
+        if (cancelled) return;
+        if (!Array.isArray(body.channels)) return;
+        const channels = body.channels;
+        if (Object.prototype.hasOwnProperty.call(body, 'poll')) setPoll(body.poll && body.poll.discover && Number(body.poll.id) > 0 ? body.poll : null);
+        if (Object.prototype.hasOwnProperty.call(body, 'founder')) setFounder(body.founder && body.founder.handle ? body.founder : null);
+        setChannels(current => current && current.length > 0 && channels.length === 0 ? current : channels);
+      })
+      .catch(() => { /* A transient discovery failure must not erase the rendered page. */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -109,9 +127,12 @@ export default function CityHome() {
   useEffect(() => {
     let cancelled = false;
     const load = () => fetch('/api/live/spotlight', { cache: 'no-store' })
-      .then(response => response.json().catch(() => ({ mode: 'unavailable' })))
-      .then((body: Spotlight) => { if (!cancelled) setSpotlight(body); })
-      .catch(() => { if (!cancelled) setSpotlight({ mode: 'unavailable' }); });
+      .then(async response => {
+        if (!response.ok) throw new Error(`Live spotlight request failed (${response.status}).`);
+        return response.json() as Promise<Spotlight>;
+      })
+      .then(body => { if (!cancelled && isSpotlight(body)) setSpotlight(body); })
+      .catch(() => { /* Keep the last known featured video/live state on a failed refresh. */ });
     void load();
     const id = window.setInterval(() => void load(), 30000);
     return () => { cancelled = true; window.clearInterval(id); };

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { dbGet, dbRun, ensureDatabaseSchema, type DbRow } from './db';
 
 export type UserRow = DbRow & {
@@ -18,10 +19,16 @@ export type UserRow = DbRow & {
   onboarding_completed: boolean | number;
   role: string;
   is_private?: boolean | number;
+  birth_year?: number | null;
+  email_verified_at?: number | null;
+  phone_number?: string | null;
+  phone_verified_at?: number | null;
 };
 
 export const SESSION_COOKIE = 'sir_session';
-export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
+export const SESSION_MAX_AGE = 60 * 15;
+export const REFRESH_COOKIE = 'sir_refresh';
+export const REFRESH_MAX_AGE = 60 * 60 * 24 * 30;
 const LOCAL_TEST_USER_EMAIL = 'local-test-admin@sir.local';
 const LOCAL_TEST_USER_HANDLE = 'local_test_admin';
 export const RESERVED_HANDLES = new Set(['post', 'profile', 'creator']);
@@ -43,7 +50,15 @@ export function hashPassword(password: string, salt = crypto.randomBytes(16).toS
   return `${salt}:${derived.toString('hex')}`;
 }
 
+/** New account passwords use bcrypt cost 12; the scrypt branch below remains for existing accounts. */
+export function hashModernPassword(password: string) {
+  return bcrypt.hashSync(password, 12);
+}
+
 export function verifyPassword(password: string, stored: string) {
+  if (/^\$2[aby]\$\d{2}\$/.test(String(stored || ''))) {
+    try { return bcrypt.compareSync(password, stored); } catch { return false; }
+  }
   const [salt, expectedHex] = String(stored || '').split(':');
   if (!salt || !expectedHex || !/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]+$/.test(expectedHex)) return false;
   const actual = crypto.scryptSync(password, Buffer.from(salt, 'hex'), expectedHex.length / 2, { N: 16_384, r: 8, p: 1 });
@@ -62,7 +77,15 @@ function parseCookies(header: string | null) {
 }
 
 export function requestSessionToken(request: Request) {
-  return parseCookies(request.headers.get('cookie')).get(SESSION_COOKIE) || '';
+  return requestCookie(request, SESSION_COOKIE);
+}
+
+export function requestRefreshToken(request: Request) {
+  return requestCookie(request, REFRESH_COOKIE);
+}
+
+export function requestCookie(request: Request, name: string) {
+  return parseCookies(request.headers.get('cookie')).get(name) || '';
 }
 
 function localAuthBypassEnabled(request: Request) {
@@ -82,16 +105,17 @@ function localAuthBypassEnabled(request: Request) {
 async function localTestUser() {
   const existing = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (existing) {
-    await dbRun('UPDATE users SET admin=TRUE,role=?,onboarding_completed=TRUE WHERE id=?', ['owner', existing.id]);
-    return { ...existing, admin: 1, role: 'owner', onboarding_completed: 1 };
+    await dbRun('UPDATE users SET admin=TRUE,role=?,onboarding_completed=TRUE,email_verified_at=COALESCE(email_verified_at,?) WHERE id=?', ['owner', now(), existing.id]);
+    return { ...existing, admin: 1, role: 'owner', onboarding_completed: 1, email_verified_at: existing.email_verified_at || now() };
   }
-  await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role) VALUES(?,?,?,?,?,TRUE,TRUE,?)', [
+  await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role,email_verified_at) VALUES(?,?,?,?,?,TRUE,TRUE,?,?)', [
     LOCAL_TEST_USER_EMAIL,
     LOCAL_TEST_USER_HANDLE,
     'Local Test Admin',
     hashPassword(crypto.randomBytes(32).toString('base64url')),
     now(),
-    'owner'
+    'owner',
+    now()
   ]);
   const created = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (!created) throw new Error('Local test user could not be created.');
@@ -101,11 +125,22 @@ async function localTestUser() {
 export async function currentUser(request: Request) {
   await ensureDatabaseSchema();
   const token = requestSessionToken(request);
+  const refreshToken = requestRefreshToken(request);
   const user = token ? await dbGet<UserRow>(
     'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',
     [hashSession(token), now()]
   ) : null;
-  if (user) return user;
+  if (user) {
+    if (refreshToken) await dbRun('UPDATE identity_sessions SET last_active_at=? WHERE refresh_token_hash=? AND is_revoked=FALSE', [now() * 1000, hashSession(refreshToken)]).catch(() => undefined);
+    return user;
+  }
+  if (refreshToken) {
+    const refreshUser = await dbGet<UserRow>(
+      'SELECT u.* FROM identity_sessions s JOIN identity_users iu ON iu.id=s.user_id JOIN users u ON u.id=iu.legacy_user_id WHERE s.refresh_token_hash=? AND s.is_revoked=FALSE AND s.expires_at>?',
+      [hashSession(refreshToken), now() * 1000]
+    );
+    if (refreshUser) return refreshUser;
+  }
   return localAuthBypassEnabled(request) ? localTestUser() : null;
 }
 
@@ -116,6 +151,7 @@ export function userOutput(user: UserRow | null) {
     handle: user.handle,
     name: user.name,
     email: user.email,
+    phone_number: user.phone_number || null,
     admin: Boolean(user.admin),
     bio: user.bio || '',
     interests: user.interests || '',
@@ -149,14 +185,26 @@ export async function createSession(userId: number) {
 export async function deleteSession(request: Request) {
   const token = requestSessionToken(request);
   if (token) await dbRun('DELETE FROM sessions WHERE token=?', [hashSession(token)]);
+  const refreshToken = requestRefreshToken(request);
+  if (refreshToken) await dbRun('UPDATE identity_sessions SET is_revoked=TRUE WHERE refresh_token_hash=?', [hashSession(refreshToken)]);
 }
 
 export function sessionCookie(token: string) {
   const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_MAX_AGE}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_MAX_AGE}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
 export function expiredSessionCookie() {
   const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
-  return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  return `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export function refreshCookie(token: string) {
+  const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
+  return `${REFRESH_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${REFRESH_MAX_AGE}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export function expiredRefreshCookie() {
+  const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
+  return `${REFRESH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }

@@ -11,8 +11,15 @@ export function useSirSession(): SirSession {
   const [session, setSession] = useState<SirSession>({ status: 'loading', user: null });
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/me', { credentials: 'include', cache: 'no-store' })
-      .then(async response => ({ ok: response.ok, body: await response.json().catch(() => null) as MeResponse | null }))
+    const readSession = async () => {
+      let response = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
+      if (response.status === 401) {
+        await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include', cache: 'no-store' }).catch(() => undefined);
+        response = await fetch('/api/me', { credentials: 'include', cache: 'no-store' });
+      }
+      return { ok: response.ok, body: await response.json().catch(() => null) as MeResponse | null };
+    };
+    readSession()
       .then(({ ok, body }) => {
         const user = ok && body?.user && Number.isSafeInteger(Number(body.user.id)) ? body.user : null;
         if (!cancelled) setSession(user ? { status: 'signed-in', user } : { status: 'signed-out', user: null });

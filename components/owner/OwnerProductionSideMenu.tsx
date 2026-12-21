@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer } from "lucide-react";
+import LogoutButton from "@/app/_sir/LogoutButton";
 
 const PRODUCTION_NAV_ITEMS = [
   {
@@ -114,6 +115,9 @@ export default function OwnerProductionSideMenu({ active }: OwnerProductionSideM
             </Link>
           );
         })}
+      </div>
+      <div className="mt-2 border-t border-white/10 pt-2 xl:mt-4">
+        <LogoutButton />
       </div>
     </nav>
   );

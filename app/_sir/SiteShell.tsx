@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SirIcon, type SirIconName } from './icons';
+import LogoutButton from './LogoutButton';
 import { canAdmin, type SirSession } from './session';
 import styles from './SiteShell.module.css';
 
@@ -35,16 +36,19 @@ export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = fal
           {accountInMenu ? null : <>
             <Link className={styles.wallet} href="/wallet">Wallet</Link>
             <Link className={styles.account} href={accountLink.href}>{accountLink.label}</Link>
+            {session.user ? <Link className={styles.accountCenter} href="/account?mode=settings" aria-label="Open Accounts Center">Settings</Link> : null}
             <Link className={styles.profileAsset} href={accountLink.href} aria-label={session.user ? `Open ${session.user.handle} profile` : 'Sign in'}>
               <img src="/assets/sir-network-gold-crown-logo.png" alt="" />
             </Link>
           </>}
+          {session.user && !accountInMenu ? <LogoutButton /> : null}
           {menuLinks?.length ? (
             <details className={styles.menu}>
               <summary className={`${styles.iconbtn} ${styles.menuToggle}`} aria-label={menuLabel} title={menuLabel}>☰</summary>
               <div className={styles.menuPanel}>
                 <span className={styles.menuTitle}>{menuLabel}</span>
                 {menuLinks.map(item => <Link key={item.href} href={item.href} aria-current={item.active ? 'page' : undefined}>{item.label}</Link>)}
+                {session.user && accountInMenu ? <LogoutButton /> : null}
               </div>
             </details>
           ) : <Link className={`${styles.iconbtn} ${styles.menuToggle}`} href="/#network" aria-label="Explore all network pages" title="Explore all network pages">☰</Link>}

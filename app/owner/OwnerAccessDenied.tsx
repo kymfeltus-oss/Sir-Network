@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useSirSession } from "../_sir/session";
 import { SiteHeader } from "../_sir/SiteShell";
@@ -11,7 +10,6 @@ const OWNER_LOGIN = "/account?mode=login&returnTo=%2Fowner%2Fcockpit";
 
 /** Shown instead of a production page when the signed-in account has no production access (requireOwner → 403). */
 export default function OwnerAccessDenied({ handle }: { handle: string }) {
-  const router = useRouter();
   const session = useSirSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,9 +18,9 @@ export default function OwnerAccessDenied({ handle }: { handle: string }) {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/logout", { method: "POST", credentials: "include" });
+      const response = await fetch("/api/logout", { method: "POST", credentials: "include", headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error(`Sign-out failed (${response.status}).`);
-      router.replace(OWNER_LOGIN);
+      window.location.assign(OWNER_LOGIN);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign-out failed.");
       setBusy(false);

@@ -1,0 +1,71 @@
+.page { min-height: 100vh; background: var(--district); color: var(--paper); }
+.wrap { width: min(1120px, 100%); margin: 0 auto; padding: 24px 18px calc(110px + env(safe-area-inset-bottom, 0px)); }
+.topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; color: #b8b8b9; font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.topline a { color: var(--paper); text-decoration: none; }
+.topline a:hover { color: var(--citron); }
+.layout { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(0, 1.3fr); gap: 18px; align-items: start; }
+.rail, .panel { border: 1px solid #3b3b3d; background: #171719; }
+.rail { display: grid; gap: 18px; padding: 20px; position: sticky; top: 18px; }
+.eyebrow { color: var(--citron); font-size: 10px; font-weight: 850; letter-spacing: .15em; text-transform: uppercase; }
+.rail h1, .panel h2 { margin: 0; letter-spacing: -.04em; }
+.rail h1 { font-size: clamp(30px, 4vw, 50px); line-height: .95; }
+.rail p, .panel p { color: #bcbcbc; font-size: 13px; line-height: 1.45; }
+.profileCard { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 12px; border: 1px solid #3f3f42; background: #202022; }
+.avatar { display: grid; place-items: center; width: 56px; height: 56px; overflow: hidden; border-radius: 50%; background: #0d0d0e; color: var(--citron); font-weight: 900; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profileCard b, .profileCard small { display: block; }
+.profileCard small { margin-top: 4px; color: #aaa; }
+.link { color: var(--citron); font-size: 12px; font-weight: 800; text-decoration: underline; }
+.stack { display: grid; gap: 12px; }
+.panel { display: grid; gap: 18px; padding: clamp(18px, 3vw, 30px); }
+.panel h2 { font-size: clamp(25px, 4vw, 38px); }
+.section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid #38383a; }
+.section:first-of-type { padding-top: 0; border-top: 0; }
+.sectionHeader { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.sectionHeader h3 { margin: 0; font-size: 17px; }
+.sectionHeader span { color: #999; font-size: 11px; }
+.formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.formGrid label, .full label { display: grid; gap: 6px; color: #ddd; font-size: 12px; font-weight: 750; }
+.full { display: grid; gap: 12px; }
+.formGrid input, .formGrid textarea, .formGrid select, .full input, .full textarea, .full select { width: 100%; min-width: 0; min-height: 44px; padding: 11px 12px; border: 1px solid #555; border-radius: 3px; background: #101011; color: var(--paper); font: inherit; }
+.formGrid textarea, .full textarea { min-height: 85px; resize: vertical; }
+.formGrid input:focus-visible, .formGrid textarea:focus-visible, .formGrid select:focus-visible, .full input:focus-visible, .full textarea:focus-visible, .full select:focus-visible, button:focus-visible { outline: 3px solid var(--citron); outline-offset: 2px; }
+.count { color: #999; font-size: 11px; font-weight: 500; text-align: right; }
+.buttonRow { display: flex; flex-wrap: wrap; gap: 9px; }
+.button, .dangerButton, .profileButton { min-height: 42px; padding: 10px 14px; border: 1px solid #68686b; border-radius: 999px; background: transparent; color: var(--paper); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.button:hover, .profileButton:hover { border-color: var(--citron); color: var(--citron); }
+.buttonPrimary { border-color: var(--citron); background: var(--citron); color: #111; }
+.buttonPrimary:hover { background: #ebffba; color: #111; }
+.dangerButton { border-color: #a64b61; color: #ff9bb3; }
+.dangerButton:hover { background: #5b1f30; }
+.profileList, .sessionList { display: grid; gap: 9px; }
+.profileButton { display: grid; grid-template-columns: 34px 1fr auto; gap: 9px; align-items: center; width: 100%; border-radius: 8px; text-align: left; }
+.profileButtonCurrent { border-color: var(--citron); }
+.miniAvatar { display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; border-radius: 50%; background: #0e0e0e; color: var(--citron); font-size: 12px; font-weight: 900; }
+.miniAvatar img { width: 100%; height: 100%; object-fit: cover; }
+.profileButton b, .profileButton small { display: block; }
+.profileButton small { margin-top: 3px; color: #aaa; font-size: 11px; }
+.currentTag { color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .1em; }
+.session { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 12px; border: 1px solid #373739; background: #202022; }
+.session strong, .session small { display: block; }
+.session small { margin-top: 4px; color: #aaa; line-height: 1.4; }
+.badge { display: inline-block; margin-left: 8px; padding: 4px 7px; border: 1px solid #6f7e43; border-radius: 999px; color: var(--citron); font-size: 9px; font-weight: 900; letter-spacing: .08em; }
+.switchRow { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px; border: 1px solid #373739; background: #202022; }
+.switchRow span { color: #aaa; font-size: 11px; line-height: 1.4; }
+.message, .error { margin: 0; padding: 10px 12px; font-size: 12px; line-height: 1.4; }
+.message { border-left: 3px solid var(--citron); background: #29321b; color: #e9ffc1; }
+.error { border-left: 3px solid #ff557d; background: #35121c; color: #ffb0c1; }
+.fileLabel { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 10px 14px; border: 1px dashed #68686b; border-radius: 999px; color: #ddd; font-size: 12px; font-weight: 800; cursor: pointer; }
+.fileLabel:hover { border-color: var(--citron); color: var(--citron); }
+.fileLabel input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.muted { margin: 0; color: #98989a; font-size: 11px; }
+
+@media (max-width: 760px) {
+  .wrap { padding: 15px 13px calc(105px + env(safe-area-inset-bottom, 0px)); }
+  .topline { align-items: flex-start; font-size: 9px; }
+  .layout { grid-template-columns: 1fr; }
+  .rail { position: static; }
+  .formGrid { grid-template-columns: 1fr; }
+  .session { grid-template-columns: 1fr; }
+  .session .dangerButton { justify-self: start; }
+}

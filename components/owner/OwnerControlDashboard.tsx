@@ -24,7 +24,7 @@ type OwnerControlDashboardProps = {
 
 const STATUS_COLORS: Record<string, string> = {
   idle: "text-white/60",
-  scheduled: "text-brand-blue",
+  scheduled: "text-citron",
   preshow: "text-amber-300",
   live: "text-emerald-400",
   ended: "text-white/50",
@@ -35,7 +35,7 @@ const STATUS_COLORS: Record<string, string> = {
   ending: "text-amber-300",
   error: "text-red-400",
   unconfigured: "text-white/50",
-  ready: "text-brand-blue",
+  ready: "text-citron",
   playback_pending: "text-amber-300",
 };
 
@@ -96,7 +96,7 @@ function LaneHealthCard({
   return (
     <div
       className={`rounded-lg border p-4 ${
-        isActive ? "border-brand-blue/50 bg-brand-blue/[0.06]" : "border-white/10 bg-white/[0.03]"
+        isActive ? "border-citron/50 bg-citron/[0.06]" : "border-white/10 bg-white/[0.03]"
       }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -162,7 +162,7 @@ export default function OwnerControlDashboard({
         <OwnerProductionSideMenu active="broadcast" />
         <div className="flex min-w-0 flex-col gap-6 p-1 sm:p-3 lg:p-6">
         <header className="border-b border-white/10 pb-4">
-          <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-brand-blue">
+          <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-citron">
             Owner Control
           </p>
           <h1 className="font-headline text-2xl uppercase tracking-[0.08em]">Broadcast Console</h1>
@@ -186,7 +186,7 @@ export default function OwnerControlDashboard({
         ) : null}
 
         {isDirectCameraMode ? (
-          <div className="rounded-lg border border-brand-blue/30 bg-brand-blue/[0.08] px-4 py-3 font-body text-sm text-brand-blue/90">
+          <div className="rounded-lg border border-citron/30 bg-citron/[0.08] px-4 py-3 font-body text-sm text-citron/90">
             Camera session detected. Keep the camera publisher open, then use <strong>Go Live (Camera)</strong> below.
             A message about Mux being unavailable is expected in this mode.
           </div>
@@ -237,7 +237,7 @@ export default function OwnerControlDashboard({
         </section>
 
         <section className="rounded-lg border border-white/15 bg-white/[0.02] p-4">
-          <h2 className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.18em] text-brand-blue">
+          <h2 className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.18em] text-citron">
             Dual-Ingest Hot Redundancy
           </h2>
           <p className="mt-2 font-body text-xs text-white/45">
@@ -413,7 +413,7 @@ export default function OwnerControlDashboard({
             type="button"
             disabled={actionPending}
             onClick={() => onPreflight?.("browser_camera")}
-            className="min-h-11 rounded-full border border-brand-blue/40 bg-brand-blue/[0.08] px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-brand-blue disabled:opacity-50"
+            className="min-h-11 rounded-full border border-citron/40 bg-citron/[0.08] px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-citron disabled:opacity-50"
           >
             Preflight Camera
           </button>
@@ -421,7 +421,7 @@ export default function OwnerControlDashboard({
             type="button"
             disabled={actionPending}
             onClick={() => onGoLive?.("external_hls")}
-            className="min-h-11 rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
+            className="min-h-11 rounded-full bg-citron px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
           >
             Go Live (HLS)
           </button>
@@ -429,7 +429,7 @@ export default function OwnerControlDashboard({
             type="button"
             disabled={actionPending}
             onClick={() => onGoLive?.("rtmp_encoder")}
-            className="min-h-11 rounded-full bg-brand-blue/80 px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
+            className="min-h-11 rounded-full bg-citron/80 px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
           >
             Go Live (RTMP)
           </button>

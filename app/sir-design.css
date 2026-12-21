@@ -1,6 +1,11 @@
 @import "tailwindcss/theme.css";
 @import "tailwindcss/utilities.css";
 
+/* The site's accent as Tailwind colours (bg-citron, text-citron, border-citron/40, ...), from --citron below. */
+@theme inline {
+  --color-citron: var(--citron);
+}
+
 /*
   SIR. NETWORK original design system.
   Tokens, type scale and primitives restored from the pre-integration shell

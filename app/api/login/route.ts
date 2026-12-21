@@ -8,7 +8,7 @@ import { challengeCodeHash, LOGIN_CHALLENGE_TTL_SECONDS, randomNumericCode } fro
 import { deliverVerificationCode, maskSignupContact, smsVerificationConfigured } from '@/lib/signup';
 import { hasTrustedDevice } from '@/lib/trusted-device';
 import { clearAuthRateLimit, enforceAuthRateLimit } from '@/lib/rate-limit';
-import { refreshCookieForUser } from '@/lib/session-security';
+import { ensureIdentityUserForLegacy, refreshCookieForUser } from '@/lib/session-security';
 
 export const runtime = 'nodejs';
 
@@ -65,7 +65,9 @@ export async function POST(request: Request) {
       const expires = Math.floor(Date.now() / 1000) + LOGIN_CHALLENGE_TTL_SECONDS;
       const contactTarget = channel === 'email' ? String(user.email || '') : channel === 'sms' ? String(user.phone_number || '') : null;
       const code = channel === 'email' || channel === 'sms' ? randomNumericCode() : '';
-      await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, user.id, contactTarget, channel, challengeCodeHash(challengeId, code || channel), 'login_2fa', 0, expires]);
+      // verification_challenges.user_id references identity_users(id), not users(id).
+      const identity = await ensureIdentityUserForLegacy(Number(user.id));
+      await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, identity.id, contactTarget, channel, challengeCodeHash(challengeId, code || channel), 'login_2fa', 0, expires]);
       try {
         if (channel === 'email' || channel === 'sms') await deliverVerificationCode(channel === 'sms' ? 'phone' : 'email', contactTarget || '', code);
       } catch (error) {

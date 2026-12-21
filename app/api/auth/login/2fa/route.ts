@@ -32,7 +32,8 @@ export async function POST(request: Request) {
     if (!challenge || challenge.consumed_at != null || Number(challenge.expires_at) <= Math.floor(Date.now() / 1000)) throw new ApiError('That security code expired. Start signing in again.', 410);
     enforceAuthRateLimit(request, 'login-2fa-account', String(challenge.user_id), 5);
     if (Number(challenge.attempts) >= LOGIN_CHALLENGE_MAX_ATTEMPTS) throw new ApiError('Too many incorrect attempts. Start signing in again.', 429);
-    const user = await dbGet<any>('SELECT * FROM users WHERE id=?', [challenge.user_id]);
+    // The challenge stores the identity id (identity_users.id); map it back to the legacy users row.
+    const user = await dbGet<any>('SELECT u.* FROM identity_users iu JOIN users u ON u.id=iu.legacy_user_id WHERE iu.id=?', [challenge.user_id]);
     if (!user) throw new ApiError('Account unavailable.', 404);
     const twoFactor = await dbGet<any>('SELECT * FROM user_two_factor WHERE user_id=?', [user.id]);
     let valid = false;

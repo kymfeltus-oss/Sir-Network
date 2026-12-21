@@ -4,6 +4,7 @@ import { hashModernPassword, isReservedHandle, now, createSession, sessionCookie
 import { ApiError } from '@/lib/http';
 import { savePrivacyChoices } from '@/lib/privacy';
 import { sendVerificationCodeEmail } from '@/lib/email-verification';
+import { ensureIdentityUserForLegacy } from '@/lib/session-security';
 
 export type SignupContactType = 'email' | 'phone';
 
@@ -216,8 +217,10 @@ export async function startRecovery(type: SignupContactType, contact: string) {
   const code = randomCode();
   const at = now();
   const expires = at + CODE_TTL_SECONDS;
+  // verification_challenges.user_id references identity_users(id), not users(id).
+  const identity = await ensureIdentityUserForLegacy(Number(user.id));
   await dbTransaction(async () => {
-    await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, user.id, normalized, type === 'email' ? 'email' : 'sms', codeHash(challengeId, code), 'password_reset', 0, expires]);
+    await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, identity.id, normalized, type === 'email' ? 'email' : 'sms', codeHash(challengeId, code), 'password_reset', 0, expires]);
     if (current) await dbRun('UPDATE signup_drafts SET challenge_id=?,status=?,code_sent_at=?,updated_at=?,expires_at=? WHERE id=?', [challengeId, 'contact', at, at, expires, id]);
     else await dbRun('INSERT INTO signup_drafts(id,contact_type,contact_target,email,phone_number,challenge_id,status,code_sent_at,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [id, type, normalized, type === 'email' ? normalized : null, type === 'phone' ? normalized : null, challengeId, 'contact', at, at, at, expires]);
   });

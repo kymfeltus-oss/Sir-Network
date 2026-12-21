@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from '@/app/_sir/SiteShell';
+import { useSirSession } from '@/app/_sir/session';
 import styles from './SocietyExperience.module.css';
 
 type Tier = 'visitor'|'free'|'socialite'|'premier'|'founder'|'admin';
@@ -15,7 +17,7 @@ type TierInfo = {id:number;title:string;description:string;tierRank:number;benef
 type Membership = {kind:'paid'|'free';tier:string;tierRank:number;status:string;billingInterval:string;currentPeriodEnd:number|null;cancelAtPeriodEnd:boolean;scheduledRank:number|null;scheduledAt:number|null;rssToken:string};
 type Collection = {id:number;slug:string;title:string;description:string;minTierRank:number;oneTimePriceCents:number|null;postCount:number;unlocked:boolean};
 type State = {
-  society:{id:number;name:string;description:string;ownerId:number;bannerUrl:string|null;avatarUrl:string|null;links:string[];creator:{name:string;handle:string}};
+  society:{id:number;name:string;description:string;ownerId:number;bannerUrl:string|null;avatarUrl:string|null;links:string[]};
   viewer:{signedIn:boolean;id:number|null;name:string;handle:string;avatar:string;tier:Tier;tierRank:number;isMember:boolean;realTier:Tier;realRank:number;viewAs:Tier|null;canViewAs:boolean;isCreator:boolean;isOwner:boolean};
   membership:Membership|null;
   checkoutReady:boolean;
@@ -44,9 +46,39 @@ const SIGN_IN='/account?mode=login&returnTo=%2Fsociety';
 const TABS:[string,string][]=[['home','Home'],['posts','Posts'],['collections','Collections'],['community','Community'],['live','Live'],['benefits','Benefits'],['messages','Messages'],['membership','Membership'],['notifications','Notifications']];
 /** Visitors see the front page, posts, collections and membership; members and the creator see every tab. */
 const VISITOR_TABS=['home','posts','collections','membership'];
-/** SIR artwork the front page uses until the creator uploads their own banner and profile photo. */
-const DEFAULT_BANNER='/assets/network.webp';
-const DEFAULT_AVATAR='/assets/founder.webp';
+/** Sir William's branding, which the front page uses until the creator uploads another banner or profile photo. */
+const DEFAULT_BANNER='/assets/society/sir-society-banner.webp';
+const DEFAULT_AVATAR='/assets/society/sir-william-profile.webp';
+/** The centre of the default banner (title, tagline and band), for phones, where the full 3:1 artwork is too small to read. */
+const DEFAULT_BANNER_MOBILE='/assets/society/sir-society-banner-mobile.webp';
+const BRAND_LOGO:SiteBrandLogo={src:'/assets/sir-network-gold-crown-logo.webp',width:1536,height:1024};
+const SOCIETY_MENU:SiteMenuItem[]=[
+  {href:'/',label:'Discover'},
+  {href:'/social?view=feed',label:'Feed'},
+  {href:'/live',label:'Live'},
+  {href:'/society',label:'Society',active:true},
+  {href:'/social?view=reels',label:'Reels'},
+  {href:'/social?view=stories',label:'Stories'},
+  {href:'/social?view=people',label:'People'}
+];
+const DEFAULT_BANNER_ALT='SIR Society by Sir William G. McCray III — exclusive content, members-only access, real conversations. The official membership community.';
+const DEFAULT_AVATAR_ALT='Sir William G. McCray III';
+
+/** For a row that scrolls sideways: whether there is more to scroll to at each edge, so the row can fade there and show it continues. */
+function useOverflowEdges<T extends HTMLElement>(deps:unknown[]){
+  const ref=useRef<T>(null);
+  const [edges,setEdges]=useState({start:false,end:false});
+  useEffect(()=>{
+    const el=ref.current;if(!el)return;
+    const check=()=>{const start=el.scrollLeft>2,end=el.scrollLeft+el.clientWidth<el.scrollWidth-2;setEdges(prev=>prev.start===start&&prev.end===end?prev:{start,end})};
+    check();el.addEventListener('scroll',check,{passive:true});
+    const watch=new ResizeObserver(check);watch.observe(el);
+    return()=>{el.removeEventListener('scroll',check);watch.disconnect()};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },deps);
+  return [ref,edges] as const;
+}
+
 const ROOMS=[{rank:1,slug:'socialites'},{rank:2,slug:'premier'},{rank:3,slug:'founders'}];
 const PERK_STATUS:Record<string,string>={pending:'Being prepared',in_progress:'In progress',shipped:'On its way',completed:'Delivered'};
 const NOTICE_TEXT:Record<string,string>={society_post:'published a new Society post',society_live:'updated who can join Society Live',message:'sent you a message',follow:'followed you',like:'liked your post',comment:'commented on your post',reply:'replied to you',mention:'mentioned you'};
@@ -90,6 +122,24 @@ export default function SocietyExperience(){
   const [thread,setThread]=useState<Thread|null>(null);
   const [peerId,setPeerId]=useState<number|null>(null);
   const [notices,setNotices]=useState<{id:number;kind:string;created:number;actor?:{name:string}}[]>([]);
+  // The same header, tab bar and footer as the rest of SIR. NETWORK.
+  const session=useSirSession();
+  const pageRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    // The Society tabs stick just under the site header, whose height changes with the screen size.
+    const page=pageRef.current, header=page?.querySelector('header');
+    if(!page||!header)return;
+    const measure=()=>page.style.setProperty('--site-header-h',`${Math.round(header.getBoundingClientRect().height)}px`);
+    measure();
+    const watch=new ResizeObserver(measure);watch.observe(header);
+    return()=>watch.disconnect();
+  },[Boolean(state)]);
+  const [tabRowRef,tabEdges]=useOverflowEdges<HTMLDivElement>([Boolean(state),viewAs]);
+  useEffect(()=>{
+    // Keep the open tab in view in the sideways-scrolling tab row.
+    const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:reduce?'auto':'smooth'});
+  },[tab,tabRowRef]);
 
   const viewHeader: Record<string, string> =viewAs?{'x-society-view-as':viewAs}:{};
   async function load(nextView=viewAs){
@@ -200,8 +250,13 @@ export default function SocietyExperience(){
     if(await mutate('threads',{channelSlug:room.slug,minTierRank:room.rank,title:threadForm.title,body:threadForm.body}))setThreadForm({minTierRank:room.rank,title:'',body:''});
   }
 
-  if(loading&&!state)return <main className={styles.loading}>Loading SIR. Society…</main>;
-  if(!state)return <main className={styles.loading}>{notice||'Sir Society is unavailable.'}</main>;
+  const shell=(body:ReactNode)=><div className={styles.page} ref={pageRef}>
+    <SiteHeader session={session} returnTo="/society" menuItems={SOCIETY_MENU} brandLogo={BRAND_LOGO} accountInMenu/>
+    {body}
+    <SiteNav active={null} session={session} returnTo="/society"/>
+  </div>;
+  if(loading&&!state)return shell(<main id="main" tabIndex={-1} className={styles.loading} aria-busy="true"><p role="status">Loading SIR. Society…</p></main>);
+  if(!state)return shell(<main id="main" tabIndex={-1} className={styles.loading}><div className={styles.loadError}><p role="alert">{notice||'SIR. Society could not load.'}</p><button type="button" onClick={()=>{setNotice('');void load()}}>Try again</button></div></main>);
 
   const names=namesFor(state);
   const roomLabel=(slug:string)=>{const room=ROOMS.find(r=>r.slug===slug);return room?`${names[room.rank]} room`:slug};
@@ -215,22 +270,15 @@ export default function SocietyExperience(){
   const isFree=member?.kind==='free';
   const levelName=rank>=99?'creator':rank===0&&state.viewer.isMember?'free member':names[Math.min(rank,3)];
   const joinFree=()=>act('free');
-  return <main className={styles.page}>
-    {state.viewer.canViewAs&&<div className={styles.testbar}><strong>OWNER TEST ACCESS</strong>{TIER_KEYS.map(t=><button key={t} className={tier===t?styles.activeTest:''} onClick={()=>selectViewAs(t)}>{t==='admin'?'Admin / Creator':t==='free'?'Free member':t[0].toUpperCase()+t.slice(1)}</button>)}</div>}
-
-    <header className={styles.topnav}>
-      <a href="/" className={styles.brand} aria-label="SIR. NETWORK home"><img src="/assets/sir-network-gold-crown-logo.webp" width={1536} height={1024} alt="SIR. NETWORK"/></a>
-      <nav aria-label="SIR. NETWORK">
-        <a href="/">Discover</a><a href="/live">Live</a><a href="/social">Social</a><a href="/wallet">Wallet</a>
-      </nav>
-      <a className={styles.profile} href={state.viewer.signedIn?'/social/profile':SIGN_IN}>{state.viewer.avatar?<img src={state.viewer.avatar} alt=""/>:<span>{state.viewer.name?.[0]||'S'}</span>}<b>{state.viewer.signedIn?state.viewer.name:'Sign in'}</b></a>
-    </header>
-    <nav className={styles.tabbar} aria-label="SIR. Society">{tabs.map(([key,label])=><button key={key} aria-current={tab===key?'page':undefined} className={tab===key?styles.tabOn:''} onClick={()=>go(key)}>{label}</button>)}</nav>
+  return shell(<>
+    <nav className={styles.tabbar} aria-label="SIR. Society"><div ref={tabRowRef} className={`${styles.tabRow} ${tabEdges.start?styles.fadeStart:''} ${tabEdges.end?styles.fadeEnd:''}`}>{tabs.map(([key,label])=><button key={key} aria-current={tab===key?'page':undefined} className={tab===key?styles.tabOn:''} onClick={()=>go(key)}>{label}</button>)}</div></nav>
+    <main id="main" tabIndex={-1} className={styles.main}>
+    {state.viewer.canViewAs&&<div className={styles.testbar} role="group" aria-label="Owner test access"><strong>OWNER TEST ACCESS</strong>{TIER_KEYS.map(t=><button key={t} className={tier===t?styles.activeTest:''} onClick={()=>selectViewAs(t)}>{t==='admin'?'Admin / Creator':t==='free'?'Free member':t[0].toUpperCase()+t.slice(1)}</button>)}</div>}
     {notice&&<div className={styles.notice} role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Dismiss">×</button></div>}
 
     {tab==='home'&&<SocietyHome state={state} names={names} go={go} viewAs={viewAs} setNotice={setNotice} onJoinFree={joinFree} onEditPage={()=>{setCreatorTab('page');go('creator')}}/>}
 
-    {tab==='posts'&&<section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Society Feed</p><h2>For your access.</h2></div></div><div className={styles.filters}>{['all','text','image','video','audio','poll','saved','pinned'].map(f=><button key={f} className={postFilter===f?styles.selected:''} onClick={()=>setPostFilter(f)}>{f}</button>)}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search posts…" aria-label="Search posts"/></div>{collectionId&&<button className={styles.back} onClick={()=>setCollectionId(null)}>← Back to all posts</button>}<div className={styles.feed}>{posts.length===0&&<p className={styles.empty}>{state.posts.length?'No posts match.':'No Society posts yet.'}</p>}{posts.map(p=>{const label=audience(names,p.minTierRank,p.membersOnly);const freeOnly=p.membersOnly&&p.minTierRank===0;return <article key={p.id} className={`${styles.post} ${p.isPinned?styles.pinned:''}`}><div className={styles.postHead}><div><b>SIR. Society</b><small>{new Date(p.created*1000).toLocaleDateString()} • {p.type.toUpperCase()}</small></div><span>{label}</span></div>{p.unlocked&&p.hasMedia&&(p.type==='video'?<video controls playsInline src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:p.type==='audio'?<audio controls src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:<img src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`} alt=""/>)}<div className={styles.postBody}><h3>{p.title}</h3><p>{p.unlocked?p.body:p.teaser||(freeOnly?'This post is for Society members. Joining is free.':`This post is for ${label} members and up.`)}</p>{p.poll&&<Poll post={p} onVote={optionId=>mutate(`posts/${p.id}/vote`,{optionId})}/>}</div>{p.unlocked?<><div className={styles.postActions}><button className={p.likedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/like`,{}):location.assign(SIGN_IN)}>{p.likedByMe?'♥':'♡'} {p.likesCount}</button><button onClick={()=>setOpenComments(v=>({...v,[p.id]:!v[p.id]}))}>Comments {p.commentsCount}</button><button className={p.savedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/save`,{}):location.assign(SIGN_IN)}>{p.savedByMe?'Saved':'Save'}</button>{state.viewer.isCreator&&<><button onClick={()=>mutate(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))mutate(`posts/${p.id}`,{},'DELETE')}}>Delete</button></>}</div>{openComments[p.id]&&<div className={styles.comments}>{p.comments.map(c=><div key={c.id}><b>{c.author.name}</b><span>{c.author.tierRank>=1&&names[c.author.tierRank]}</span><p>{c.body}</p></div>)}{state.viewer.signedIn?<form onSubmit={e=>{e.preventDefault();mutate(`posts/${p.id}/comments`,{body:commentDraft[p.id]||''});setCommentDraft(v=>({...v,[p.id]:''}))}}><input value={commentDraft[p.id]||''} onChange={e=>setCommentDraft(v=>({...v,[p.id]:e.target.value}))} placeholder="Write a comment…" aria-label="Write a comment"/><button>Post</button></form>:<a className={styles.inlineLink} href={SIGN_IN}>Sign in to comment</a>}</div>}</>
+    {tab==='posts'&&<section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Society Feed</p><h2>For your access.</h2></div></div><div className={styles.filters}>{['all','text','image','video','audio','poll','saved','pinned'].map(f=><button key={f} className={postFilter===f?styles.selected:''} onClick={()=>setPostFilter(f)}>{f}</button>)}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search posts…" aria-label="Search posts"/></div>{collectionId&&<button className={styles.back} onClick={()=>setCollectionId(null)}>← Back to all posts</button>}<div className={styles.feed}>{posts.length===0&&<p className={styles.empty}>{state.posts.length?'No posts match.':'No Society posts yet.'}</p>}{posts.map(p=>{const label=audience(names,p.minTierRank,p.membersOnly);const freeOnly=p.membersOnly&&p.minTierRank===0;return <article key={p.id} className={`${styles.post} ${p.isPinned?styles.pinned:''}`}><div className={styles.postHead}><div><b>SIR. Society</b><small>{new Date(p.created*1000).toLocaleDateString()} • {p.type.toUpperCase()}</small></div><span>{label}</span></div>{p.unlocked&&p.hasMedia&&(p.type==='video'?<video controls playsInline preload="metadata" aria-label={p.title} src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:p.type==='audio'?<audio controls preload="none" aria-label={p.title} src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:<img src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`} alt={p.title} loading="lazy" decoding="async"/>)}<div className={styles.postBody}><h3>{p.title}</h3><p>{p.unlocked?p.body:p.teaser||(freeOnly?'This post is for Society members. Joining is free.':`This post is for ${label} members and up.`)}</p>{p.poll&&<Poll post={p} onVote={optionId=>mutate(`posts/${p.id}/vote`,{optionId})}/>}</div>{p.unlocked?<><div className={styles.postActions}><button className={p.likedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/like`,{}):location.assign(SIGN_IN)}>{p.likedByMe?'♥':'♡'} {p.likesCount}</button><button onClick={()=>setOpenComments(v=>({...v,[p.id]:!v[p.id]}))}>Comments {p.commentsCount}</button><button className={p.savedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/save`,{}):location.assign(SIGN_IN)}>{p.savedByMe?'Saved':'Save'}</button>{state.viewer.isCreator&&<><button onClick={()=>mutate(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))mutate(`posts/${p.id}`,{},'DELETE')}}>Delete</button></>}</div>{openComments[p.id]&&<div className={styles.comments}>{p.comments.map(c=><div key={c.id}><b>{c.author.name}</b><span>{c.author.tierRank>=1&&names[c.author.tierRank]}</span><p>{c.body}</p></div>)}{state.viewer.signedIn?<form onSubmit={e=>{e.preventDefault();mutate(`posts/${p.id}/comments`,{body:commentDraft[p.id]||''});setCommentDraft(v=>({...v,[p.id]:''}))}}><input value={commentDraft[p.id]||''} onChange={e=>setCommentDraft(v=>({...v,[p.id]:e.target.value}))} placeholder="Write a comment…" aria-label="Write a comment"/><button>Post</button></form>:<a className={styles.inlineLink} href={SIGN_IN}>Sign in to comment</a>}</div>}</>
       :freeOnly?<div className={styles.lock}><div><b>For Society members.</b><span>Join for free to read it.</span></div><div><button onClick={()=>state.viewer.signedIn?joinFree():location.assign(SIGN_IN)}>{state.viewer.signedIn?'Join for free':'Sign in to join'}</button></div></div>
       :<div className={styles.lock}><div><b>{label} access required.</b><span>{p.oneTimePriceCents?'Join that level, or buy this post once.':'Join that level to open it.'}</span></div><div>{p.oneTimePriceCents&&<button onClick={()=>checkout({mode:'unlock',unlockType:'post',targetId:p.id})}>Buy {money(p.oneTimePriceCents)}</button>}<button onClick={()=>go('membership')}>View levels</button></div></div>}</article>})}</div></section>}
 
@@ -260,7 +308,9 @@ export default function SocietyExperience(){
     {tab==='notifications'&&<section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Notifications</p><h2>Your updates.</h2></div></div>{!state.viewer.signedIn?<a className={styles.ctaLink} href={SIGN_IN}>Sign in to see notifications</a>:<div className={styles.notifications}>{notices.length===0&&<p className={styles.empty}>No notifications yet.</p>}{notices.map(n=><article key={n.id}><b>{n.actor?.name||'SIR. Society'}</b><p>{NOTICE_TEXT[n.kind]||n.kind.replace(/_/g,' ')}</p><small>{new Date(Number(n.created)*1000).toLocaleString()}</small></article>)}</div>}</section>}
 
     {tab==='creator'&&state.viewer.isCreator&&<CreatorStudio state={state} names={names} creatorTab={creatorTab} setCreatorTab={setCreatorTab} viewHeader={viewHeader} reload={()=>load()} setNotice={setNotice} onMessage={id=>{setTab('messages');openConversation(id);window.scrollTo({top:0})}}/>}
-  </main>
+    <SiteFooter className={styles.footer}/>
+    </main>
+  </>);
 }
 
 function Poll({post,onVote}:{post:Post;onVote:(id:number)=>void}){
@@ -495,6 +545,14 @@ function PostMedia({post,mediaUrl,large=false}:{post:Post;mediaUrl:(p:Post)=>str
 /** SIR. Society's front page: banner, profile, the way in, and the latest posts. Everything else is one tab away. */
 function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{state:State;names:Names;go:(key:string)=>void;viewAs:Tier|null;setNotice:(v:string)=>void;onJoinFree:()=>void;onEditPage:()=>void}){
   const [fullText,setFullText]=useState(false);
+  // "Read more" shows only when the two-line description is actually cut off at this screen width.
+  const descriptionRef=useRef<HTMLParagraphElement>(null);
+  const [descriptionCut,setDescriptionCut]=useState(false);
+  useEffect(()=>{
+    const el=descriptionRef.current;if(!el)return;
+    const check=()=>setDescriptionCut(el.scrollHeight>el.clientHeight+1);
+    check();const watch=new ResizeObserver(check);watch.observe(el);return()=>watch.disconnect();
+  },[state.society.description]);
   const [allLinks,setAllLinks]=useState(false);
   const {society,viewer,live}=state;
   const featured=state.posts.find(p=>p.isPinned)??state.posts[0]??null;
@@ -503,7 +561,8 @@ function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{st
   const shownLinks=allLinks?links:links.slice(0,3);
   const mediaUrl=(p:Post)=>`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`;
   // The page shows what the viewer's level sees; the owner previewing another level ("View as") sees that level's page.
-  const creatorView=viewer.isCreator&&!viewer.viewAs;
+  // Picking Admin / Creator in the owner test bar is the creator's own view, the same as no preview.
+  const creatorView=viewer.isCreator&&(!viewer.viewAs||viewer.viewAs==='admin');
   const paid=!creatorView&&viewer.isMember&&viewer.tierRank>=1, free=!creatorView&&viewer.isMember&&viewer.tierRank===0;
   const join=()=>viewer.signedIn?onJoinFree():location.assign(SIGN_IN);
   const primary=creatorView?{label:'Edit page',run:onEditPage}:paid?{label:'Your membership',run:()=>go('membership')}:free?{label:'Upgrade',run:()=>go('membership')}:{label:'Join for free',run:join};
@@ -517,22 +576,26 @@ function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{st
   const unlock=(p:Post)=>p.membersOnly&&p.minTierRank===0?join():go('membership');
   return <>
     <section className={styles.creatorPage} aria-labelledby="society-name">
-      <div className={styles.banner}><img src={society.bannerUrl||DEFAULT_BANNER} alt="" fetchPriority="high"/></div>
+      {/* The banner sits in the page column at 3:1 so its lettering is never cropped; phones get a centred crop of the default artwork so the lettering stays readable. */}
+      <div className={`${styles.banner} ${society.bannerUrl?'':styles.bannerDefault}`}><picture>
+        {!society.bannerUrl&&<source media="(max-width: 767px)" srcSet={DEFAULT_BANNER_MOBILE} width={1030} height={667}/>}
+        <img className={styles.bannerImage} src={society.bannerUrl||DEFAULT_BANNER} width={2000} height={667} alt={society.bannerUrl?`${society.name} banner`:DEFAULT_BANNER_ALT} fetchPriority="high"/>
+      </picture></div>
       <div className={styles.profileInner}>
-        <div className={`${styles.avatar} ${live.isLive?styles.avatarLive:''}`}><img src={society.avatarUrl||DEFAULT_AVATAR} alt=""/>{live.isLive&&<span>LIVE</span>}</div>
+        <div className={`${styles.avatar} ${live.isLive?styles.avatarLive:''}`}><img src={society.avatarUrl||DEFAULT_AVATAR} width={148} height={148} alt={society.avatarUrl?`${society.name} profile photo`:DEFAULT_AVATAR_ALT}/>{live.isLive&&<span>LIVE</span>}</div>
+        <div className={styles.identity}>
+          <h1 id="society-name">{society.name}</h1>
+          {paid&&<p className={styles.memberChip}>You’re a {names[Math.min(viewer.tierRank,3)]}</p>}
+          {free&&<p className={styles.memberChip}>You’re a free member</p>}
+          {society.description&&<p ref={descriptionRef} className={fullText?styles.descriptionOpen:styles.description}>{society.description}</p>}
+          {(descriptionCut||fullText)&&<button type="button" className={styles.textButton} onClick={()=>setFullText(v=>!v)}>{fullText?'Show less':'Read more'}</button>}
+        </div>
         <div className={styles.profileActions}>
           <button type="button" className={styles.roundButton} onClick={share} aria-label="Share SIR. Society"><ShareIcon/></button>
           {(creatorView||(!paid&&!free))&&<button type="button" className={styles.pillDark} onClick={()=>go('membership')}>Membership options</button>}
           <button type="button" className={styles.pillLight} onClick={primary.run}>{primary.label}</button>
         </div>
-        <div className={styles.identity}>
-          <h1 id="society-name">{society.name}</h1>
-          {paid&&<p className={styles.memberChip}>You’re a {names[Math.min(viewer.tierRank,3)]}</p>}
-          {free&&<p className={styles.memberChip}>You’re a free member</p>}
-          {society.description&&<p className={fullText?styles.descriptionOpen:styles.description}>{society.description}</p>}
-          {society.description.length>150&&<button type="button" className={styles.textButton} onClick={()=>setFullText(v=>!v)}>{fullText?'Show less':'Read more'}</button>}
-          {links.length>0&&<div className={styles.socialLinks}>{shownLinks.map(l=><a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}{!allLinks&&links.length>3&&<button type="button" onClick={()=>setAllLinks(true)} aria-label={`Show ${links.length-3} more links`}>+{links.length-3}</button>}</div>}
-        </div>
+        {links.length>0&&<div className={styles.socialLinks}>{shownLinks.map(l=><a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}{!allLinks&&links.length>3&&<button type="button" onClick={()=>setAllLinks(true)} aria-label={`Show ${links.length-3} more links`}>+{links.length-3}</button>}</div>}
       </div>
     </section>
     <div className={styles.homeBody}>
@@ -608,10 +671,10 @@ function PageEditor({society,viewHeader,save,setNotice}:{society:State['society'
     <div className={styles.imageEditors}>
       <div><span className={styles.fieldLabel}>Banner</span><img className={styles.bannerPreview} src={society.bannerUrl||DEFAULT_BANNER} alt="Current banner"/>
         <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='banner'?'Uploading…':'Upload banner'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('banner',e.target.files?.[0]);e.target.value=''}}/></label>
-          {society.bannerUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('banner',()=>save({bannerMediaId:null}),'Banner set back to the SIR artwork.','The banner could not be changed.')}>Use SIR artwork</button>}</div></div>
+          {society.bannerUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('banner',()=>save({bannerMediaId:null}),'Banner set back to the default.','The banner could not be changed.')}>Use default banner</button>}</div></div>
       <div><span className={styles.fieldLabel}>Profile photo</span><img className={styles.avatarPreview} src={society.avatarUrl||DEFAULT_AVATAR} alt="Current profile photo"/>
         <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='avatar'?'Uploading…':'Upload photo'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('avatar',e.target.files?.[0]);e.target.value=''}}/></label>
-          {society.avatarUrl?.startsWith('/api/society/page/avatar')&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('avatar',()=>save({avatarMediaId:null}),'Profile photo set back to your SIR profile photo.','The photo could not be changed.')}>Use my profile photo</button>}</div></div>
+          {society.avatarUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('avatar',()=>save({avatarMediaId:null}),'Profile photo set back to the default.','The photo could not be changed.')}>Use default photo</button>}</div></div>
     </div>
     <form className={styles.pageForm} onSubmit={submit}>
       <label><span className={styles.fieldLabel}>Page name</span><input value={name} maxLength={60} required onChange={e=>setName(e.target.value)}/></label>

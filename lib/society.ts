@@ -974,13 +974,12 @@ export async function societyState(request:Request){
     };
   });
   const paidTiers=tiers.filter(t=>t.tierRank>=1);
-  const creator=await dbGet<DbRow>('SELECT name,handle,avatar_url FROM users WHERE id=?',[society.owner]);
   return {
     society:{id:society.id,slug:society.slug,name:society.name,description:society.description,ownerId:society.owner,
-      // Each upload gets its own address so a new image shows at once; with none set the page uses SIR artwork.
+      // Each upload gets its own address so a new image shows at once; with none set the page uses Sir William's branding.
       bannerUrl:society.banner_media_id?`/api/society/page/banner?v=${society.banner_media_id}`:null,
-      avatarUrl:society.avatar_media_id?`/api/society/page/avatar?v=${society.avatar_media_id}`:String(creator?.avatar_url||'')||null,
-      links:storedLinks(society.links),creator:{name:String(creator?.name||''),handle:String(creator?.handle||'')}},
+      avatarUrl:society.avatar_media_id?`/api/society/page/avatar?v=${society.avatar_media_id}`:null,
+      links:storedLinks(society.links)},
     viewer:{signedIn:Boolean(user),id:user?.id||null,name:user?.name||'',handle:user?.handle||'',avatar:user?.avatar_url||'',tier:context.tier,tierRank:context.tierRank,isMember:context.isMember,realTier:context.realTier,realRank:context.realRank,viewAs:context.viewAs,canViewAs:context.canViewAs,isCreator:context.isCreator,isOwner:context.isOwner},
     membership:membership&&context.kind!=='none'?{
       kind:context.kind,tier:String(membership.tier),tierRank:context.realRank,status:String(membership.status),

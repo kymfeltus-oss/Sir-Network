@@ -137,7 +137,7 @@ export type RtcLog = (event: string, data?: Record<string, unknown>) => void;
  * Temporary WebRTC diagnostics: logs to the console and, up to `remoteLimit` records per page, to the signaling
  * store under DIAGNOSTICS_TARGET so a two-device test can be read back from the server.
  */
-export function createRtcLogger(role: "publisher" | "viewer", clientId: () => string, post: (payload: DirectCameraSignal) => void, remoteLimit = 300): RtcLog {
+export function createRtcLogger(role: "publisher" | "viewer", clientId: () => string, post: (payload: DirectCameraSignal) => void, remoteLimit = 0): RtcLog {
   let sent = 0;
   return (event, data) => {
     console.info(`[sir-webrtc] ${role} ${event}`, data ?? {});

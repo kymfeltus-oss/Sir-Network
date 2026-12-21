@@ -12,6 +12,7 @@ import LiveGiftDrawer from './overlay/LiveGiftDrawer';
 import { useLiveFeed } from './overlay/useLiveFeed';
 import styles from './StreamerPov.module.css';
 import frameStyles from './StreamFrame.module.css';
+import { StreamBackdrop, useStreamOrientation } from './streamStage';
 import GraphicsRenderer from '../../components/graphics/GraphicsRenderer';
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from '../../lib/owner/graphics-data-plane';
 
@@ -35,6 +36,8 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const composerRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const orientation = useStreamOrientation(canvasRef, live);
 
   const sendChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -68,7 +71,8 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
       : null;
 
   return <main className={styles.pov} aria-label="Streamer point of view">
-    <div className={frameStyles.canvas}>
+    <div className={frameStyles.canvas} ref={canvasRef} data-orientation={orientation}>
+      <StreamBackdrop containerRef={canvasRef} className={frameStyles.backdrop} />
       <div className={frameStyles.video}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
       <div className={styles.videoShade} aria-hidden="true" />
     </div>

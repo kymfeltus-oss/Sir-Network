@@ -14,9 +14,16 @@
       <stop offset="0" stop-color="#bff0ff"/>
       <stop offset="1" stop-color="#2b9cf0"/>
     </linearGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/>
+      <feComposite in="SourceAlpha" in2="blur" operator="arithmetic" k2="1" k3="-1" result="edge"/>
+      <feFlood flood-color="#fff7c4" flood-opacity="0.85"/>
+      <feComposite in2="edge" operator="in" result="glow"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge>
+    </filter>
   </defs>
-  <circle cx="64" cy="64" r="52" fill="url(#face)"/>
-  <ellipse cx="48" cy="34" rx="20" ry="11" transform="rotate(-25 48 34)" fill="#fff" opacity=".55"/>
+  <circle cx="64" cy="64" r="52" fill="url(#face)" filter="url(#rim)"/>
+  <ellipse cx="46" cy="32" rx="20" ry="10" transform="rotate(-25 46 32)" fill="rgba(255, 255, 255, 0.55)"/>
   <path d="M30 50q10-12 22 0M76 50q10-12 22 0" fill="none" stroke="#5a2a08" stroke-width="6" stroke-linecap="round"/>
   <path d="M28 68h72q0 34-36 34T28 68Z" fill="url(#mouth)"/>
   <path d="M34 70h60q-2 8-6 10H40q-4-2-6-10Z" fill="#fff"/>

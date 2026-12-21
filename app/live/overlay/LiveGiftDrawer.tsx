@@ -2,6 +2,7 @@
 
 import { Coins, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { giftArtSource } from '../../../lib/monetization/giftArt';
 import { GIFT_QUANTITIES } from './giftTiers';
 import type { LiveGiftItem, Supporter } from './useLiveFeed';
 import styles from './LiveGiftDrawer.module.css';
@@ -16,10 +17,9 @@ export type CatalogGift = {
   tier: string;
 };
 
+/* Always an image: bundled art for Unicode gifts, else the gift's own image, else a generic gift box. */
 function CatalogAsset({ gift }: { gift: CatalogGift }) {
-  if (gift.assetType === 'unicode') return <span className={styles.giftAsset} aria-hidden="true">{gift.assetValue || gift.fallbackEmoji}</span>;
-  const source = gift.assetValue.startsWith('/') || gift.assetValue.startsWith('https://') ? gift.assetValue : '';
-  return source ? <img className={styles.giftAsset} src={source} alt="" /> : <span className={styles.giftAsset} aria-hidden="true">{gift.fallbackEmoji}</span>;
+  return <img className={styles.giftAsset} src={giftArtSource(gift.id, gift.assetType, gift.assetValue)} alt="" draggable={false} />;
 }
 
 /* Viewers only: the gift grid, quantity picker and wallet line. */

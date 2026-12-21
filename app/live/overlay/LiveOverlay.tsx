@@ -1,6 +1,6 @@
 'use client';
 
-import { Gift, Heart, MonitorPlay, Shield, SmilePlus, UserRound, X } from 'lucide-react';
+import { Gift, Heart, MonitorPlay, Shield, SmilePlus, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react';
 import LiveModerationPanel from '../../../components/live-social/LiveModerationPanel';
 import LiveProfileCard from '../../../components/live-social/LiveProfileCard';
@@ -30,6 +30,14 @@ const CONFIRM_MS = 4_000;
 const CHECKOUT_RETURN_PATH = '/live/stream';
 const LOGIN_HREF = `/account?mode=login&returnTo=${encodeURIComponent(CHECKOUT_RETURN_PATH)}`;
 const TAP_HEART_MS = 900;
+/* Floating reactions start this far above the Like button. */
+const REACTION_ORIGIN_GAP = 24;
+
+/* The picker's tap feedback: a 260ms spring, 0.82 -> 1.28 -> 1. */
+function springPop(element: Element | null) {
+  if (!element || typeof element.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  element.animate([{ transform: 'scale(0.82)' }, { transform: 'scale(1.28)', offset: 0.5 }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+}
 
 function nextCombo(current: { giftId: string; comboId: string; count: number; expires: number } | null, giftId: string, now: number) {
   const active = current?.giftId === giftId && current.expires > now;
@@ -239,6 +247,25 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
     }
   }, [feed.live, refresh]);
 
+  /* Tells GiftAnimationLayer where the Like button is, so reactions float up from just above it. */
+  useEffect(() => {
+    const root = rootRef.current;
+    const button = likeButtonRef.current;
+    if (!root || !button) return;
+    const place = () => {
+      const box = root.getBoundingClientRect();
+      const like = button.getBoundingClientRect();
+      if (!like.width) return;
+      root.style.setProperty('--reaction-origin-right', `${Math.round(box.right - (like.left + like.width / 2))}px`);
+      root.style.setProperty('--reaction-origin-bottom', `${Math.round(box.bottom - like.top + REACTION_ORIGIN_GAP)}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(root);
+    if (button.parentElement) observer.observe(button.parentElement);
+    return () => observer.disconnect();
+  }, []);
+
   const showTapHeart = useCallback((x: number, y: number) => {
     const heart = { id: requestId(), x, y, tilt: Math.round((Math.random() - 0.5) * 36) };
     setTapHearts(current => [...current, heart].slice(-12));
@@ -345,10 +372,10 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
   const shownViewers = viewerCount ?? (loaded ? feed.viewerCount : null);
 
   return <div className={styles.root} ref={rootRef} aria-label="Live engagement overlay">
-    {feed.live ? <GiftAnimationLayer ref={animations} gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
+    {feed.live ? <GiftAnimationLayer ref={animations} shakeRef={stageRef} gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
     <div className={styles.tapHearts} aria-hidden="true">{tapHearts.map(heart => <span key={heart.id} style={{ left: heart.x, top: heart.y, '--tap-tilt': `${heart.tilt}deg` } as CSSProperties}><img src={reactionArt('heart').asset} alt="" draggable={false} /></span>)}</div>
 
-    <LiveCreatorBadge handle={creatorHandle} fallbackName={fallbackName} profile={creatorProfile} reconnecting={reconnecting} viewerCount={shownViewers} topSupporter={feed.supporters[0] ?? null} onOpenProfile={() => setSheet({ kind: 'creator' })} />
+    <LiveCreatorBadge handle={creatorHandle} fallbackName={fallbackName} profile={creatorProfile} reconnecting={reconnecting} viewerCount={shownViewers} topSupporter={feed.supporters[0] ?? null} onOpenProfile={() => setSheet({ kind: 'creator' })} onExit={onExit} />
 
     {feed.live
       ? <LiveChatOverlay
@@ -358,7 +385,7 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
         onAuthor={author => setSheet({ kind: 'viewer', handle: author })}
         composer={{ value: composer, onChange: setComposer, onSubmit: sendChat, placeholder: 'Say something…', label: 'Live chat message', sending: busy === 'chat' }}
         notice={notice ? <p className={chatNoticeClassName} role="status">{notice}</p> : null}
-        above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{LIVE_REACTION_SET.map(reaction => <button type="button" key={reaction.key} onClick={() => void sendReaction(reaction.key)} aria-label={`Send ${reaction.label} reaction`}><img src={reaction.asset} alt="" draggable={false} />{reactionCounts[reaction.key] ? <span>{reactionCounts[reaction.key]}</span> : null}</button>)}</div> : null}
+        above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{LIVE_REACTION_SET.map(reaction => <button type="button" key={reaction.key} onClick={event => { springPop(event.currentTarget.querySelector('img')); void sendReaction(reaction.key); }} aria-label={`Send ${reaction.label} reaction`}><img src={reaction.asset} alt="" draggable={false} />{reactionCounts[reaction.key] ? <span>{reactionCounts[reaction.key]}</span> : null}</button>)}</div> : null}
         accessory={<button className={chatAccessoryClassName} type="button" onClick={() => setPickerOpen(current => !current)} aria-expanded={pickerOpen} aria-controls="live-reaction-picker" aria-label="More reactions"><SmilePlus size={17} aria-hidden="true" /></button>}
       />
       : <p className={`${styles.chat} ${styles.chatPending}`} role="status">{feedError ? `Live chat is unavailable: ${feedError}` : 'Connecting to live chat…'}</p>}
@@ -370,7 +397,6 @@ export default function LiveOverlay({ feedState, stageRef, creatorHandle, fallba
       <RailButton icon={UserRound} label="Profile" ariaLabel="Open the creator's profile" onClick={() => setSheet({ kind: 'creator' })} disabled={!creatorHandle} />
       {owner ? <RailButton icon={Shield} label="Moderate" ariaLabel="Open live chat moderation" onClick={() => setSheet({ kind: 'moderation' })} /> : null}
       {owner ? <RailLink icon={MonitorPlay} label="POV" href="/live/stream?mode=streamer" ariaLabel="Open Streamer POV" /> : null}
-      <RailButton icon={X} label="Close" ariaLabel="Leave the live stream and browse the Live Hub" onClick={onExit} />
     </LiveActionRail>
 
     {drawerOpen && feed.live ? <LiveGiftDrawer

@@ -15,6 +15,7 @@ import LiveOverlay from "./overlay/LiveOverlay";
 import { useCoinCheckoutReturn } from "./overlay/useCoinCheckoutReturn";
 import { useLiveFeed } from "./overlay/useLiveFeed";
 import StreamerPov from "./StreamerPov";
+import { StreamBackdrop, useStreamOrientation } from "./streamStage";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
 
@@ -125,6 +126,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   // One feed for the room: the overlay renders it and the room checks it against the status read above.
   // Streamer POV reads its own feed, so the room does not poll a second copy while it is open.
   const feedState = useLiveFeed(live && !streamerPovOpen);
+  const orientation = useStreamOrientation(stageRef, live && !streamerPovOpen);
   const feedSaysOffAir = feedState.loaded && !feedState.feed.live;
   useEffect(() => {
     // The live session ended (or failed) while status still said live: re-read status now so the video, ON AIR badge
@@ -238,8 +240,10 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     const livePlayer = hostPlayer && guestChannel
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
-    return <main className={styles.liveStage} ref={stageRef} id="main" aria-labelledby="live-title">
-      <div className={frameStyles.canvas} id="live-stage">
+    const stageShape = hostPlayer && guestChannel ? "split" : orientation;
+    return <main className={styles.liveStage} ref={stageRef} id="main" aria-labelledby="live-title" data-orientation={stageShape}>
+      <div className={frameStyles.canvas} id="live-stage" data-orientation={stageShape}>
+        <StreamBackdrop containerRef={stageRef} className={frameStyles.backdrop} />
         <div className={`${styles.liveVideo} ${frameStyles.video}`}>
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
@@ -247,7 +251,9 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       </div>
       {graphicsNotice}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
-      <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} checkoutReturn={checkoutReturn} />
+      <div className={styles.liveHud}>
+        <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} checkoutReturn={checkoutReturn} />
+      </div>
     </main>;
   }
 
@@ -269,7 +275,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
         {checkoutReturn ? <p className={`${styles.checkoutNotice} ${checkoutReturn.tone === "error" ? styles.checkoutError : ""}`} role="status">{checkoutReturn.message}</p> : null}
         <div className={styles.layout}>
           <section className={styles.panel} id="live-stage">
-            <div ref={heroStageRef} className={`${styles.playerViewport} ${styles.neonVideoFrame}`}>
+            <div ref={heroStageRef} className={styles.playerViewport}>
               {player || <div className={styles.playerShell}><div className={styles.stageMessage}><div><strong>{catalogVideos.length ? "Choose a Live Hub video." : "Live is happening here."}</strong><span>{loadError || (state ? "No active catalog video is configured." : "Checking live state…")}</span><Link className={styles.hubAction} href="/live">Open Live Hub</Link></div></div></div>}
               {graphicsNotice}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}

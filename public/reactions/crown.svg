@@ -26,14 +26,24 @@
       <stop offset=".45" stop-color="#36b8ff"/>
       <stop offset="1" stop-color="#0b4f9e"/>
     </radialGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feComposite in="SourceAlpha" in2="blur" operator="arithmetic" k2="1" k3="-1" result="edge"/>
+      <feFlood flood-color="#fff6c2" flood-opacity="0.85"/>
+      <feComposite in2="edge" operator="in" result="glow"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge>
+    </filter>
   </defs>
-  <path d="M16 88 10 34l30 26 24-38 24 38 30-26-6 54Z" fill="url(#gold)" stroke="#a8600a" stroke-width="2" stroke-linejoin="round"/>
+  <g filter="url(#rim)">
+    <path d="M16 88 10 34l30 26 24-38 24 38 30-26-6 54Z" fill="url(#gold)" stroke="#a8600a" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="14" y="84" width="100" height="26" rx="8" fill="url(#band)" stroke="#9c5508" stroke-width="2"/>
+    <circle cx="10" cy="32" r="8" fill="url(#ball)"/>
+    <circle cx="64" cy="18" r="9" fill="url(#ball)"/>
+    <circle cx="118" cy="32" r="8" fill="url(#ball)"/>
+  </g>
   <path d="M22 80 18 46l22 19M64 30l20 32M106 46l-4 34" fill="none" stroke="#fff6c2" stroke-width="3" stroke-linecap="round" opacity=".6"/>
-  <rect x="14" y="84" width="100" height="26" rx="8" fill="url(#band)" stroke="#9c5508" stroke-width="2"/>
-  <rect x="20" y="88" width="88" height="6" rx="3" fill="#fff6c2" opacity=".55"/>
-  <circle cx="10" cy="32" r="8" fill="url(#ball)"/>
-  <circle cx="64" cy="18" r="9" fill="url(#ball)"/>
-  <circle cx="118" cy="32" r="8" fill="url(#ball)"/>
+  <rect x="20" y="88" width="88" height="6" rx="3" fill="rgba(255, 255, 255, 0.55)"/>
+  <ellipse cx="34" cy="62" rx="5" ry="12" transform="rotate(-38 34 62)" fill="rgba(255, 255, 255, 0.55)"/>
   <circle cx="40" cy="98" r="7" fill="url(#ruby)"/>
   <circle cx="64" cy="98" r="8" fill="url(#sapphire)"/>
   <circle cx="88" cy="98" r="7" fill="url(#ruby)"/>

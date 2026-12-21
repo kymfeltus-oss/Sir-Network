@@ -27,10 +27,6 @@
 .ownerLink:hover, .ownerLink:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
 
 .playerViewport {
-  --frame-video-top: 12.8%;
-  --frame-video-right: .8%;
-  --frame-video-bottom: 10.4%;
-  --frame-video-left: .8%;
   position: relative;
   width: min(100%, 760px);
   margin-inline: auto;
@@ -38,8 +34,8 @@
   overflow: hidden;
   background: #050505;
 }
-.neonVideoFrame::before { position: absolute; inset: 0; z-index: 5; content: ''; pointer-events: none; background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png'); mix-blend-mode: screen; }
-.playerViewport > :first-child { position: absolute; inset: var(--frame-video-top) var(--frame-video-right) var(--frame-video-bottom) var(--frame-video-left); z-index: 1; display: grid; width: auto; height: auto; min-height: 0; aspect-ratio: auto; overflow: hidden; border: 0; border-radius: 4% / 8%; }
+/* The off-air player: the video edge to edge in its box, no frame. */
+.playerViewport > :first-child { position: absolute; inset: 0; z-index: 1; display: grid; width: auto; height: auto; min-height: 0; aspect-ratio: auto; overflow: hidden; border: 0; border-radius: 0; }
 .playerViewport > :first-child > * { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
 .playerViewport > :first-child video, .playerViewport > :first-child iframe { display: block; width: 100%; height: 100%; object-fit: cover; }
 .playerShell { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; background: #090909; }
@@ -54,11 +50,17 @@
 .liveStage { position: fixed; inset: 0; z-index: 40; width: 100vw; height: 100dvh; overflow: hidden; background: #000; color: #fff; font-family: Arial, sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .liveVideo { display: grid; }
 .liveVideo > * { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
-.liveVideo video { width: 100%; height: 100%; object-fit: cover; }
+/* The HUD covers the stage. Over a portrait stream on a wide screen it keeps to the centred 9:16 column (sized with
+   left/right, not a transform, so the full-screen gift sequence inside it still covers the whole viewport). */
+.liveHud { position: absolute; inset: 0; pointer-events: none; }
+@media (min-width: 701px) {
+  .liveStage[data-orientation='portrait'] .liveHud { right: max(0px, calc(50% - 100dvh * 9 / 32)); left: max(0px, calc(50% - 100dvh * 9 / 32)); }
+}
 /* Host and guest share the screen: side by side on wide screens, stacked halves on phones. */
 .liveVideo .liveGuestStage { height: 100%; grid-auto-rows: minmax(0, 1fr); border: 0; border-radius: 0; }
 .liveVideo .liveGuestStage > * { min-height: 0; }
-.liveShade { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(180deg, rgb(0 0 0 / 46%) 0, transparent 22%, transparent 56%, rgb(0 0 0 / 62%) 100%); }
+/* TikTok-style vignette: a light fade under the top header, a deeper one under the chat and composer. */
+.liveShade { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 18%), linear-gradient(0deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0) 32%); }
 .liveWaiting { display: grid; place-content: center; gap: 10px; width: 100%; height: 100%; padding: 24px; background: radial-gradient(circle at 50% 40%, #242424, #060606 68%); text-align: center; }
 .liveWaiting strong { font-size: clamp(18px, 3vw, 30px); letter-spacing: .04em; }
 .liveWaiting span { color: #c6c6ca; font-size: 13px; }
@@ -88,8 +90,7 @@
 }
 
 @media (max-width: 700px) {
-  .playerViewport { --frame-video-top: 9.2%; --frame-video-right: .15%; --frame-video-bottom: 5.1%; --frame-video-left: .15%; width: min(100%, 240px); aspect-ratio: 9 / 16; }
-  .neonVideoFrame::before { background-image: url('/assets/sir-network-neon-live-frame-mobile.png'); }
+  .playerViewport { width: min(100%, 240px); aspect-ratio: 9 / 16; }
 }
 
 @media (max-width: 760px) {

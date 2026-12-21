@@ -18,11 +18,20 @@
       <stop offset="0" stop-color="#7a0d05" stop-opacity=".5"/>
       <stop offset="1" stop-color="#7a0d05" stop-opacity="0"/>
     </radialGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3.5" result="blur"/>
+      <feComposite in="SourceAlpha" in2="blur" operator="arithmetic" k2="1" k3="-1" result="edge"/>
+      <feFlood flood-color="#ffd08a" flood-opacity="0.85"/>
+      <feComposite in2="edge" operator="in" result="glow"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge>
+    </filter>
   </defs>
-  <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#outer)"/>
-  <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#shade)"/>
+  <g filter="url(#rim)">
+    <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#outer)"/>
+    <path d="M64 6c6 24 34 36 36 68 2 28-16 46-36 46-22 0-38-16-38-40 0-18 10-27 17-40 2 13 8 20 15 22-4-19 0-38 6-56Z" fill="url(#shade)"/>
+  </g>
   <path d="M64 46c7 15 22 24 22 44 0 15-10 25-22 25-13 0-22-9-22-22 0-11 6-17 11-24 2 9 6 13 11 15-2-13-2-25 0-38Z" fill="url(#middle)"/>
   <path d="M64 80c7 8 11 15 11 22 0 8-5 13-11 13s-11-5-11-13c0-7 4-14 11-22Z" fill="url(#core)"/>
   <path d="M46 52c-6 9-9 17-8 27" fill="none" stroke="#ffd08a" stroke-width="4" stroke-linecap="round" opacity=".55"/>
-  <ellipse cx="58" cy="30" rx="4" ry="9" transform="rotate(-18 58 30)" fill="#fff" opacity=".45"/>
+  <ellipse cx="57" cy="30" rx="5" ry="11" transform="rotate(-18 57 30)" fill="rgba(255, 255, 255, 0.55)"/>
 </svg>

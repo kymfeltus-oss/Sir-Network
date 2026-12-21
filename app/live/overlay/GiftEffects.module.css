@@ -1,0 +1,140 @@
+/* Gift choreography for GiftAnimationLayer (viewer room, Streamer POV, camera publisher): the combo burst for
+   10-99 coin combos, the 4 s full-screen sequence for 1,000+ coin gifts, and the pulsing border while a big gift
+   plays. Per-particle motion comes from CSS variables set in GiftAnimationLayer: --dx/--dy (launch), --g (gravity
+   drop), --rot, --bit-delay and --bit-dur. */
+
+/* A particle thrown from its origin: fast at first, slowing (ease-out on the launch) while gravity pulls it down. */
+@keyframes bit-fly {
+  0% { translate: 0 0; scale: .4; opacity: 0; rotate: 0deg; }
+  8% { opacity: 1; scale: 1; }
+  12.5% { translate: calc(var(--dx) * .234) calc(var(--dy) * .234 + var(--g) * .016); }
+  25% { translate: calc(var(--dx) * .438) calc(var(--dy) * .438 + var(--g) * .063); }
+  37.5% { translate: calc(var(--dx) * .609) calc(var(--dy) * .609 + var(--g) * .141); }
+  50% { translate: calc(var(--dx) * .75) calc(var(--dy) * .75 + var(--g) * .25); }
+  62.5% { translate: calc(var(--dx) * .859) calc(var(--dy) * .859 + var(--g) * .391); }
+  75% { translate: calc(var(--dx) * .938) calc(var(--dy) * .938 + var(--g) * .563); opacity: 1; }
+  87.5% { translate: calc(var(--dx) * .984) calc(var(--dy) * .984 + var(--g) * .766); }
+  100% { translate: var(--dx) calc(var(--dy) + var(--g)); scale: .7; opacity: 0; rotate: var(--rot, 0deg); }
+}
+
+/* Tier 1: the combo burst, from centre right. */
+.burst { position: absolute; top: 48%; left: 68%; z-index: 4; width: 0; height: 0; pointer-events: none; }
+.bit { position: absolute; top: -14px; left: -14px; display: block; width: 28px; height: 28px; animation: bit-fly 1.4s linear var(--bit-delay, 0ms) both; }
+.bit img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 35%)); }
+.spark { background: radial-gradient(circle, #fffbe0 0 16%, #ffe066 38%, #f0a91c 72%); clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); }
+.comboBadge {
+  position: absolute;
+  top: -70px;
+  left: 14px;
+  color: #ffd23f;
+  font-family: var(--font-live, 'Inter'), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 28px;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-text-stroke: 1.5px #000;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 10px rgb(0 0 0 / 45%);
+  animation: combo-pop 1.4s cubic-bezier(.2, .9, .3, 1) both;
+}
+@keyframes combo-pop {
+  0% { opacity: 0; scale: .3; }
+  18% { opacity: 1; scale: 1.35; }
+  30% { scale: 1; }
+  78% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 -14px; }
+}
+
+/* Tier 2: the full-screen sequence. Fixed to the viewport (its ancestors set no transform or filter while it starts;
+   the screen shake moves the whole stage with it), above the HUD and gift drawer but under sheets, never taking
+   taps. Impact 0-0.6 s, detonation 0.5-2.8 s; the sender banner (below) closes it 2.8-4.0 s. */
+.blast { position: fixed; inset: 0; z-index: 18; overflow: hidden; pointer-events: none; }
+.dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.25); animation: blast-dim 4s linear both; }
+@keyframes blast-dim { 0% { opacity: 0; } 4%, 70% { opacity: 1; } 84%, 100% { opacity: 0; } }
+
+.hero { position: absolute; top: 50%; left: 50%; width: 180px; height: 180px; margin: -90px 0 0 -90px; animation: hero-slam .6s cubic-bezier(.25, .9, .35, 1) both, hero-out .3s ease-in 2.6s forwards; }
+.heroAsset { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 14px 30px rgb(0 0 0 / 55%)) drop-shadow(0 0 24px rgb(255 210 63 / 45%)); }
+@keyframes hero-slam { 0% { opacity: 0; scale: .2; } 20% { opacity: 1; } 50% { scale: 1.3; } 100% { opacity: 1; scale: 1; } }
+@keyframes hero-out { to { opacity: 0; scale: 1.12; } }
+
+.shockwave { position: absolute; top: 50%; left: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 3px solid rgb(255 233 140 / 95%); border-radius: 50%; box-shadow: 0 0 24px rgb(255 210 63 / 70%), inset 0 0 18px rgb(254 44 85 / 55%); animation: shockwave .7s cubic-bezier(.1, .7, .3, 1) .22s both; }
+.shockwaveLate { border-color: rgb(254 44 85 / 85%); box-shadow: 0 0 20px rgb(254 44 85 / 60%); animation-delay: .34s; }
+@keyframes shockwave { 0% { opacity: 1; scale: .2; } 100% { opacity: 0; scale: 7; } }
+
+.debris { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
+.debrisBit { position: absolute; top: calc(var(--size) / -2); left: calc(var(--size) / -2); display: block; width: var(--size); height: var(--size); animation: bit-fly var(--bit-dur, 1.8s) linear var(--bit-delay, 500ms) both; }
+.debrisBit img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 35%)); }
+/* Metallic confetti shards: gold, silver and rose foil. */
+.shard { width: calc(var(--size) * .6); height: var(--size); border-radius: 2px; background: linear-gradient(135deg, #fff6c2, #f0a91c 45%, #8a5208 55%, #ffe58a); }
+.shard[data-tone='1'] { background: linear-gradient(135deg, #ffffff, #c7ccd6 45%, #6d7482 55%, #eef1f6); }
+.shard[data-tone='2'] { background: linear-gradient(135deg, #ffd1dc, #fe2c55 45%, #8a0627 55%, #ff9fb4); }
+/* Light flares, twinkling as they fly. */
+.flare { border-radius: 50%; background: radial-gradient(circle, #ffffff 0 12%, rgb(255 236 160 / 90%) 30%, rgb(255 210 63 / 35%) 55%, transparent 72%); }
+.flare > i { display: block; width: 100%; height: 100%; animation: twinkle .32s ease-in-out infinite alternate; }
+@keyframes twinkle { from { opacity: 1; } to { opacity: .35; } }
+
+/* The sender banner, just above the chat box (in the animation layer, so it follows the stage column). */
+.senderBanner {
+  position: absolute;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 54px + var(--live-chat-height, 240px) + 10px);
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  max-width: calc(100% - 96px);
+  padding: 4px 4px 4px 16px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 22px;
+  background: linear-gradient(90deg, rgb(254 44 85 / 82%), rgb(255 120 60 / 62%) 55%, rgb(255 210 63 / 38%));
+  box-shadow: 0 8px 26px rgb(0 0 0 / 35%);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-family: 'Proxima Nova', var(--font-live, 'Inter'), 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  pointer-events: none;
+  animation: banner-slide .35s cubic-bezier(.2, .9, .3, 1) 2.8s both, banner-dissolve .3s ease-in 3.7s forwards;
+}
+.senderText { display: grid; min-width: 0; line-height: 1.2; text-shadow: 0 1px 2px rgb(0 0 0 / 55%); }
+.senderText strong, .senderText span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.senderText strong { font-size: 13px; font-weight: 700; }
+.senderText span { font-size: 12px; font-weight: 500; opacity: .92; }
+.senderIcon { flex: 0 0 36px; width: 36px; height: 36px; object-fit: contain; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 40%)); animation: icon-bob .6s ease-in-out 3.1s infinite alternate; }
+@keyframes banner-slide { from { opacity: 0; translate: -24px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes banner-dissolve { to { opacity: 0; filter: blur(4px); } }
+@keyframes icon-bob { from { translate: 0 1px; rotate: -6deg; } to { translate: 0 -3px; rotate: 6deg; scale: 1.08; } }
+
+/* While a big gift plays (the centre card, a wearable or the full-screen sequence): a 3px gold and magenta border
+   pulsing around the stage. Rounded on desktop, square on phones. */
+.giftBorder {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px #ffd23f, inset 0 0 18px rgba(254, 44, 85, 0.55);
+  animation: border-in .3s ease-out both, border-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes border-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes border-pulse {
+  from { box-shadow: inset 0 0 0 3px #ffd23f, inset 0 0 18px rgba(254, 44, 85, 0.55); }
+  to { box-shadow: inset 0 0 0 3px #fe2c55, inset 0 0 26px rgba(255, 210, 63, 0.6); }
+}
+
+@media (max-width: 700px) {
+  .giftBorder { border-radius: 0; }
+}
+
+@media (max-height: 560px) {
+  .senderBanner { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 54px + min(var(--live-chat-height, 240px), 34dvh) + 10px); }
+}
+
+/* Reduced motion: no throw, shake or pulse. The hero, banner and border still show, as still frames. */
+@media (prefers-reduced-motion: reduce) {
+  .burst, .debris, .shockwave { display: none; }
+  .hero { animation: hero-out .01ms linear 3.8s forwards; }
+  .senderBanner { animation: banner-dissolve .01ms linear 3.9s forwards; }
+  .senderIcon, .giftBorder, .flare > i { animation: none; }
+}

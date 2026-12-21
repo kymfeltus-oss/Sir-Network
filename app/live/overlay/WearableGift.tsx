@@ -22,7 +22,7 @@ const DETECT_INTERVAL_MS = 1000 / 30;
 /* A face missing for longer than this hands the gift back to the centre. */
 const FACE_LOST_MS = 500;
 /* Share of the remaining distance covered per 30 fps frame. */
-const SMOOTHING = 0.35;
+const SMOOTHING = 0.28;
 /* Hero size, as a share of the layer's shorter side, and height of its anchor point. */
 const HERO_WIDTH = 0.4;
 const HERO_Y = 0.42;

@@ -4,6 +4,7 @@ import { type UserRow } from "@/lib/auth";
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from "@/lib/db";
 import { getActiveLiveSession, publishLiveEvent } from "@/lib/live/session";
 import { broadcastIdForSession as getBroadcastIdForSession } from "./broadcasts";
+import { giftArtFields } from "./giftArt";
 import { ensureGiftCatalog as ensureCatalog, giftById as catalogGiftById, listGiftCatalog as readCatalog, type GiftCatalogItem } from "./catalog";
 import {
   GIFT_RATE_LIMIT,
@@ -75,6 +76,8 @@ export async function listGiftCatalog() {
 
 function eventOutput(row: GiftEventRow): GiftEvent {
   const created = Number(row.created);
+  // Past events stored Unicode art; they are shown with the gift's bundled art (lib/monetization/giftArt.ts).
+  const art = giftArtFields(String(row.gift_id), String(row.asset_type), String(row.asset_value));
   return {
     id: Number(row.id),
     broadcastId: Number(row.broadcast_id),
@@ -84,8 +87,8 @@ function eventOutput(row: GiftEventRow): GiftEvent {
     giftId: String(row.gift_id),
     giftName: String(row.gift_name),
     coinCost: Number(row.coin_cost),
-    assetType: String(row.asset_type),
-    assetValue: String(row.asset_value),
+    assetType: art.assetType,
+    assetValue: art.assetValue,
     fallbackEmoji: String(row.fallback_emoji),
     tier: String(row.tier),
     animation: String(row.animation),

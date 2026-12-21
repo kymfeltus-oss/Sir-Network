@@ -1,6 +1,7 @@
 import { dbAll, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, dbBool, type DbRow } from '@/lib/db';
 import { now } from '@/lib/auth';
 import { wearableFor, type WearableAttachment } from '@/lib/live/wearables';
+import { giftArtFields } from '@/lib/monetization/giftArt';
 
 export type GiftTier = 'low' | 'mid' | 'high';
 export type GiftAssetType = 'unicode' | 'svg' | 'png' | 'image' | 'lottie';
@@ -47,13 +48,16 @@ const DEFAULT_GIFTS = [
 ] as const;
 
 function itemOutput(row: GiftCatalogRow): GiftCatalogItem {
+  const storedType = ['unicode', 'svg', 'png', 'image', 'lottie'].includes(String(row.asset_type)) ? row.asset_type : 'unicode';
+  // Unicode gifts are shown with bundled art (lib/monetization/giftArt.ts); the row itself is unchanged.
+  const art = giftArtFields(String(row.id), storedType, String(row.asset_value || row.fallback_emoji || '🎁'));
   return {
     id: String(row.id),
     name: String(row.name),
     coinCost: Number(row.coin_cost),
     tier: row.tier === 'high' || row.tier === 'mid' ? row.tier : 'low',
-    assetType: ['unicode', 'svg', 'png', 'image', 'lottie'].includes(String(row.asset_type)) ? row.asset_type : 'unicode',
-    assetValue: String(row.asset_value || row.fallback_emoji || '🎁'),
+    assetType: art.assetType as GiftAssetType,
+    assetValue: art.assetValue,
     fallbackEmoji: String(row.fallback_emoji || '🎁'),
     animation: String(row.animation || 'trail'),
     sortOrder: Number(row.sort_order || 0),

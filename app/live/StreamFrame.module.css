@@ -1,33 +1,36 @@
-/* Shared presentation layer for the viewer and broadcaster stream screens. */
+/* Shared stage for the viewer room and Streamer POV: edge to edge, no frame. It follows the stream's shape
+   (data-orientation on .canvas, read from the video by useStreamOrientation in streamStage.tsx):
+   - landscape (a desktop webcam): the whole 16:9 picture, never cropped, over a blurred copy of itself where it
+     leaves space;
+   - portrait (a phone): full-bleed 100vw x 100dvh (cover) on phones, and on wider screens a centred 9:16 column at
+     full height over the blurred copy;
+   - split (host and guest side by side): each half fills its space. */
 .canvas {
   position: absolute;
   inset: 0;
   z-index: 1;
-  width: min(100%, calc(100dvh * 16 / 9));
-  height: min(100%, calc(100vw * 9 / 16));
-  margin: auto;
-  aspect-ratio: 16 / 9;
   overflow: hidden;
   background: #000;
 }
 
-.canvas::before {
+.backdrop {
   position: absolute;
-  inset: 0;
-  z-index: 3;
-  content: '';
+  top: -40px;
+  left: -40px;
+  z-index: 0;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  object-fit: cover;
+  filter: blur(28px) brightness(.6) saturate(1.15);
   pointer-events: none;
-  background: center / 100% 100% no-repeat url('/assets/sir-network-neon-live-frame-desktop.png');
-  mix-blend-mode: screen;
 }
 
 .video {
   position: absolute;
-  inset: 12.8% .8% 10.4%;
+  inset: 0;
   z-index: 1;
   display: grid;
   overflow: hidden;
-  border-radius: 4% / 8%;
 }
 
 .video > * {
@@ -38,25 +41,31 @@
   border-radius: 0;
 }
 
-.video video {
+.canvas .video video {
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+
+.canvas[data-orientation='portrait'] .video video,
+.canvas[data-orientation='split'] .video video {
   object-fit: cover;
 }
 
+.canvas[data-orientation='split'] .backdrop {
+  display: none;
+}
+
+@media (min-width: 701px) {
+  .canvas[data-orientation='portrait'] .video {
+    right: max(0px, calc(50% - 100dvh * 9 / 32));
+    left: max(0px, calc(50% - 100dvh * 9 / 32));
+    border-radius: 12px;
+  }
+}
+
 @media (max-width: 700px) {
-  .canvas {
-    width: min(100%, calc(100dvh * 9 / 16));
-    height: min(100%, calc(100vw * 16 / 9));
-    aspect-ratio: 9 / 16;
-  }
-
-  .canvas::before {
-    background-image: url('/assets/sir-network-neon-live-frame-mobile.png');
-  }
-
-  .video {
-    inset: 9.2% .15% 5.1%;
-    border-radius: 4% / 3%;
+  .canvas[data-orientation='portrait'] .backdrop {
+    display: none;
   }
 }

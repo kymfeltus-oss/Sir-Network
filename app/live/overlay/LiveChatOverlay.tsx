@@ -2,6 +2,8 @@
 
 import { Pin, Send } from 'lucide-react';
 import { useEffect, useRef, type FormEvent, type ReactNode, type Ref } from 'react';
+import { GENERIC_GIFT_ART } from '../../../lib/monetization/giftArt';
+import { liveFont } from './liveFont';
 import styles from './LiveChatOverlay.module.css';
 
 export type LiveChatLine = { id: string | number; author: string; text: string; kind?: 'chat' | 'gift' | 'event' };
@@ -49,14 +51,14 @@ export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, not
     if (list.scrollHeight - list.scrollTop - list.clientHeight < 60) list.scrollTop = list.scrollHeight;
   }, [lastKey]);
 
-  return <section className={`${styles.chat} ${className}`} aria-label="Live chat">
+  return <section className={`${styles.chat} ${liveFont.variable} ${className}`} aria-label="Live chat">
     {above}
     {pinned ? <div className={styles.pinned} role="note" aria-label="Pinned comment"><Pin size={13} aria-hidden="true" /><span><b>@{pinned.author}</b>{pinned.text}</span></div> : null}
     <div className={styles.list} ref={listRef} aria-live="polite">
       {visible.map(line => <div className={`${styles.line} ${line.kind === 'gift' ? styles.gift : line.kind === 'event' ? styles.event : ''}`} key={line.id}>
         {onAuthor && line.kind !== 'event'
           ? <button className={styles.author} type="button" onClick={() => onAuthor(line.author)} aria-label={`Open ${line.author}'s profile`}>@{line.author}</button>
-          : <strong className={styles.author}>{line.kind === 'gift' ? '🎁 ' : line.kind === 'event' ? '' : '@'}{line.author}</strong>}
+          : <strong className={styles.author}>{line.kind === 'gift' ? <img className={styles.giftMark} src={GENERIC_GIFT_ART} alt="" /> : line.kind === 'event' ? '' : '@'}{line.author}</strong>}
         <span>{line.text}</span>
       </div>)}
     </div>

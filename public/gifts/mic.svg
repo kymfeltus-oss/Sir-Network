@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Microphone">
+  <defs>
+    <radialGradient id="grille" cx="36%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".35" stop-color="#d9dde4"/>
+      <stop offset=".75" stop-color="#8d95a3"/>
+      <stop offset="1" stop-color="#4a5160"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3a6"/>
+      <stop offset=".5" stop-color="#f0a91c"/>
+      <stop offset="1" stop-color="#9c5508"/>
+    </linearGradient>
+    <linearGradient id="handle" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b5f6b"/>
+      <stop offset=".35" stop-color="#2a2d35"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <clipPath id="ball"><circle cx="64" cy="38" r="26"/></clipPath>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feComposite in="SourceAlpha" in2="blur" operator="arithmetic" k2="1" k3="-1" result="edge"/>
+      <feFlood flood-color="#ffffff" flood-opacity="0.85"/>
+      <feComposite in2="edge" operator="in" result="glow"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge>
+    </filter>
+  </defs>
+  <g transform="rotate(28 64 64)">
+    <path d="M52 66h24l-5 52c-1 5-13 5-14 0Z" fill="url(#handle)" filter="url(#rim)"/>
+    <rect x="55" y="70" width="4" height="40" rx="2" fill="rgba(255, 255, 255, 0.55)" opacity=".6"/>
+    <rect x="48" y="58" width="32" height="12" rx="5" fill="url(#ring)"/>
+    <rect x="51" y="60" width="26" height="3" rx="1.5" fill="#fff" opacity=".6"/>
+    <circle cx="64" cy="38" r="26" fill="url(#grille)" filter="url(#rim)"/>
+    <g clip-path="url(#ball)" stroke="#5d6574" stroke-width="1.4" opacity=".55">
+      <path d="M36 24h56M36 32h56M36 40h56M36 48h56M36 56h56"/>
+      <path d="M44 10v56M52 10v56M60 10v56M68 10v56M76 10v56M84 10v56"/>
+    </g>
+    <ellipse cx="54" cy="27" rx="10" ry="6" transform="rotate(-30 54 27)" fill="rgba(255, 255, 255, 0.55)"/>
+  </g>
+  <path d="M100 14l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="#ffe066"/>
+</svg>

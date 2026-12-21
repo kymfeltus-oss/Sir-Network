@@ -16,16 +16,26 @@
       <stop offset="0" stop-color="#a8ecff"/>
       <stop offset="1" stop-color="#2a86e6"/>
     </linearGradient>
+    <filter id="rim" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feComposite in="SourceAlpha" in2="blur" operator="arithmetic" k2="1" k3="-1" result="edge"/>
+      <feFlood flood-color="#e9fbff" flood-opacity="0.85"/>
+      <feComposite in2="edge" operator="in" result="glow"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="glow"/></feMerge>
+    </filter>
   </defs>
-  <path d="M34 22h60l24 28-54 64L10 50Z" fill="#0d3f99"/>
-  <path d="M34 22h60L80 50H48Z" fill="url(#top)"/>
-  <path d="M34 22 48 50H10Z" fill="#bff0ff"/>
-  <path d="M94 22l24 28H80Z" fill="#8fdcff"/>
-  <path d="M10 50h38l16 64Z" fill="url(#left)"/>
-  <path d="M48 50h32l-16 64Z" fill="url(#mid)"/>
-  <path d="M80 50h38L64 114Z" fill="url(#right)"/>
+  <g filter="url(#rim)">
+    <path d="M34 22h60l24 28-54 64L10 50Z" fill="#0d3f99"/>
+    <path d="M34 22h60L80 50H48Z" fill="url(#top)"/>
+    <path d="M34 22 48 50H10Z" fill="#bff0ff"/>
+    <path d="M94 22l24 28H80Z" fill="#8fdcff"/>
+    <path d="M10 50h38l16 64Z" fill="url(#left)"/>
+    <path d="M48 50h32l-16 64Z" fill="url(#mid)"/>
+    <path d="M80 50h38L64 114Z" fill="url(#right)"/>
+  </g>
   <path d="M34 22h60l24 28-54 64L10 50Z" fill="none" stroke="#e9fbff" stroke-width="2.5" stroke-linejoin="round" opacity=".8"/>
-  <path d="M44 28h22l-6 14H50Z" fill="#fff" opacity=".7"/>
+  <path d="M44 28h22l-6 14H50Z" fill="rgba(255, 255, 255, 0.55)"/>
+  <path d="M22 52h20l-6 18Z" fill="rgba(255, 255, 255, 0.55)"/>
   <path d="M104 10l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#fff"/>
   <path d="M20 84l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#e9fbff"/>
 </svg>

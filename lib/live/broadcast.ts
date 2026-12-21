@@ -285,17 +285,36 @@ export async function clearPublisherSession(sessionId: string | null, actor: str
   return next;
 }
 
-export async function activeCameraChannel(): Promise<string | null> {
-  await endLapsedBrowserCameraBroadcast();
-  const state = await ensureLiveState();
+/** The live browser-camera channel in `state`, or null; a lease that has run out counts as no channel. */
+function cameraChannelIn(state: LiveStreamState): string | null {
   if (!state.is_live || state.publish_mode !== "browser_camera") return null;
   if (!state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) return null;
   return state.publisher_channel;
 }
 
-export async function isCurrentPublisherSession(sessionId: string, channel: string): Promise<boolean> {
-  const state = await ensureLiveState();
+function publisherSessionIn(state: LiveStreamState, sessionId: string, channel: string): boolean {
   return Boolean(state.publisher_session_id === sessionId && state.publisher_channel === channel && (state.publisher_session_expires_at ?? 0) > Date.now());
+}
+
+/**
+ * One live-state read for a signaling request. The lapsed-lease cleanup (which reads the state again, then writes)
+ * runs only when this read shows a browser-camera lease that has run out, the one case it acts on, instead of on
+ * every poll. An expired lease already counts as no channel above, so callers get the same answer either way.
+ */
+async function cameraState(): Promise<LiveStreamState> {
+  const state = await ensureLiveState();
+  if (state.publish_mode === "browser_camera" && state.publisher_session_id && (state.publisher_session_expires_at ?? 0) <= Date.now()) {
+    await endLapsedBrowserCameraBroadcast();
+  }
+  return state;
+}
+
+export async function activeCameraChannel(): Promise<string | null> {
+  return cameraChannelIn(await cameraState());
+}
+
+export async function isCurrentPublisherSession(sessionId: string, channel: string): Promise<boolean> {
+  return publisherSessionIn(await ensureLiveState(), sessionId, channel);
 }
 
 export async function storeSignal(id: string, channel: string, senderId: string, targetId: string | null, payload: unknown): Promise<void> {
@@ -306,9 +325,10 @@ export async function storeSignal(id: string, channel: string, senderId: string,
 export async function readSignals(channel: string, after: number, targetId: string, sessionId?: string) {
   // WebRTC diagnostics are written for server-side reading only (scripts/read-camera-diagnostics.mjs).
   if (targetId === DIAGNOSTICS_TARGET) throw new Error("Camera signaling channel is unavailable.");
-  const active = await activeCameraChannel();
-  if (active !== channel) {
-    const publisher = sessionId ? await isCurrentPublisherSession(sessionId, channel) : false;
+  // The same state read answers both "is this the live channel" and "is this the publisher's own session".
+  const state = await cameraState();
+  if (cameraChannelIn(state) !== channel) {
+    const publisher = sessionId ? publisherSessionIn(state, sessionId, channel) : false;
     if (!publisher && !(await isActiveGuestMediaChannel(channel))) throw new Error("Camera signaling channel is unavailable.");
   }
   const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 500", [channel, after, targetId]);

@@ -135,6 +135,7 @@ export async function walletForUser(user: UserRow) {
   ]);
   const frozen = Boolean(wallet?.frozen);
   const sharedAccount = isSharedBypassAccount(user);
+  const localTestAccount = sharedAccount && coinTestMode() && !isProductionDeployment();
   const setup = coinSalesSetup();
   return {
     balance: Number(wallet?.balance || 0),
@@ -144,8 +145,8 @@ export async function walletForUser(user: UserRow) {
     ledger: ledger.map(row => ({ ...row, id: Number(row.id), delta: Number(row.delta), balanceAfter: Number(row.balance_after), created: seconds(Number(row.created)) })),
     purchasesEnabled: setup.enabled,
     testMode: coinTestMode(),
-    canPurchase: !sharedAccount && !frozen,
-    purchaseMessage: sharedAccount ? SHARED_ACCOUNT_MESSAGE : frozen ? WALLET_ON_HOLD_MESSAGE : '',
+    canPurchase: (!sharedAccount || localTestAccount) && !frozen,
+    purchaseMessage: sharedAccount && !localTestAccount ? SHARED_ACCOUNT_MESSAGE : frozen ? WALLET_ON_HOLD_MESSAGE : '',
     // Only staff see what is missing (never a key's value), so the owner can finish the setup from the wallet page.
     setup: isStaff(user) ? setup : undefined
   };
@@ -176,7 +177,9 @@ export function coinCheckoutReturnPath(value: unknown): CoinCheckoutReturnPath {
 }
 
 function requireRealPurchaser(user: UserRow) {
-  if (isSharedBypassAccount(user) || String(user.email).trim().toLowerCase() === SHARED_BYPASS_EMAIL) throw new ApiError(SHARED_ACCOUNT_MESSAGE, 403);
+  const sharedAccount = isSharedBypassAccount(user) || String(user.email).trim().toLowerCase() === SHARED_BYPASS_EMAIL;
+  const localTestAccount = sharedAccount && coinTestMode() && !isProductionDeployment();
+  if (sharedAccount && !localTestAccount) throw new ApiError(SHARED_ACCOUNT_MESSAGE, 403);
 }
 
 export async function createCoinCheckout(user: UserRow, request: Request, bundleId: string, broadcastId: number | null = null, returnTo: CoinCheckoutReturnPath = '/wallet') {

@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -32,8 +33,145 @@ CREATE TABLE IF NOT EXISTS users(
   onboarding_completed INTEGER NOT NULL DEFAULT 0,
   role TEXT NOT NULL DEFAULT 'member',
   birth_year INTEGER,
-  email_verified_at INTEGER
+  email_verified_at INTEGER,
+  phone_number TEXT,
+  phone_verified_at INTEGER
 );
+-- Additive identity graph. legacy_user_id maps an identity record to the existing auth user
+-- without changing the legacy users, sessions, or social route contracts.
+CREATE TABLE IF NOT EXISTS identity_users(
+  id INTEGER PRIMARY KEY,
+  legacy_user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+  email TEXT,
+  phone_number TEXT,
+  username TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(username)) > 0),
+  password_hash TEXT NOT NULL DEFAULT '',
+  full_name TEXT NOT NULL DEFAULT '',
+  date_of_birth TEXT,
+  account_status TEXT NOT NULL DEFAULT 'pending_verification' CHECK(account_status IN ('active','suspended','pending_verification')),
+  onboarding_step TEXT NOT NULL DEFAULT 'profile',
+  onboarding_completed INTEGER NOT NULL DEFAULT 0 CHECK(onboarding_completed IN (0,1)),
+  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_email_lower_unique ON identity_users(lower(email)) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_phone_unique ON identity_users(phone_number) WHERE phone_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_username_lower_unique ON identity_users(lower(username));
+CREATE TABLE IF NOT EXISTS social_profiles(
+  user_id INTEGER PRIMARY KEY REFERENCES identity_users(id) ON DELETE CASCADE,
+  avatar_url TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
+  bio TEXT NOT NULL DEFAULT '' CHECK(length(bio) <= 150),
+  pronouns TEXT,
+  website_url TEXT,
+  category_label TEXT,
+  is_private INTEGER NOT NULL DEFAULT 0 CHECK(is_private IN (0,1)),
+  allow_tagging TEXT NOT NULL DEFAULT 'everyone' CHECK(allow_tagging IN ('everyone','following','no_one')),
+  show_activity_status INTEGER NOT NULL DEFAULT 1 CHECK(show_activity_status IN (0,1)),
+  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+);
+CREATE TRIGGER IF NOT EXISTS identity_social_profiles_minor_privacy_insert
+AFTER INSERT ON social_profiles
+WHEN (SELECT date_of_birth FROM identity_users WHERE id = NEW.user_id) IS NOT NULL
+  AND date((SELECT date_of_birth FROM identity_users WHERE id = NEW.user_id)) > date('now','-18 years')
+  AND NEW.is_private = 0
+BEGIN
+  UPDATE social_profiles SET is_private = 1 WHERE user_id = NEW.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS identity_social_profiles_minor_privacy_update
+AFTER UPDATE OF is_private ON social_profiles
+WHEN (SELECT date_of_birth FROM identity_users WHERE id = NEW.user_id) IS NOT NULL
+  AND date((SELECT date_of_birth FROM identity_users WHERE id = NEW.user_id)) > date('now','-18 years')
+  AND NEW.is_private = 0
+BEGIN
+  UPDATE social_profiles SET is_private = 1 WHERE user_id = NEW.user_id;
+END;
+CREATE TABLE IF NOT EXISTS social_follows(
+  follower_id INTEGER NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  following_id INTEGER NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','pending')),
+  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  PRIMARY KEY(follower_id,following_id),
+  CHECK(follower_id <> following_id)
+);
+CREATE INDEX IF NOT EXISTS social_follows_following_status ON social_follows(following_id,status,created_at);
+CREATE INDEX IF NOT EXISTS social_follows_follower_status ON social_follows(follower_id,status,created_at);
+CREATE TABLE IF NOT EXISTS accounts_center_links(
+  center_group_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  PRIMARY KEY(center_group_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS accounts_center_links_user ON accounts_center_links(user_id,center_group_id);
+CREATE TABLE IF NOT EXISTS identity_sessions(
+  session_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  device_fingerprint TEXT NOT NULL,
+  device_name TEXT NOT NULL DEFAULT '',
+  ip_address TEXT,
+  location_label TEXT,
+  refresh_token_hash TEXT NOT NULL UNIQUE,
+  last_active_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  is_revoked INTEGER NOT NULL DEFAULT 0 CHECK(is_revoked IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS identity_sessions_user_active ON identity_sessions(user_id,is_revoked,expires_at);
+CREATE TABLE IF NOT EXISTS verification_challenges(
+  challenge_id TEXT PRIMARY KEY,
+  user_id INTEGER REFERENCES identity_users(id) ON DELETE CASCADE,
+  contact_target TEXT,
+  channel TEXT NOT NULL CHECK(channel IN ('email','sms','totp','backup_code')),
+  code_hash TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK(purpose IN ('signup','login_2fa','password_reset','new_device')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
+  CHECK(user_id IS NOT NULL OR contact_target IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS verification_challenges_user ON verification_challenges(user_id,purpose,expires_at);
+CREATE INDEX IF NOT EXISTS verification_challenges_contact ON verification_challenges(contact_target,purpose,expires_at);
+CREATE TABLE IF NOT EXISTS trusted_devices(
+  user_id INTEGER NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  device_token_hash TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  trusted_until INTEGER NOT NULL,
+  PRIMARY KEY(user_id,device_token_hash)
+);
+CREATE INDEX IF NOT EXISTS trusted_devices_expiry ON trusted_devices(user_id,trusted_until);
+CREATE TABLE IF NOT EXISTS user_two_factor(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  totp_secret TEXT NOT NULL DEFAULT '',
+  email_enabled INTEGER NOT NULL DEFAULT 1 CHECK(email_enabled IN (0,1)),
+  sms_enabled INTEGER NOT NULL DEFAULT 1 CHECK(sms_enabled IN (0,1)),
+  recovery_codes TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signup_drafts(
+  id TEXT PRIMARY KEY,
+  contact_type TEXT NOT NULL CHECK(contact_type IN ('email','phone')),
+  contact_target TEXT NOT NULL,
+  email TEXT,
+  phone_number TEXT,
+  challenge_id TEXT REFERENCES verification_challenges(challenge_id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'contact' CHECK(status IN ('contact','verified','completed','expired')),
+  password_hash TEXT,
+  full_name TEXT,
+  username TEXT,
+  date_of_birth TEXT,
+  terms_accepted INTEGER NOT NULL DEFAULT 0 CHECK(terms_accepted IN (0,1)),
+  privacy_acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(privacy_acknowledged IN (0,1)),
+  personalized_recommendations INTEGER NOT NULL DEFAULT 1 CHECK(personalized_recommendations IN (0,1)),
+  personalized_ads INTEGER NOT NULL DEFAULT 0 CHECK(personalized_ads IN (0,1)),
+  marketing_emails INTEGER NOT NULL DEFAULT 0 CHECK(marketing_emails IN (0,1)),
+  partner_sharing INTEGER NOT NULL DEFAULT 0 CHECK(partner_sharing IN (0,1)),
+  verified_at INTEGER,
+  code_sent_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signup_drafts_contact ON signup_drafts(contact_type,contact_target,status);
+CREATE INDEX IF NOT EXISTS signup_drafts_expiry ON signup_drafts(status,expires_at);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS email_verification_tokens(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires INTEGER NOT NULL,used_at INTEGER,created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS email_verification_tokens_user ON email_verification_tokens(user_id,created);
@@ -140,7 +278,143 @@ END $sir_ledger$;
 }
 
 const postgresSchema = `
-CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created BIGINT NOT NULL,admin BOOLEAN NOT NULL DEFAULT FALSE,bio TEXT NOT NULL DEFAULT '',interests TEXT NOT NULL DEFAULT '',alerts BOOLEAN NOT NULL DEFAULT FALSE,website_url TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',interests_json JSONB NOT NULL DEFAULT '[]'::jsonb,onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,role TEXT NOT NULL DEFAULT 'member',birth_year INTEGER,email_verified_at BIGINT);
+CREATE TABLE IF NOT EXISTS users(id BIGSERIAL PRIMARY KEY,email TEXT UNIQUE NOT NULL,handle TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created BIGINT NOT NULL,admin BOOLEAN NOT NULL DEFAULT FALSE,bio TEXT NOT NULL DEFAULT '',interests TEXT NOT NULL DEFAULT '',alerts BOOLEAN NOT NULL DEFAULT FALSE,website_url TEXT NOT NULL DEFAULT '',avatar_url TEXT NOT NULL DEFAULT '',interests_json JSONB NOT NULL DEFAULT '[]'::jsonb,onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,role TEXT NOT NULL DEFAULT 'member',birth_year INTEGER,email_verified_at BIGINT,phone_number TEXT,phone_verified_at BIGINT);
+-- Additive identity graph. legacy_user_id maps an identity record to the existing auth user
+-- without changing the legacy users, sessions, or social route contracts.
+CREATE TABLE IF NOT EXISTS identity_users(
+  id BIGSERIAL PRIMARY KEY,
+  legacy_user_id BIGINT UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+  email TEXT,
+  phone_number TEXT,
+  username TEXT NOT NULL CHECK(length(btrim(username)) > 0),
+  password_hash TEXT NOT NULL DEFAULT '',
+  full_name TEXT NOT NULL DEFAULT '',
+  date_of_birth DATE,
+  account_status TEXT NOT NULL DEFAULT 'pending_verification' CHECK(account_status IN ('active','suspended','pending_verification')),
+  onboarding_step TEXT NOT NULL DEFAULT 'profile',
+  onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at BIGINT NOT NULL DEFAULT ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT),
+  updated_at BIGINT NOT NULL DEFAULT ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_email_lower_unique ON identity_users(LOWER(email)) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_phone_unique ON identity_users(phone_number) WHERE phone_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS identity_users_username_lower_unique ON identity_users(LOWER(username));
+CREATE TABLE IF NOT EXISTS social_profiles(
+  user_id BIGINT PRIMARY KEY REFERENCES identity_users(id) ON DELETE CASCADE,
+  avatar_url TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
+  bio TEXT NOT NULL DEFAULT '' CHECK(char_length(bio) <= 150),
+  pronouns TEXT,
+  website_url TEXT,
+  category_label TEXT,
+  is_private BOOLEAN NOT NULL DEFAULT FALSE,
+  allow_tagging TEXT NOT NULL DEFAULT 'everyone' CHECK(allow_tagging IN ('everyone','following','no_one')),
+  show_activity_status BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at BIGINT NOT NULL DEFAULT ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT)
+);
+CREATE OR REPLACE FUNCTION sir_identity_enforce_minor_privacy() RETURNS trigger LANGUAGE plpgsql AS $sir_identity_minor$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM identity_users
+    WHERE id = NEW.user_id
+      AND date_of_birth IS NOT NULL
+      AND date_of_birth > (CURRENT_DATE - INTERVAL '18 years')::date
+  ) THEN
+    NEW.is_private := TRUE;
+  END IF;
+  RETURN NEW;
+END;
+$sir_identity_minor$;
+DROP TRIGGER IF EXISTS identity_social_profiles_minor_privacy ON social_profiles;
+CREATE TRIGGER identity_social_profiles_minor_privacy
+BEFORE INSERT OR UPDATE OF is_private,user_id ON social_profiles
+FOR EACH ROW EXECUTE FUNCTION sir_identity_enforce_minor_privacy();
+CREATE TABLE IF NOT EXISTS social_follows(
+  follower_id BIGINT NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  following_id BIGINT NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','pending')),
+  created_at BIGINT NOT NULL DEFAULT ((EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT),
+  PRIMARY KEY(follower_id,following_id),
+  CHECK(follower_id <> following_id)
+);
+CREATE INDEX IF NOT EXISTS social_follows_following_status ON social_follows(following_id,status,created_at);
+CREATE INDEX IF NOT EXISTS social_follows_follower_status ON social_follows(follower_id,status,created_at);
+CREATE TABLE IF NOT EXISTS accounts_center_links(
+  center_group_id TEXT NOT NULL,
+  user_id BIGINT NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  PRIMARY KEY(center_group_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS accounts_center_links_user ON accounts_center_links(user_id,center_group_id);
+CREATE TABLE IF NOT EXISTS identity_sessions(
+  session_id TEXT PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  device_fingerprint TEXT NOT NULL,
+  device_name TEXT NOT NULL DEFAULT '',
+  ip_address TEXT,
+  location_label TEXT,
+  refresh_token_hash TEXT NOT NULL UNIQUE,
+  last_active_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  is_revoked BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS identity_sessions_user_active ON identity_sessions(user_id,is_revoked,expires_at);
+CREATE TABLE IF NOT EXISTS verification_challenges(
+  challenge_id TEXT PRIMARY KEY,
+  user_id BIGINT REFERENCES identity_users(id) ON DELETE CASCADE,
+  contact_target TEXT,
+  channel TEXT NOT NULL CHECK(channel IN ('email','sms','totp','backup_code')),
+  code_hash TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK(purpose IN ('signup','login_2fa','password_reset','new_device')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+  expires_at BIGINT NOT NULL,
+  consumed_at BIGINT,
+  CHECK(user_id IS NOT NULL OR contact_target IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS verification_challenges_user ON verification_challenges(user_id,purpose,expires_at);
+CREATE INDEX IF NOT EXISTS verification_challenges_contact ON verification_challenges(contact_target,purpose,expires_at);
+CREATE TABLE IF NOT EXISTS trusted_devices(
+  user_id BIGINT NOT NULL REFERENCES identity_users(id) ON DELETE CASCADE,
+  device_token_hash TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  trusted_until BIGINT NOT NULL,
+  PRIMARY KEY(user_id,device_token_hash)
+);
+CREATE INDEX IF NOT EXISTS trusted_devices_expiry ON trusted_devices(user_id,trusted_until);
+CREATE TABLE IF NOT EXISTS user_two_factor(
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  totp_secret TEXT NOT NULL DEFAULT '',
+  email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  sms_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  recovery_codes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signup_drafts(
+  id TEXT PRIMARY KEY,
+  contact_type TEXT NOT NULL CHECK(contact_type IN ('email','phone')),
+  contact_target TEXT NOT NULL,
+  email TEXT,
+  phone_number TEXT,
+  challenge_id TEXT REFERENCES verification_challenges(challenge_id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'contact' CHECK(status IN ('contact','verified','completed','expired')),
+  password_hash TEXT,
+  full_name TEXT,
+  username TEXT,
+  date_of_birth DATE,
+  terms_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  privacy_acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+  personalized_recommendations BOOLEAN NOT NULL DEFAULT TRUE,
+  personalized_ads BOOLEAN NOT NULL DEFAULT FALSE,
+  marketing_emails BOOLEAN NOT NULL DEFAULT FALSE,
+  partner_sharing BOOLEAN NOT NULL DEFAULT FALSE,
+  verified_at BIGINT,
+  code_sent_at BIGINT NOT NULL,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signup_drafts_contact ON signup_drafts(contact_type,contact_target,status);
+CREATE INDEX IF NOT EXISTS signup_drafts_expiry ON signup_drafts(status,expires_at);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS email_verification_tokens(token_hash TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL,used_at BIGINT,created BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS email_verification_tokens_user ON email_verification_tokens(user_id,created);
@@ -186,6 +460,9 @@ CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corne
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at BIGINT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_phone_number_unique ON users(phone_number) WHERE phone_number IS NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_automated BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_label TEXT;
 ALTER TABLE social_circles ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'public';
@@ -208,6 +485,8 @@ const usingPostgres = Boolean(databaseUrl);
 let sqlite: DatabaseSync | null = null;
 let pg: ReturnType<typeof postgres> | null = null;
 let schemaReady = false;
+/** The one schema run in progress in this process: concurrent requests wait on it instead of racing on the DDL. */
+let schemaPromise: Promise<void> | null = null;
 
 function ensureSqliteSocialColumns() {
   const database = getSqlite();
@@ -215,6 +494,8 @@ function ensureSqliteSocialColumns() {
     'ALTER TABLE users ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE users ADD COLUMN birth_year INTEGER',
     'ALTER TABLE users ADD COLUMN email_verified_at INTEGER',
+    'ALTER TABLE users ADD COLUMN phone_number TEXT',
+    'ALTER TABLE users ADD COLUMN phone_verified_at INTEGER',
     "ALTER TABLE social_circles ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'",
     "ALTER TABLE social_circle_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'",
     "ALTER TABLE direct_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
@@ -229,6 +510,7 @@ function ensureSqliteSocialColumns() {
   const userColumns = new Set((database.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(column => column.name));
   if (!userColumns.has('is_automated')) database.exec('ALTER TABLE users ADD COLUMN is_automated INTEGER NOT NULL DEFAULT 0');
   if (!userColumns.has('badge_label')) database.exec('ALTER TABLE users ADD COLUMN badge_label TEXT');
+  database.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_number_unique ON users(phone_number) WHERE phone_number IS NOT NULL');
 }
 
 function ensureLivePlatformSqliteSchema(database: DatabaseSync) {
@@ -478,11 +760,46 @@ function toPostgres(statement: string) {
   return statement.replace(/\?/g, () => `$${++index}`);
 }
 
+/**
+ * PostgreSQL: the DDL runs only when the schema text changed since it last ran against this database (a fingerprint in
+ * network_settings), so warm and cold server instances skip it. When it does run, an advisory lock makes instances
+ * take turns, so two of them never race on the same catalog rows ("tuple concurrently updated"). To force a rerun,
+ * delete the network_settings row whose key is POSTGRES_SCHEMA_VERSION_KEY.
+ */
+const POSTGRES_SCHEMA_VERSION_KEY = 'runtime_schema_version';
+const postgresSchemaVersion = createHash('sha256').update(postgresSchema).update(livePlatformPostgresSchema).digest('hex').slice(0, 32);
+
+async function postgresSchemaIsCurrent(executor: SqlExecutor) {
+  // A fresh database has no network_settings table yet; reading it then would fail (and abort a transaction).
+  const [table] = await executor.unsafe<{ present: boolean }[]>("SELECT to_regclass('network_settings') IS NOT NULL AS present");
+  if (!table?.present) return false;
+  const [row] = await executor.unsafe<{ value: string }[]>('SELECT value FROM network_settings WHERE key = $1', [POSTGRES_SCHEMA_VERSION_KEY]);
+  return row?.value === postgresSchemaVersion;
+}
+
+async function applyPostgresSchema() {
+  if (await postgresSchemaIsCurrent(getPostgres())) return;
+  await getPostgres().begin(async transaction => {
+    const tx = transaction as unknown as SqlExecutor;
+    await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('sir_network_runtime_schema'))");
+    // Another instance may have applied this version while this one waited for the lock.
+    if (await postgresSchemaIsCurrent(tx)) return;
+    await tx.unsafe(postgresSchema);
+    await tx.unsafe(livePlatformPostgresSchema);
+    await tx.unsafe('INSERT INTO network_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value', [POSTGRES_SCHEMA_VERSION_KEY, postgresSchemaVersion]);
+  });
+}
+
 export async function ensureDatabaseSchema() {
   if (schemaReady) return;
+  // A failed run clears the shared promise so the next request tries again, as before.
+  schemaPromise ??= applyDatabaseSchema().finally(() => { if (!schemaReady) schemaPromise = null; });
+  return schemaPromise;
+}
+
+async function applyDatabaseSchema() {
   if (usingPostgres) {
-    await getPostgres().unsafe(postgresSchema);
-    await getPostgres().unsafe(livePlatformPostgresSchema);
+    await applyPostgresSchema();
   } else {
     getSqlite();
     ensureSqliteSocialColumns();

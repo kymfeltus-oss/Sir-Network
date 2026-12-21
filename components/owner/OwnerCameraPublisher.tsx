@@ -35,22 +35,22 @@ type OwnerCameraPublisherProps = {
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
 type FacingMode = "user" | "environment";
-const CAMERA_START_TIMEOUT_MS = 8_000;
-const CAMERA_START_TIMEOUT_MESSAGE = "Camera startup timed out. Open this page in Safari and tap Start Camera.";
 
 function videoCaptureProfiles(facingMode: FacingMode): MediaTrackConstraints[] {
   return [
     {
       facingMode: { ideal: facingMode },
+      width: { ideal: 1920, max: 1920 },
+      height: { ideal: 1080, max: 1080 },
+      frameRate: { ideal: 30, max: 30 },
     },
     {
       facingMode: { ideal: facingMode },
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-      frameRate: { ideal: 30 },
+      width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 },
+      frameRate: { ideal: 30, max: 30 },
     },
-    { facingMode: { ideal: facingMode } },
-    {},
+    { facingMode: { ideal: facingMode }, frameRate: { ideal: 30, max: 30 } },
   ];
 }
 
@@ -90,51 +90,11 @@ function formatElapsed(seconds: number) {
   return `${hours > 0 ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
-function requestUserMediaWithTimeout(constraints: MediaStreamConstraints): Promise<MediaStream> {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    return Promise.reject(new Error("Camera access is unavailable in this browser. Open this page in Safari and tap Start Camera."));
-  }
-
-  return new Promise<MediaStream>((resolve, reject) => {
-    let settled = false;
-    const timeoutId = window.setTimeout(() => {
-      settled = true;
-      reject(new Error(CAMERA_START_TIMEOUT_MESSAGE));
-    }, CAMERA_START_TIMEOUT_MS);
-
-    let request: Promise<MediaStream>;
-    try {
-      request = navigator.mediaDevices.getUserMedia(constraints);
-    } catch (error) {
-      window.clearTimeout(timeoutId);
-      settled = true;
-      reject(error);
-      return;
-    }
-
-    request.then((stream) => {
-      window.clearTimeout(timeoutId);
-      if (settled) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      settled = true;
-      resolve(stream);
-    }).catch((error: unknown) => {
-      window.clearTimeout(timeoutId);
-      if (!settled) {
-        settled = true;
-        reject(error);
-      }
-    });
-  });
-}
-
 async function requestCameraStream(facingMode: FacingMode, withAudio = true) {
   let lastError: unknown = null;
   for (const video of videoCaptureProfiles(facingMode)) {
     try {
-      return await requestUserMediaWithTimeout({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
+      return await navigator.mediaDevices.getUserMedia({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
     } catch (error) {
       lastError = error;
       const name = errorName(error);
@@ -606,7 +566,7 @@ export default function OwnerCameraPublisher({
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string; reason?: string };
       if (!response.ok) {
-        const activationError = new Error(`Camera activation PATCH failed with HTTP ${response.status}: ${data.error ?? "Publisher session could not connect."}`);
+        const activationError = new Error(data.error ?? "Publisher session could not connect.");
         (activationError as Error & { reason?: string }).reason = data.reason;
         throw activationError;
       }
@@ -663,29 +623,12 @@ export default function OwnerCameraPublisher({
   useEffect(() => { sendHeartbeatRef.current = sendHeartbeat; }, [sendHeartbeat]);
 
   useEffect(() => {
-    const beat = () => void sendHeartbeatRef.current();
-    // Background tabs delay this page's own timers, which let the lease run out while the owner was in another tab.
-    // A dedicated worker's timer keeps time there, so it drives the heartbeat; the page timer is the fallback for
-    // when the worker cannot start.
-    let worker: Worker | null = null;
-    let timer: number | null = null;
-    const startPageTimer = () => { if (timer === null) timer = window.setInterval(beat, PUBLISHER_HEARTBEAT_MS); };
-    try {
-      worker = new Worker("/publisher-heartbeat-worker.js");
-      worker.onmessage = beat;
-      worker.onerror = () => { worker?.terminate(); worker = null; startPageTimer(); };
-      worker.postMessage(PUBLISHER_HEARTBEAT_MS);
-    } catch {
-      worker = null;
-      startPageTimer();
-    }
+    const timer = window.setInterval(() => void sendHeartbeatRef.current(), PUBLISHER_HEARTBEAT_MS);
     // Background tabs throttle timers; renew as soon as the page is visible again.
-    const onVisibility = () => { if (document.visibilityState === "visible") beat(); };
+    const onVisibility = () => { if (document.visibilityState === "visible") void sendHeartbeatRef.current(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      worker?.terminate();
-      worker = null;
-      if (timer !== null) window.clearInterval(timer);
+      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [sessionId]);
@@ -881,7 +824,11 @@ export default function OwnerCameraPublisher({
       void activatePublisherSession().catch((error) => {
         stopPublishing();
         setStatus("error");
-        setMessage(error instanceof Error ? error.message : "Camera activation PATCH failed.");
+        if (error instanceof Error && (error as Error & { reason?: string }).reason === "PUBLISHER_SESSION_NOT_ACTIVE") {
+          setMessage("This camera session expired or was replaced. Refresh the camera session and try again.");
+          return;
+        }
+        setMessage(error instanceof Error ? error.message : "Publisher session could not connect.");
       });
       if ("BroadcastChannel" in window) {
         const bc = new BroadcastChannel(browserChannel);

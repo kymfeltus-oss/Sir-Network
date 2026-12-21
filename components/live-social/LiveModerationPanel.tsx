@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { canProduce, useSirSession } from '../../app/_sir/session';
 import type { LiveSocialChatSettings, LiveSocialModerationMessage, LiveSocialParticipant } from './types';
 import styles from './LiveSocial.module.css';
@@ -25,13 +25,18 @@ export default function LiveModerationPanel() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const loadInFlightRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!owner) return;
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
     try {
       const [sessionResponse, chatResponse] = await Promise.all([
-        fetch('/api/live/session', { credentials: 'include', cache: 'no-store' }),
-        fetch('/api/owner/chat', { credentials: 'include', cache: 'no-store' }),
+        fetch('/api/live/session', { credentials: 'include', cache: 'no-store', signal: controller.signal }),
+        fetch('/api/owner/chat', { credentials: 'include', cache: 'no-store', signal: controller.signal }),
       ]);
       if (!sessionResponse.ok) throw new Error(await responseMessage(sessionResponse, 'Live session state unavailable'));
       if (!chatResponse.ok) throw new Error(await responseMessage(chatResponse, 'Moderation state unavailable'));
@@ -45,6 +50,8 @@ export default function LiveModerationPanel() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Moderation state unavailable.');
     } finally {
+      window.clearTimeout(abortTimer);
+      loadInFlightRef.current = false;
       setLoading(false);
     }
   }, [owner]);
@@ -54,9 +61,17 @@ export default function LiveModerationPanel() {
       setLoading(false);
       return;
     }
-    void load();
-    const timer = window.setInterval(() => void load(), 3500);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      await load();
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 3500);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [load, owner]);
 
   const saveSettings = async (patch: Partial<LiveSocialChatSettings>) => {

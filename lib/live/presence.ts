@@ -1,4 +1,4 @@
-import { dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
+import { databaseMode, dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import { getActiveLiveSession } from "@/lib/live/session";
 
 /* Live viewer count. Each open /live tab sends a heartbeat every PRESENCE_HEARTBEAT_MS with a random per-tab id;
@@ -26,9 +26,11 @@ export async function countLiveViewers(sessionId: string): Promise<number> {
 
 /** Records one heartbeat for the active broadcast and returns the current viewer count. */
 export async function recordViewerHeartbeat(viewerIdValue: unknown, leaving = false) {
-  await ensureDatabaseSchema();
   const viewerId = typeof viewerIdValue === "string" ? viewerIdValue.trim().toLowerCase() : "";
   if (!VIEWER_ID.test(viewerId)) throw new PresenceError("A valid viewer id is required.", 400);
+  await ensureDatabaseSchema();
+  if (databaseMode() === "postgres") return recordPostgresViewerHeartbeat(viewerId, leaving);
+
   const session = await getActiveLiveSession();
   if (!session || !["starting", "live"].includes(session.status)) return { live: false, sessionId: null, viewers: 0 };
   const now = Date.now();
@@ -48,7 +50,65 @@ export async function recordViewerHeartbeat(viewerIdValue: unknown, leaving = fa
 /** Viewer count for whichever broadcast is live now (0 when offline). */
 export async function activeViewerCount() {
   await ensureDatabaseSchema();
+  if (databaseMode() === "postgres") {
+    const row = await dbGet<{ session_id: string; viewers: number | string }>(`
+      SELECT s.id AS session_id, COUNT(p.viewer_id) AS viewers
+        FROM live_sessions s
+        LEFT JOIN live_viewer_presence p
+          ON p.session_id=s.id AND p.last_seen>?
+       WHERE s.status IN ('starting','live')
+       GROUP BY s.id
+       ORDER BY MAX(s.created_at) DESC
+       LIMIT 1
+    `, [Date.now() - PRESENCE_WINDOW_MS]);
+    if (!row) return { live: false, sessionId: null, viewers: 0 };
+    return { live: true, sessionId: String(row.session_id), viewers: Number(row.viewers || 0) };
+  }
   const session = await getActiveLiveSession();
   if (!session || !["starting", "live"].includes(session.status)) return { live: false, sessionId: null, viewers: 0 };
   return { live: true, sessionId: session.id, viewers: await countLiveViewers(session.id) };
+}
+
+/** One Postgres statement handles the active-session lookup, heartbeat write/delete, and count. */
+async function recordPostgresViewerHeartbeat(viewerId: string, leaving: boolean) {
+  const now = Date.now();
+  if (leaving) {
+    const row = await dbGet<{ session_id: string; viewers: number | string }>(`
+      WITH active AS (
+        SELECT id FROM live_sessions
+         WHERE status IN ('starting','live')
+         ORDER BY created_at DESC
+         LIMIT 1
+      ), removed AS (
+        DELETE FROM live_viewer_presence p
+         USING active a
+         WHERE p.session_id=a.id AND p.viewer_id=?
+         RETURNING p.session_id
+      )
+      SELECT active.id AS session_id,
+             (SELECT COUNT(*) FROM live_viewer_presence p WHERE p.session_id=active.id AND p.last_seen>?) AS viewers
+        FROM active
+    `, [viewerId, now - PRESENCE_WINDOW_MS]);
+    if (!row) return { live: false, sessionId: null, viewers: 0 };
+    return { live: true, sessionId: String(row.session_id), viewers: 0 };
+  }
+
+  const row = await dbGet<{ session_id: string; viewers: number | string }>(`
+    WITH active AS (
+      SELECT id FROM live_sessions
+       WHERE status IN ('starting','live')
+       ORDER BY created_at DESC
+       LIMIT 1
+    ), heartbeat AS (
+      INSERT INTO live_viewer_presence(session_id,viewer_id,user_id,last_seen)
+      SELECT active.id,?,NULL,? FROM active
+      ON CONFLICT(session_id,viewer_id) DO UPDATE SET last_seen=EXCLUDED.last_seen
+      RETURNING session_id
+    )
+    SELECT active.id AS session_id,
+           (SELECT COUNT(*) FROM live_viewer_presence p WHERE p.session_id=active.id AND p.last_seen>?) AS viewers
+      FROM active
+  `, [viewerId, now, now - PRESENCE_WINDOW_MS]);
+  if (!row) return { live: false, sessionId: null, viewers: 0 };
+  return { live: true, sessionId: String(row.session_id), viewers: Number(row.viewers || 0) };
 }

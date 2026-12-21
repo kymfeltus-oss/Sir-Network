@@ -14,16 +14,19 @@ if (!databaseUrl) {
   try {
     const rows = await sql`
       UPDATE users
-         SET admin = TRUE, role = 'owner', onboarding_completed = TRUE
+         SET admin = TRUE,
+             role = 'owner',
+             onboarding_completed = TRUE,
+             email_verified_at = COALESCE(email_verified_at, (EXTRACT(EPOCH FROM NOW()))::BIGINT)
        WHERE lower(email) = ${ownerEmail}
-       RETURNING id, email, admin, role, onboarding_completed
+       RETURNING id, email, admin, role, onboarding_completed, email_verified_at
     `;
     if (rows.length === 0) {
       console.error(`BLOCKED: no account exists for ${ownerEmail}; register the account first.`);
       process.exitCode = 1;
     } else {
       const account = rows[0];
-      console.log(`PASS: ${account.email} is now admin=${account.admin}, role=${account.role}, onboarding_completed=${account.onboarding_completed}.`);
+      console.log(`PASS: ${account.email} is now admin=${account.admin}, role=${account.role}, onboarding_completed=${account.onboarding_completed}, email_verified_at=${account.email_verified_at}.`);
     }
   } finally {
     await sql.end({ timeout: 5 });

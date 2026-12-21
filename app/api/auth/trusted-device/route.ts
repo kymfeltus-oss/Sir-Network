@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { currentUser, createSession, sessionCookie, userOutput } from '@/lib/auth';
+import { currentUser, createSession, expiredDevLoggedOutCookie, sessionCookie, userOutput } from '@/lib/auth';
 import { dbGet, ensureDatabaseSchema } from '@/lib/db';
 import { authRequired, handleError, readJson } from '@/lib/http';
 import { addTrustedDevice, LEGACY_TRUSTED_COOKIE, trustedCookie, trustedDeviceRows } from '@/lib/trusted-device';
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       const user = await dbGet<any>('SELECT * FROM users WHERE id=?', [row.id]);
       const response = NextResponse.json({ ok: true, user: userOutput(user) }, { headers: { 'Set-Cookie': sessionCookie(session), 'Cache-Control': 'no-store' } });
       response.headers.append('Set-Cookie', await refreshCookieForUser(Number(row.id), request));
+      response.headers.append('Set-Cookie', expiredDevLoggedOutCookie());
       return response;
     }
 

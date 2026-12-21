@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveChatSettings, LiveParticipant } from "@/lib/live/types";
 
 type GuestState = {
@@ -123,11 +123,17 @@ export default function OwnerLiveOperations() {
   const [restreamPending, setRestreamPending] = useState<number | null>(null);
   const [metadataDrafts, setMetadataDrafts] = useState<Record<number, string>>({});
   const [metadataPending, setMetadataPending] = useState<number | null>(null);
+  const guestInFlightRef = useRef(false);
+  const chatInFlightRef = useRef(false);
 
   const loadGuests = useCallback(async (silent = false) => {
+    if (guestInFlightRef.current) return;
+    guestInFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
     if (!silent) setGuestLoadState("loading");
     try {
-      const response = await fetch("/api/owner/live/guests", { credentials: "include", cache: "no-store" });
+      const response = await fetch("/api/owner/live/guests", { credentials: "include", cache: "no-store", signal: controller.signal });
       const data = await readJson<GuestState & { error?: string }>(response);
       if (!response.ok) throw new Error(data.error || "Guest controls are unavailable.");
       setGuestState({ session: data.session ?? null, participants: data.participants ?? [] });
@@ -136,15 +142,22 @@ export default function OwnerLiveOperations() {
     } catch (error) {
       setGuestLoadState("error");
       if (!silent) setGuestMessage(error instanceof Error ? error.message : "Guest controls are unavailable.");
+    } finally {
+      window.clearTimeout(abortTimer);
+      guestInFlightRef.current = false;
     }
   }, []);
 
   const loadChat = useCallback(async (silent = false) => {
+    if (chatInFlightRef.current) return;
+    chatInFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
     if (!silent) setChatLoadState("loading");
     try {
       const [response, sessionResponse] = await Promise.all([
-        fetch("/api/owner/chat", { credentials: "include", cache: "no-store" }),
-        fetch("/api/live/session", { cache: "no-store" }),
+        fetch("/api/owner/chat", { credentials: "include", cache: "no-store", signal: controller.signal }),
+        fetch("/api/live/session", { cache: "no-store", signal: controller.signal }),
       ]);
       const data = await readJson<{ messages?: ChatMessage[]; error?: string }>(response);
       const sessionData = await readJson<{ chat?: LiveChatSettings | null }>(sessionResponse);
@@ -157,6 +170,9 @@ export default function OwnerLiveOperations() {
     } catch (error) {
       setChatLoadState("error");
       if (!silent) setChatMessage(error instanceof Error ? error.message : "Moderation state is unavailable.");
+    } finally {
+      window.clearTimeout(abortTimer);
+      chatInFlightRef.current = false;
     }
   }, []);
 
@@ -177,15 +193,25 @@ export default function OwnerLiveOperations() {
   }, []);
 
   useEffect(() => {
-    void loadGuests();
-    void loadChat();
+    let cancelled = false;
+    let guestTimer: number | undefined;
+    let chatTimer: number | undefined;
+    const pollGuests = async () => {
+      await loadGuests(true);
+      if (!cancelled) guestTimer = window.setTimeout(() => void pollGuests(), 2500);
+    };
+    const pollChat = async () => {
+      await loadChat(true);
+      if (!cancelled) chatTimer = window.setTimeout(() => void pollChat(), 5000);
+    };
+    void loadGuests().finally(() => { if (!cancelled) guestTimer = window.setTimeout(() => void pollGuests(), 2500); });
+    void loadChat().finally(() => { if (!cancelled) chatTimer = window.setTimeout(() => void pollChat(), 5000); });
     void loadRestream();
-    const guestInterval = window.setInterval(() => void loadGuests(true), 2500);
-    const chatInterval = window.setInterval(() => void loadChat(true), 5000);
     const restreamInterval = window.setInterval(() => void loadRestream(), 15000);
     return () => {
-      window.clearInterval(guestInterval);
-      window.clearInterval(chatInterval);
+      cancelled = true;
+      if (guestTimer !== undefined) window.clearTimeout(guestTimer);
+      if (chatTimer !== undefined) window.clearTimeout(chatTimer);
       window.clearInterval(restreamInterval);
     };
   }, [loadChat, loadGuests, loadRestream]);

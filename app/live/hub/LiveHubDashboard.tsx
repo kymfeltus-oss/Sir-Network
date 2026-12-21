@@ -94,13 +94,20 @@ export default function LiveHubDashboard() {
       readJson<{ isLive?: boolean }>('/api/stream/status', 'The live status request failed'),
     ]);
     if (catalogResult.status === 'fulfilled') {
-      setCatalog(Array.isArray(catalogResult.value.items) ? catalogResult.value.items : []);
-      setCatalogError('');
-      setLoadedAt(Date.now());
+      if (Array.isArray(catalogResult.value.items)) {
+        const next = catalogResult.value.items;
+        setCatalog(current => current && current.length > 0 && next.length === 0 ? current : next);
+        setCatalogError('');
+        setLoadedAt(Date.now());
+      } else {
+        setCatalogError('The catalog response was invalid.');
+      }
     } else {
       setCatalogError(catalogResult.reason instanceof Error ? catalogResult.reason.message : 'The catalog request failed.');
     }
-    setLiveStatus(statusResult.status === 'fulfilled' ? statusResult.value.isLive ? 'live' : 'standby' : 'unknown');
+    if (statusResult.status === 'fulfilled' && typeof statusResult.value.isLive === 'boolean') {
+      setLiveStatus(statusResult.value.isLive ? 'live' : 'standby');
+    }
     setRefreshing(false);
   }, []);
 

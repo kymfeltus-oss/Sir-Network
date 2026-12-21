@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ProductionHeader from "./ProductionHeader";
 import styles from "./Owner.module.css";
 import type { OwnerBroadcastSnapshot } from "@/lib/live/types";
@@ -10,8 +10,29 @@ type ResponseBody = { snapshot?: OwnerBroadcastSnapshot; state?: OwnerBroadcastS
 
 function OwnerChat() {
   const [messages, setMessages] = useState<{ id: number; author: string; body: string; hidden: boolean }[]>([]);
-  const load = useCallback(async () => { const response = await fetch("/api/owner/chat", { credentials: "include", cache: "no-store" }); if (response.ok) setMessages(((await response.json()) as { messages?: { id: number; author: string; body: string; hidden: boolean }[] }).messages ?? []); }, []);
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 5000); return () => window.clearInterval(id); }, [load]);
+  const inFlightRef = useRef(false);
+  const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
+    try {
+      const response = await fetch("/api/owner/chat", { credentials: "include", cache: "no-store", signal: controller.signal });
+      if (response.ok) setMessages(((await response.json()) as { messages?: { id: number; author: string; body: string; hidden: boolean }[] }).messages ?? []);
+    } catch {
+      // Keep the serialized poll alive after a transient owner-chat failure.
+    } finally {
+      window.clearTimeout(abortTimer);
+      inFlightRef.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => { await load(); if (!cancelled) timer = window.setTimeout(() => void poll(), 5000); };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [load]);
   const moderate = async (id: number, hidden: boolean) => { await fetch("/api/owner/chat", { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, hidden }) }); void load(); };
   return <section className={styles.panel}><span className={styles.eyebrow}>Chat moderation</span>{messages.length ? <ul className={styles.checks}>{messages.slice(0, 12).map((message) => <li className={styles.check} key={message.id}><span><strong>{message.author}</strong><br /><span className={styles.muted}>{message.body}</span></span><button className={styles.button} onClick={() => void moderate(message.id, !message.hidden)}>{message.hidden ? "Restore" : "Hide"}</button></li>)}</ul> : <p className={styles.muted}>No chat messages have been persisted.</p>}</section>;
 }
@@ -20,8 +41,30 @@ function checkClass(status: string) { return status === "pass" ? styles.good : s
 
 export default function OwnerHub({ compact = false }: { compact?: boolean }) {
   const [snapshot, setSnapshot] = useState<OwnerBroadcastSnapshot | null>(null); const [message, setMessage] = useState(""); const [pending, setPending] = useState(false);
-  const load = useCallback(async () => { const response = await fetch("/api/owner/broadcast", { credentials: "include", cache: "no-store" }); if (response.ok) { const body = await response.json() as ResponseBody; setSnapshot(body.snapshot ?? null); setMessage(""); } else setMessage(await response.json().then((body: { error?: string }) => body.error || "Production state unavailable.").catch(() => "Production state unavailable.")); }, []);
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 10000); return () => window.clearInterval(id); }, [load]);
+  const inFlightRef = useRef(false);
+  const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
+    try {
+      const response = await fetch("/api/owner/broadcast", { credentials: "include", cache: "no-store", signal: controller.signal });
+      if (response.ok) { const body = await response.json() as ResponseBody; setSnapshot(body.snapshot ?? null); setMessage(""); }
+      else setMessage(await response.json().then((body: { error?: string }) => body.error || "Production state unavailable.").catch(() => "Production state unavailable."));
+    } catch {
+      // Keep the serialized broadcast poll alive after a transient failure.
+    } finally {
+      window.clearTimeout(abortTimer);
+      inFlightRef.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => { await load(); if (!cancelled) timer = window.setTimeout(() => void poll(), 10000); };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [load]);
   const post = async (path: string, body: Record<string, unknown> = {}) => { setPending(true); setMessage(""); try { const response = await fetch(path, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const data = await response.json().catch(() => ({})) as ResponseBody; if (!response.ok) throw new Error(data.error || data.message || `Request failed (${response.status}).`); setMessage(data.message || "Production state updated."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "Production request failed."); } finally { setPending(false); } };
   const state = snapshot?.state;
   const live = Boolean(state?.is_live);

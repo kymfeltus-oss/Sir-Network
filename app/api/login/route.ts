@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createSession, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
+import { createSession, expiredDevLoggedOutCookie, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
 import { dbGet, dbRun, ensureDatabaseSchema } from '@/lib/db';
 import { emailVerificationConfigured, emailVerificationTestBypassEnabled } from '@/lib/email-verification';
 import { ApiError, handleError, readJson, text } from '@/lib/http';
@@ -47,7 +47,13 @@ export async function POST(request: Request) {
     const user = await findUser(identifier);
     if (!user || !verifyPassword(password, String(user.password))) throw new Error('Invalid credentials.');
     clearAuthRateLimit(request, 'login', identifier);
-    if (!user.email_verified_at && !user.phone_verified_at) return NextResponse.json({ verificationRequired: true, contact: user.email, contactType: 'email' }, { status: 403 });
+    // Accounts created before email verification was introduced have a null verification
+    // timestamp. Preserve login for the existing founder/admin account instead of treating it
+    // like a newly registered unverified account.
+    const legacyFounder = Boolean(user.admin) || String(user.role || '').toLowerCase() === 'owner';
+    if (!legacyFounder && !user.email_verified_at && !user.phone_verified_at) {
+      return NextResponse.json({ verificationRequired: true, contact: user.email, contactType: 'email' }, { status: 403 });
+    }
 
     const trusted = await hasTrustedDevice(request, Number(user.id));
     const twoFactor = await dbGet<any>('SELECT * FROM user_two_factor WHERE user_id=?', [user.id]);
@@ -73,6 +79,7 @@ export async function POST(request: Request) {
     const session = await createSession(Number(user.id));
     const response = NextResponse.json(userOutput(user), { headers: { 'Set-Cookie': sessionCookie(session) } });
     response.headers.append('Set-Cookie', await refreshCookieForUser(Number(user.id), request));
+    response.headers.append('Set-Cookie', expiredDevLoggedOutCookie());
     return response;
   } catch (error) {
     return handleError(error);

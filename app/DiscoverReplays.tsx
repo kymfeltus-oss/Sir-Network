@@ -84,9 +84,16 @@ export default function DiscoverReplays() {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/live/catalog', { cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : { items: [] }))
-      .then((body: { items?: Replay[] }) => { if (!cancelled) setReplays((body.items || []).filter(item => Number(item.id) > 0 && item.title).sort(newestFirst)); })
-      .catch(() => { if (!cancelled) setReplays([]); });
+      .then(async response => {
+        if (!response.ok) throw new Error(`Replay catalog request failed (${response.status}).`);
+        return response.json() as Promise<{ items?: Replay[] }>;
+      })
+      .then(body => {
+        if (cancelled || !Array.isArray(body.items)) return;
+        const next = body.items.filter(item => Number(item.id) > 0 && item.title).sort(newestFirst);
+        setReplays(current => current && current.length > 0 && next.length === 0 ? current : next);
+      })
+      .catch(() => { /* Keep the last rendered replay shelf during a transient API failure. */ });
     return () => { cancelled = true; };
   }, []);
 

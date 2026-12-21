@@ -144,29 +144,58 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     const randomHex = (length: number) => { let value = ""; while (value.length < length) value += Math.random().toString(16).slice(2); return value.slice(0, length); };
     const viewerIdRef = { current: typeof window.crypto?.randomUUID === "function" ? window.crypto.randomUUID() : `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}` };
     let leaving = false;
+    let heartbeatTimer: number | undefined;
+    let heartbeatInFlight: Promise<void> | null = null;
     const heartbeat = (isLeaving = false) => {
-      if (isLeaving && leaving) return; if (isLeaving) leaving = true;
-      void fetch("/api/live/presence", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewerId: viewerIdRef.current, leaving: isLeaving }), keepalive: isLeaving, cache: "no-store" })
+      if (isLeaving && leaving) return heartbeatInFlight ?? Promise.resolve();
+      if (!isLeaving && (leaving || heartbeatInFlight)) return heartbeatInFlight ?? Promise.resolve();
+      if (isLeaving) leaving = true;
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
+      const request = fetch("/api/live/presence", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewerId: viewerIdRef.current, leaving: isLeaving }), keepalive: isLeaving, cache: "no-store", signal: controller.signal })
         .then(async (response) => { if (!response.ok) return; const body = await response.json() as { viewers?: unknown }; if (!isLeaving && typeof body.viewers === "number") setViewerCount(body.viewers); })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          window.clearTimeout(abortTimer);
+          heartbeatInFlight = null;
+          if (!isLeaving && !leaving) heartbeatTimer = window.setTimeout(() => { void heartbeat(); }, 20_000);
+        });
+      heartbeatInFlight = request;
+      return request;
     };
-    heartbeat(); const timer = window.setInterval(() => heartbeat(), 20000); const leave = () => heartbeat(true); window.addEventListener("pagehide", leave);
-    return () => { window.clearInterval(timer); window.removeEventListener("pagehide", leave); heartbeat(true); };
+    void heartbeat();
+    const leave = () => { void heartbeat(true); };
+    window.addEventListener("pagehide", leave);
+    return () => { if (heartbeatTimer !== undefined) window.clearTimeout(heartbeatTimer); window.removeEventListener("pagehide", leave); void heartbeat(true); };
   }, [live]);
 
   useEffect(() => {
     if (!live) { setGuest(null); setHostHandle(null); return; }
     let cancelled = false;
+    let timer: number | undefined;
+    let inFlight = false;
     const loadGuest = async () => {
-      const response = await fetch("/api/live/session", { cache: "no-store" }).catch(() => null);
-      if (!response?.ok || cancelled) return;
-      const body = await response.json().catch(() => ({})) as { participants?: LiveGuestParticipant[] };
-      const participants = body.participants ?? []; const host = participants.find((participant) => participant.role === "host");
-      setHostHandle(host?.handle ?? null);
-      setGuest(participants.find((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel) ?? null);
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
+      try {
+        const response = await fetch("/api/live/session", { cache: "no-store", signal: controller.signal });
+        if (!response.ok || cancelled) return;
+        const body = await response.json().catch(() => ({})) as { participants?: LiveGuestParticipant[] };
+        const participants = body.participants ?? []; const host = participants.find((participant) => participant.role === "host");
+        setHostHandle(host?.handle ?? null);
+        setGuest(participants.find((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel) ?? null);
+      } catch {
+        // A slow session read must not start another request or interrupt the camera player.
+      } finally {
+        window.clearTimeout(abortTimer);
+        inFlight = false;
+        if (!cancelled) timer = window.setTimeout(() => { void loadGuest(); }, 5_000);
+      }
     };
-    void loadGuest(); const timer = window.setInterval(() => void loadGuest(), 5000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    void loadGuest();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, [live]);
 
   const requestedCatalogId = Number(searchParams.get("catalog"));

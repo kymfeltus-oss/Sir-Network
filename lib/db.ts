@@ -777,6 +777,231 @@ async function postgresSchemaIsCurrent(executor: SqlExecutor) {
   return row?.value === postgresSchemaVersion;
 }
 
+function isPostgresOwnershipError(error: unknown) {
+  const code = typeof error === 'object' && error !== null && 'code' in error
+    ? (error as { code?: unknown }).code
+    : undefined;
+  const message = error instanceof Error ? error.message : String(error);
+  return code === '42501' || /must be owner of/i.test(message);
+}
+
+function splitPostgresStatements(sqlText: string) {
+  const statements: string[] = [];
+  let start = 0;
+  let quote: "'" | '"' | null = null;
+  let dollarQuote: string | null = null;
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let index = 0; index < sqlText.length; index += 1) {
+    const character = sqlText[index];
+    const next = sqlText[index + 1];
+
+    if (lineComment) {
+      if (character === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (character === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (dollarQuote) {
+      if (sqlText.startsWith(dollarQuote, index)) {
+        index += dollarQuote.length - 1;
+        dollarQuote = null;
+      }
+      continue;
+    }
+    if (quote) {
+      if (character === quote) {
+        if (next === quote) index += 1;
+        else quote = null;
+      }
+      continue;
+    }
+    if (character === '-' && next === '-') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === '$') {
+      const tag = sqlText.slice(index).match(/^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/)?.[0];
+      if (tag) {
+        dollarQuote = tag;
+        index += tag.length - 1;
+        continue;
+      }
+    }
+    if (character === ';') {
+      const statement = sqlText.slice(start, index + 1).trim();
+      if (statement) statements.push(statement);
+      start = index + 1;
+    }
+  }
+
+  const tail = sqlText.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+function stripLeadingSqlComments(statement: string) {
+  return statement
+    .replace(/^\s*(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:\/\*[\s\S]*?\*\/\s*))+/g, '')
+    .trim();
+}
+
+async function postgresRelationExists(executor: SqlExecutor, relation: string) {
+  const [row] = await executor.unsafe<{ present: boolean }[]>('SELECT to_regclass($1) IS NOT NULL AS present', [relation]);
+  return Boolean(row?.present);
+}
+
+async function postgresColumnExists(executor: SqlExecutor, relation: string, column: string) {
+  const [row] = await executor.unsafe<{ present: boolean }[]>(`
+    SELECT EXISTS (
+      SELECT 1
+      FROM pg_attribute
+      WHERE attrelid = to_regclass($1)
+        AND attname = $2
+        AND NOT attisdropped
+    ) AS present
+  `, [relation, column]);
+  return Boolean(row?.present);
+}
+
+async function postgresTriggerExists(executor: SqlExecutor, relation: string, trigger: string) {
+  const [row] = await executor.unsafe<{ present: boolean }[]>(`
+    SELECT EXISTS (
+      SELECT 1
+      FROM pg_trigger
+      WHERE tgrelid = to_regclass($1)
+        AND tgname = $2
+        AND NOT tgisinternal
+    ) AS present
+  `, [relation, trigger]);
+  return Boolean(row?.present);
+}
+
+async function postgresFunctionExists(executor: SqlExecutor, functionName: string) {
+  const unqualifiedName = functionName.split('.').at(-1)?.replace(/^"|"$/g, '') ?? functionName;
+  const [row] = await executor.unsafe<{ present: boolean }[]>(`
+    SELECT EXISTS (
+      SELECT 1
+      FROM pg_proc
+      JOIN pg_namespace ON pg_namespace.oid = pg_proc.pronamespace
+      WHERE pg_namespace.nspname = current_schema()
+        AND pg_proc.proname = $1
+    ) AS present
+  `, [unqualifiedName]);
+  return Boolean(row?.present);
+}
+
+type PostgresSchemaObject =
+  | { kind: 'relation'; relation: string }
+  | { kind: 'column'; relation: string; column: string }
+  | { kind: 'trigger'; relation: string; trigger: string }
+  | { kind: 'function'; functionName: string }
+  | null;
+
+function postgresSchemaObject(statement: string): PostgresSchemaObject {
+  const normalized = stripLeadingSqlComments(statement).replace(/\s+/g, ' ');
+  let match = normalized.match(/^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/i);
+  if (match) return { kind: 'relation', relation: match[1] };
+
+  match = normalized.match(/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)\s+ON\s+([^\s(]+)/i);
+  if (match) return { kind: 'relation', relation: match[1] };
+
+  match = normalized.match(/^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([^\s]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/i);
+  if (match) return { kind: 'column', relation: match[1], column: match[2] };
+
+  match = normalized.match(/^DROP\s+TRIGGER\s+IF\s+EXISTS\s+([^\s]+)\s+ON\s+([^\s;]+)/i);
+  if (match) return { kind: 'trigger', trigger: match[1], relation: match[2] };
+
+  match = normalized.match(/^CREATE\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+([^\s]+)[\s\S]*?\sON\s+([^\s;]+)/i);
+  if (match) return { kind: 'trigger', trigger: match[1], relation: match[2] };
+
+  match = normalized.match(/^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+([^\s(]+)/i);
+  if (match) return { kind: 'function', functionName: match[1] };
+
+  // The monetization trigger is created inside a DO block that already checks pg_trigger.
+  match = normalized.match(/tgname\s*=\s*'([^']+)'[\s\S]*?CREATE\s+TRIGGER\s+[^\s]+[\s\S]*?\sON\s+([^\s;]+)/i);
+  if (match) return { kind: 'trigger', trigger: match[1], relation: match[2] };
+
+  return null;
+}
+
+async function postgresSchemaObjectExists(executor: SqlExecutor, object: PostgresSchemaObject) {
+  if (!object) return false;
+  if (object.kind === 'relation') return postgresRelationExists(executor, object.relation);
+  if (object.kind === 'column') return postgresColumnExists(executor, object.relation, object.column);
+  if (object.kind === 'trigger') return postgresTriggerExists(executor, object.relation, object.trigger);
+  return postgresFunctionExists(executor, object.functionName);
+}
+
+async function postgresOwnershipTargetExists(executor: SqlExecutor, error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  const table = message.match(/must be owner of table\s+([^\s,]+)/i)?.[1];
+  if (table) return postgresRelationExists(executor, table);
+  const functionName = message.match(/must be owner of function\s+([^\s(]+)/i)?.[1];
+  if (functionName) return postgresFunctionExists(executor, functionName);
+  return false;
+}
+
+async function shouldSkipPostgresSchemaStatement(executor: SqlExecutor, statement: string) {
+  const object = postgresSchemaObject(statement);
+  if (!object) return false;
+
+  // IF NOT EXISTS is not enough for PostgreSQL DDL: CREATE INDEX, CREATE TABLE, and ALTER TABLE
+  // still perform ownership checks before discovering that the object is already present.
+  if (object.kind === 'trigger') {
+    const normalized = stripLeadingSqlComments(statement).trimStart().toUpperCase();
+    if (normalized.startsWith('DROP TRIGGER')) return !(await postgresSchemaObjectExists(executor, object));
+    if (normalized.startsWith('CREATE TRIGGER')) return await postgresSchemaObjectExists(executor, object);
+  }
+  if (object.kind === 'relation' || object.kind === 'column') {
+    return await postgresSchemaObjectExists(executor, object);
+  }
+  // CREATE OR REPLACE FUNCTION also requires ownership when the function already exists. A
+  // non-owner cannot replace it, but does not need to replace the compatible function here.
+  if (object.kind === 'function') return await postgresFunctionExists(executor, object.functionName);
+  return false;
+}
+
+async function executePostgresSchema(executor: SqlExecutor, schemaText: string) {
+  for (const [index, statement] of splitPostgresStatements(schemaText).entries()) {
+    if (await shouldSkipPostgresSchemaStatement(executor, statement)) continue;
+
+    const savepoint = `sir_schema_statement_${index}`;
+    await executor.unsafe(`SAVEPOINT ${savepoint}`);
+    try {
+      await executor.unsafe(statement);
+      await executor.unsafe(`RELEASE SAVEPOINT ${savepoint}`);
+    } catch (error) {
+      await executor.unsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await executor.unsafe(`RELEASE SAVEPOINT ${savepoint}`);
+
+      // A non-owner may not alter/drop/recreate an object owned by the migration role. If the
+      // object is already there, it is safe to leave it untouched and continue the bootstrap.
+      if (isPostgresOwnershipError(error)) {
+        const objectExists = await postgresSchemaObjectExists(executor, postgresSchemaObject(statement));
+        if (objectExists || await postgresOwnershipTargetExists(executor, error)) continue;
+      }
+      throw error;
+    }
+  }
+}
+
 async function applyPostgresSchema() {
   if (await postgresSchemaIsCurrent(getPostgres())) return;
   await getPostgres().begin(async transaction => {
@@ -784,8 +1009,8 @@ async function applyPostgresSchema() {
     await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('sir_network_runtime_schema'))");
     // Another instance may have applied this version while this one waited for the lock.
     if (await postgresSchemaIsCurrent(tx)) return;
-    await tx.unsafe(postgresSchema);
-    await tx.unsafe(livePlatformPostgresSchema);
+    await executePostgresSchema(tx, postgresSchema);
+    await executePostgresSchema(tx, livePlatformPostgresSchema);
     await tx.unsafe('INSERT INTO network_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value', [POSTGRES_SCHEMA_VERSION_KEY, postgresSchemaVersion]);
   });
 }
@@ -793,7 +1018,20 @@ async function applyPostgresSchema() {
 export async function ensureDatabaseSchema() {
   if (schemaReady) return;
   // A failed run clears the shared promise so the next request tries again, as before.
-  schemaPromise ??= applyDatabaseSchema().finally(() => { if (!schemaReady) schemaPromise = null; });
+  schemaPromise ??= (async () => {
+    // Existing Neon branches already have the tables required by account and live reads. Avoid
+    // replaying the full additive schema against those branches on every cold server instance.
+    if (usingPostgres) {
+      const [row] = await getPostgres().unsafe<{ ready: boolean }[]>(
+        "SELECT to_regclass('public.live_catalog_videos') IS NOT NULL AND to_regclass('public.social_profiles') IS NOT NULL AND to_regclass('public.identity_users') IS NOT NULL AS ready"
+      );
+      if (row?.ready) {
+        schemaReady = true;
+        return;
+      }
+    }
+    await applyDatabaseSchema();
+  })().finally(() => { if (!schemaReady) schemaPromise = null; });
   return schemaPromise;
 }
 

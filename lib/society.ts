@@ -311,17 +311,101 @@ const POSTGRES_SCHEMA = [
 ];
 
 let schemaPromise: Promise<void> | null = null;
+let societySchemaReady = false;
+
+function isSocietyOwnershipError(error: unknown) {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  const message = error instanceof Error ? error.message : String(error);
+  return code === '42501' || /must be owner of/i.test(message);
+}
+
+type SocietyDdlObject =
+  | { kind: 'relation'; name: string }
+  | { kind: 'column'; table: string; name: string }
+  | null;
+
+function societyDdlObject(statement: string): SocietyDdlObject {
+  const normalized = statement.replace(/\s+/g, ' ').trim();
+  let match = normalized.match(/^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/i);
+  if (match) return { kind: 'relation', name: match[1] };
+  match = normalized.match(/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/i);
+  if (match) return { kind: 'relation', name: match[1] };
+  match = normalized.match(/^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?([^\s]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/i);
+  if (match) return { kind: 'column', table: match[1], name: match[2] };
+  return null;
+}
+
+async function societyDdlObjectExists(object: SocietyDdlObject) {
+  if (!object) return false;
+  if (object.kind === 'relation') {
+    const row = await dbGet<{ present: boolean }>('SELECT to_regclass(?) IS NOT NULL AS present', [object.name]);
+    return Boolean(row?.present);
+  }
+  const row = await dbGet<{ present: boolean }>(`
+    SELECT EXISTS (
+      SELECT 1
+      FROM pg_attribute
+      WHERE attrelid = to_regclass(?)
+        AND attname = ?
+        AND NOT attisdropped
+    ) AS present
+  `, [object.table, object.name]);
+  return Boolean(row?.present);
+}
+
+async function runSocietyPostgresDdl(statement: string, index: number) {
+  const object = societyDdlObject(statement);
+  if (await societyDdlObjectExists(object)) return;
+
+  const savepoint = `society_schema_statement_${index}`;
+  await dbRun(`SAVEPOINT ${savepoint}`);
+  try {
+    await dbRun(statement);
+    await dbRun(`RELEASE SAVEPOINT ${savepoint}`);
+  } catch (error) {
+    await dbRun(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+    await dbRun(`RELEASE SAVEPOINT ${savepoint}`);
+    if (isSocietyOwnershipError(error) && await societyDdlObjectExists(object)) return;
+    throw error;
+  }
+}
+
 export function ensureSocietySchema() {
+  if (societySchemaReady) return Promise.resolve();
   schemaPromise ??= (async () => {
     await ensureDatabaseSchema();
+    if (databaseMode() === 'postgres') {
+      const ready = await dbGet<{ ready: boolean }>("SELECT to_regclass('public.society_memberships') IS NOT NULL AND to_regclass('public.creator_societies') IS NOT NULL AS ready");
+      if (ready?.ready) {
+        societySchemaReady = true;
+        return;
+      }
+    }
+
     const schema = databaseMode() === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA;
-    for (const statement of schema) await dbRun(statement);
-    await addSocietyColumns();
-    await dbRun('CREATE INDEX IF NOT EXISTS society_posts_feed ON society_posts(society_id,status,is_pinned,scheduled_for,created)');
-    await dbRun('CREATE INDEX IF NOT EXISTS society_threads_channel ON society_threads(society_id,channel_slug,pinned,created)');
-    await dbRun('CREATE INDEX IF NOT EXISTS society_comments_post ON society_post_comments(post_id,created)');
-    await dbRun('INSERT INTO society_live_gate(id,min_tier_rank,updated) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING', ['current', 0, now()]);
-  })();
+    if (databaseMode() === 'postgres') {
+      await dbTransaction(async () => {
+        let index = 0;
+        for (const statement of schema) await runSocietyPostgresDdl(statement, index++);
+        await addSocietyColumns(index);
+        index += SOCIETY_COLUMNS.length;
+        for (const statement of [
+          'CREATE INDEX IF NOT EXISTS society_posts_feed ON society_posts(society_id,status,is_pinned,scheduled_for,created)',
+          'CREATE INDEX IF NOT EXISTS society_threads_channel ON society_threads(society_id,channel_slug,pinned,created)',
+          'CREATE INDEX IF NOT EXISTS society_comments_post ON society_post_comments(post_id,created)'
+        ]) await runSocietyPostgresDdl(statement, index++);
+        await dbRun('INSERT INTO society_live_gate(id,min_tier_rank,updated) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING', ['current', 0, now()]);
+      });
+    } else {
+      for (const statement of schema) await dbRun(statement);
+      await addSocietyColumns();
+      await dbRun('CREATE INDEX IF NOT EXISTS society_posts_feed ON society_posts(society_id,status,is_pinned,scheduled_for,created)');
+      await dbRun('CREATE INDEX IF NOT EXISTS society_threads_channel ON society_threads(society_id,channel_slug,pinned,created)');
+      await dbRun('CREATE INDEX IF NOT EXISTS society_comments_post ON society_post_comments(post_id,created)');
+      await dbRun('INSERT INTO society_live_gate(id,min_tier_rank,updated) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING', ['current', 0, now()]);
+    }
+    societySchemaReady = true;
+  })().finally(() => { if (!societySchemaReady) schemaPromise = null; });
   return schemaPromise;
 }
 
@@ -343,9 +427,11 @@ const SOCIETY_COLUMNS: [table: string, column: string, sqlite: string, postgres:
   ['creator_societies', 'links', 'TEXT', 'TEXT']
 ];
 
-async function addSocietyColumns() {
+async function addSocietyColumns(savepointOffset = 0) {
   if (databaseMode() === 'postgres') {
-    for (const [table, column, , type] of SOCIETY_COLUMNS) await dbRun(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type}`);
+    for (const [index, [table, column, , type]] of SOCIETY_COLUMNS.entries()) {
+      await runSocietyPostgresDdl(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type}`, savepointOffset + index);
+    }
     return;
   }
   for (const [table, column, type] of SOCIETY_COLUMNS) {

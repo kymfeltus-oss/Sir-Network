@@ -17,7 +17,7 @@ type TierInfo = {id:number;title:string;description:string;tierRank:number;benef
 type Membership = {kind:'paid'|'free';tier:string;tierRank:number;status:string;billingInterval:string;currentPeriodEnd:number|null;cancelAtPeriodEnd:boolean;scheduledRank:number|null;scheduledAt:number|null;rssToken:string};
 type Collection = {id:number;slug:string;title:string;description:string;minTierRank:number;oneTimePriceCents:number|null;postCount:number;unlocked:boolean};
 type State = {
-  society:{id:number;name:string;description:string;ownerId:number;bannerUrl:string|null;avatarUrl:string|null;links:string[]};
+  society:{id:number;name:string;description:string;ownerId:number;bannerUrl:string|null;avatarUrl:string|null;links:string[];owner:{name:string;avatar:string}|null};
   viewer:{signedIn:boolean;id:number|null;name:string;handle:string;avatar:string;tier:Tier;tierRank:number;isMember:boolean;realTier:Tier;realRank:number;viewAs:Tier|null;canViewAs:boolean;isCreator:boolean;isOwner:boolean};
   membership:Membership|null;
   checkoutReady:boolean;
@@ -555,6 +555,14 @@ function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{st
   },[state.society.description]);
   const [allLinks,setAllLinks]=useState(false);
   const {society,viewer,live}=state;
+  // With the Society's own name or profile photo empty, the page shows the creator's SIR. Social name and photo, and
+  // Sir William's photo when there is none (or it fails to load).
+  const [ownerAvatarFailed,setOwnerAvatarFailed]=useState(false);
+  const ownerName=society.owner?.name.trim()||'';
+  const displayName=society.name.trim()||ownerName||'SIR. Society';
+  const ownerAvatar=!society.avatarUrl&&!ownerAvatarFailed?society.owner?.avatar||'':'';
+  const avatarSrc=society.avatarUrl||ownerAvatar||DEFAULT_AVATAR;
+  const avatarAlt=society.avatarUrl?`${displayName} profile photo`:ownerAvatar?`${ownerName||displayName} profile photo`:DEFAULT_AVATAR_ALT;
   const featured=state.posts.find(p=>p.isPinned)??state.posts[0]??null;
   const recent=state.posts.filter(p=>p.id!==featured?.id).slice(0,3);
   const links=society.links.map(url=>({url,label:linkLabel(url)}));
@@ -569,7 +577,7 @@ function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{st
   async function share(){
     const url=`${location.origin}/society`;
     try{
-      if(navigator.share){await navigator.share({title:society.name,url});return}
+      if(navigator.share){await navigator.share({title:displayName,url});return}
       await navigator.clipboard.writeText(url);setNotice('Link to the Society copied.');
     }catch{/* The share sheet was closed. */}
   }
@@ -579,12 +587,12 @@ function SocietyHome({state,names,go,viewAs,setNotice,onJoinFree,onEditPage}:{st
       {/* The banner sits in the page column at 3:1 so its lettering is never cropped; phones get a centred crop of the default artwork so the lettering stays readable. */}
       <div className={`${styles.banner} ${society.bannerUrl?'':styles.bannerDefault}`}><picture>
         {!society.bannerUrl&&<source media="(max-width: 767px)" srcSet={DEFAULT_BANNER_MOBILE} width={1030} height={667}/>}
-        <img className={styles.bannerImage} src={society.bannerUrl||DEFAULT_BANNER} width={2000} height={667} alt={society.bannerUrl?`${society.name} banner`:DEFAULT_BANNER_ALT} fetchPriority="high"/>
+        <img className={styles.bannerImage} src={society.bannerUrl||DEFAULT_BANNER} width={2000} height={667} alt={society.bannerUrl?`${displayName} banner`:DEFAULT_BANNER_ALT} fetchPriority="high"/>
       </picture></div>
       <div className={styles.profileInner}>
-        <div className={`${styles.avatar} ${live.isLive?styles.avatarLive:''}`}><img src={society.avatarUrl||DEFAULT_AVATAR} width={148} height={148} alt={society.avatarUrl?`${society.name} profile photo`:DEFAULT_AVATAR_ALT}/>{live.isLive&&<span>LIVE</span>}</div>
+        <div className={`${styles.avatar} ${live.isLive?styles.avatarLive:''}`}><img src={avatarSrc} width={148} height={148} alt={avatarAlt} onError={ownerAvatar?()=>setOwnerAvatarFailed(true):undefined}/>{live.isLive&&<span>LIVE</span>}</div>
         <div className={styles.identity}>
-          <h1 id="society-name">{society.name}</h1>
+          <h1 id="society-name">{displayName}</h1>
           {paid&&<p className={styles.memberChip}>You’re a {names[Math.min(viewer.tierRank,3)]}</p>}
           {free&&<p className={styles.memberChip}>You’re a free member</p>}
           {society.description&&<p ref={descriptionRef} className={fullText?styles.descriptionOpen:styles.description}>{society.description}</p>}
@@ -672,7 +680,7 @@ function PageEditor({society,viewHeader,save,setNotice}:{society:State['society'
       <div><span className={styles.fieldLabel}>Banner</span><img className={styles.bannerPreview} src={society.bannerUrl||DEFAULT_BANNER} alt="Current banner"/>
         <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='banner'?'Uploading…':'Upload banner'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('banner',e.target.files?.[0]);e.target.value=''}}/></label>
           {society.bannerUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('banner',()=>save({bannerMediaId:null}),'Banner set back to the default.','The banner could not be changed.')}>Use default banner</button>}</div></div>
-      <div><span className={styles.fieldLabel}>Profile photo</span><img className={styles.avatarPreview} src={society.avatarUrl||DEFAULT_AVATAR} alt="Current profile photo"/>
+      <div><span className={styles.fieldLabel}>Profile photo</span><img className={styles.avatarPreview} src={society.avatarUrl||society.owner?.avatar||DEFAULT_AVATAR} alt="Current profile photo"/>
         <div className={styles.inlineButtons}><label className={styles.fileButton}>{busy==='avatar'?'Uploading…':'Upload photo'}<input type="file" accept="image/*" disabled={Boolean(busy)} onChange={e=>{upload('avatar',e.target.files?.[0]);e.target.value=''}}/></label>
           {society.avatarUrl&&<button type="button" disabled={Boolean(busy)} onClick={()=>void run('avatar',()=>save({avatarMediaId:null}),'Profile photo set back to the default.','The photo could not be changed.')}>Use default photo</button>}</div></div>
     </div>

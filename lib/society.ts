@@ -370,16 +370,32 @@ async function runSocietyPostgresDdl(statement: string, index: number) {
   }
 }
 
+/**
+ * Postgres: whether the Society is fully set up, meaning the base tables and every column added since the first release
+ * (SOCIETY_COLUMNS) are present. A database set up by an earlier release has the tables but not the newer columns, and
+ * gets them from the full setup below.
+ */
+async function societyPostgresSchemaReady() {
+  const tables = await dbGet<{ ready: boolean }>("SELECT to_regclass('public.society_memberships') IS NOT NULL AND to_regclass('public.creator_societies') IS NOT NULL AS ready");
+  if (!tables?.ready) return false;
+  const names = [...new Set(SOCIETY_COLUMNS.map(([table]) => table))];
+  const columns = await dbAll<{ table_name: string; column_name: string }>(
+    `SELECT c.relname AS table_name, a.attname AS column_name
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE a.attrelid IN (${names.map(() => 'to_regclass(?)::oid').join(',')}) AND a.attnum > 0 AND NOT a.attisdropped`,
+    names
+  );
+  const present = new Set(columns.map(row => `${row.table_name}.${row.column_name}`));
+  return SOCIETY_COLUMNS.every(([table, column]) => present.has(`${table}.${column}`));
+}
+
 export function ensureSocietySchema() {
   if (societySchemaReady) return Promise.resolve();
   schemaPromise ??= (async () => {
     await ensureDatabaseSchema();
-    if (databaseMode() === 'postgres') {
-      const ready = await dbGet<{ ready: boolean }>("SELECT to_regclass('public.society_memberships') IS NOT NULL AND to_regclass('public.creator_societies') IS NOT NULL AS ready");
-      if (ready?.ready) {
-        societySchemaReady = true;
-        return;
-      }
+    if (databaseMode() === 'postgres' && await societyPostgresSchemaReady()) {
+      societySchemaReady = true;
+      return;
     }
 
     const schema = databaseMode() === 'postgres' ? POSTGRES_SCHEMA : SQLITE_SCHEMA;
@@ -1062,10 +1078,12 @@ export async function societyState(request:Request){
   const user=await currentUser(request);
   const context=await societyViewerContext(request,user,society.id);
   const { societyPrices } = await import('@/lib/society-stripe');
-  const [posts,collections,threads,live,invoices,tierRows,prices]=await Promise.all([
+  const [posts,collections,threads,live,invoices,tierRows,prices,owner]=await Promise.all([
     listSocietyPosts(request,user,society.id),listSocietyCollections(request,user,society.id),listSocietyThreads(request,user,society.id),societyLiveState(request,user,society.id),user?societyInvoices(user.id):[],
     dbAll<DbRow>('SELECT id,title,description,amount_cents,tier_rank,benefits,welcome_note FROM society_tiers WHERE society_id=? ORDER BY tier_rank ASC,id ASC',[society.id]),
-    societyPrices()
+    societyPrices(),
+    // The creator's SIR. Social name and photo, which the front page falls back to when the Society's own are empty.
+    dbGet<DbRow>('SELECT name,avatar_url FROM users WHERE id=?',[society.owner])
   ]);
   const membership=context.membership;
   const tiers=tierRows.map(t=>{
@@ -1080,10 +1098,12 @@ export async function societyState(request:Request){
   const paidTiers=tiers.filter(t=>t.tierRank>=1);
   return {
     society:{id:society.id,slug:society.slug,name:society.name,description:society.description,ownerId:society.owner,
-      // Each upload gets its own address so a new image shows at once; with none set the page uses Sir William's branding.
+      // Each upload gets its own address so a new image shows at once. With no banner the page uses Sir William's branding;
+      // with no profile photo it uses the creator's SIR. Social photo, then that branding.
       bannerUrl:society.banner_media_id?`/api/society/page/banner?v=${society.banner_media_id}`:null,
       avatarUrl:society.avatar_media_id?`/api/society/page/avatar?v=${society.avatar_media_id}`:null,
-      links:storedLinks(society.links)},
+      links:storedLinks(society.links),
+      owner:owner?{name:String(owner.name||''),avatar:String(owner.avatar_url||'')}:null},
     viewer:{signedIn:Boolean(user),id:user?.id||null,name:user?.name||'',handle:user?.handle||'',avatar:user?.avatar_url||'',tier:context.tier,tierRank:context.tierRank,isMember:context.isMember,realTier:context.realTier,realRank:context.realRank,viewAs:context.viewAs,canViewAs:context.canViewAs,isCreator:context.isCreator,isOwner:context.isOwner},
     membership:membership&&context.kind!=='none'?{
       kind:context.kind,tier:String(membership.tier),tierRank:context.realRank,status:String(membership.status),

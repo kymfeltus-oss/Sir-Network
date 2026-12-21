@@ -1,3 +1,0 @@
-{
-  "buildCommand": "OWNER_EMAIL=kymfeltus@gmail.com node scripts/promote-owner.mjs && npm run build"
-}

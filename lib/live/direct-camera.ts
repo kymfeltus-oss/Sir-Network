@@ -14,8 +14,10 @@ export const DIAGNOSTICS_TARGET = "sir-diagnostics";
 
 /** Browser-camera publisher sessions run on a lease (live_stream_state.publisher_session_expires_at). The owner camera
  *  page renews it every PUBLISHER_HEARTBEAT_MS; once PUBLISHER_LEASE_MS pass with no renewal the page is gone (tab
- *  closed or crashed, device asleep, network lost) and the server ends the broadcast (lib/live/session.ts). */
-export const PUBLISHER_LEASE_MS = 30_000;
+ *  closed or crashed, device asleep, network lost) and the server ends the broadcast (lib/live/session.ts). 90 s leaves
+ *  room for browsers that delay a background tab's heartbeat by up to a minute; closing the tab still ends the
+ *  broadcast at once (the pagehide beacon in OwnerCameraPublisher). */
+export const PUBLISHER_LEASE_MS = 90_000;
 export const PUBLISHER_HEARTBEAT_MS = 10_000;
 
 const DEFAULT_STUN_URL = "stun:stun.l.google.com:19302";

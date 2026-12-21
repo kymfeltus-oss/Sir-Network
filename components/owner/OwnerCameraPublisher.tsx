@@ -623,12 +623,30 @@ export default function OwnerCameraPublisher({
   useEffect(() => { sendHeartbeatRef.current = sendHeartbeat; }, [sendHeartbeat]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => void sendHeartbeatRef.current(), PUBLISHER_HEARTBEAT_MS);
+    const beat = () => void sendHeartbeatRef.current();
+    // Background tabs delay this page's own timers, which let the lease run out while the owner was in another tab.
+    // A dedicated worker's timer keeps time there, so it drives the heartbeat; the page timer is the fallback for
+    // when the worker cannot start.
+    let worker: Worker | null = null;
+    let timer: number | null = null;
+    const startPageTimer = () => { if (timer === null) timer = window.setInterval(beat, PUBLISHER_HEARTBEAT_MS); };
+    try {
+      worker = new Worker("/publisher-heartbeat-worker.js");
+      worker.onmessage = beat;
+      worker.onerror = () => { worker?.terminate(); worker = null; startPageTimer(); };
+      worker.postMessage(PUBLISHER_HEARTBEAT_MS);
+    } catch {
+      worker = null;
+      startPageTimer();
+    }
     // Background tabs throttle timers; renew as soon as the page is visible again.
-    const onVisibility = () => { if (document.visibilityState === "visible") void sendHeartbeatRef.current(); };
+    const onVisibility = () => { if (document.visibilityState === "visible") beat(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.clearInterval(timer);
+      worker?.terminate();
+      worker = null;
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [sessionId]);

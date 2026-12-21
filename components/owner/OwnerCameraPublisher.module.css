@@ -69,6 +69,52 @@
   opacity: 0.45;
 }
 
+/* Start camera: the page's primary action. A solid, glowing citron button while it can be pressed; muted only while
+   the camera is starting (the button is disabled then). */
+.startButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 24px;
+  border: 1px solid var(--citron);
+  border-radius: 999px;
+  background: var(--citron);
+  box-shadow: 0 0 0 1px rgb(216 250 130 / 35%), 0 6px 22px rgb(216 250 130 / 38%);
+  color: #080808;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  opacity: 1;
+  text-transform: uppercase;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, translate 0.15s ease;
+}
+
+.startButton:hover:not(:disabled) {
+  background: #f0ffc0;
+  box-shadow: 0 0 0 1px rgb(216 250 130 / 55%), 0 8px 28px rgb(216 250 130 / 55%);
+  translate: 0 -1px;
+}
+
+.startButton:active:not(:disabled) {
+  translate: 0 0;
+}
+
+.startButton:focus-visible {
+  outline: 2px solid var(--citron);
+  outline-offset: 3px;
+}
+
+.startButton:disabled {
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 0.45;
+  translate: 0 0;
+}
+
 .quickCountdown {
   padding: 4px 5px 4px 10px;
   border: 1px solid rgb(216 250 130 / 75%);

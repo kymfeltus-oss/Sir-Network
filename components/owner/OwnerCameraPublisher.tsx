@@ -1010,20 +1010,22 @@ export default function OwnerCameraPublisher({
             </> : null}
           />
 
-          {status === "idle" || status === "error" ? (
+          {/* Start camera: bright and pressable until tapped; muted and disabled while the camera starts. Once it runs,
+              the panel goes away. */}
+          {status === "idle" || status === "error" || status === "starting" ? (
             <div className="rounded-xl border border-white/15 bg-black/70 p-4 backdrop-blur">
-              <p aria-live="polite" className="font-body text-sm text-white/85">{message}</p>
+              <p aria-live="polite" className={`font-body text-sm ${status === "starting" ? "text-amber-100" : "text-white/85"}`}>{message}</p>
               <button
                 type="button"
                 onClick={() => void startPublishing()}
-                className="mt-3 min-h-11 rounded-full bg-brand-blue px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black"
+                disabled={status !== "idle" && status !== "error"}
+                aria-busy={status === "starting"}
+                className={publisherStyles.startButton}
               >
-                Start camera
+                {status === "starting" ? "Starting camera…" : "Start camera"}
               </button>
             </div>
           ) : null}
-
-          {status === "starting" ? <p className="rounded-full bg-black/65 px-4 py-2 font-body text-sm text-amber-100">{message}</p> : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <button

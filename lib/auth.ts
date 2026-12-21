@@ -29,8 +29,10 @@ export const SESSION_COOKIE = 'sir_session';
 export const SESSION_MAX_AGE = 60 * 15;
 export const REFRESH_COOKIE = 'sir_refresh';
 export const REFRESH_MAX_AGE = 60 * 60 * 24 * 30;
+export const DEV_LOGGED_OUT_COOKIE = 'sir_logged_out';
 const LOCAL_TEST_USER_EMAIL = 'local-test-admin@sir.local';
 const LOCAL_TEST_USER_HANDLE = 'local_test_admin';
+let localTestUserCache: UserRow | null = null;
 export const RESERVED_HANDLES = new Set(['post', 'profile', 'creator']);
 
 export function isReservedHandle(handle: string) {
@@ -88,7 +90,7 @@ export function requestCookie(request: Request, name: string) {
   return parseCookies(request.headers.get('cookie')).get(name) || '';
 }
 
-function localAuthBypassEnabled(request: Request) {
+export function devAuthBypassConfigured(request: Request) {
   const configured = String(process.env.DEV_AUTH_BYPASS || process.env.SIR_LOCAL_AUTH_BYPASS || '').toLowerCase();
   if (!['1', 'true'].includes(configured)) return false;
   const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().split(':')[0].toLowerCase();
@@ -102,11 +104,17 @@ function localAuthBypassEnabled(request: Request) {
   }
 }
 
+export function devAuthBypassEnabled(request: Request) {
+  return devAuthBypassConfigured(request) && requestCookie(request, DEV_LOGGED_OUT_COOKIE) !== '1';
+}
+
 async function localTestUser() {
+  if (localTestUserCache) return localTestUserCache;
   const existing = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (existing) {
     await dbRun('UPDATE users SET admin=TRUE,role=?,onboarding_completed=TRUE,email_verified_at=COALESCE(email_verified_at,?) WHERE id=?', ['owner', now(), existing.id]);
-    return { ...existing, admin: 1, role: 'owner', onboarding_completed: 1, email_verified_at: existing.email_verified_at || now() };
+    localTestUserCache = { ...existing, admin: 1, role: 'owner', onboarding_completed: 1, email_verified_at: existing.email_verified_at || now() };
+    return localTestUserCache;
   }
   await dbRun('INSERT INTO users(email,handle,name,password,created,admin,onboarding_completed,role,email_verified_at) VALUES(?,?,?,?,?,TRUE,TRUE,?,?)', [
     LOCAL_TEST_USER_EMAIL,
@@ -119,7 +127,8 @@ async function localTestUser() {
   ]);
   const created = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (!created) throw new Error('Local test user could not be created.');
-  return created;
+  localTestUserCache = created;
+  return localTestUserCache;
 }
 
 export async function currentUser(request: Request) {
@@ -141,7 +150,7 @@ export async function currentUser(request: Request) {
     );
     if (refreshUser) return refreshUser;
   }
-  return localAuthBypassEnabled(request) ? localTestUser() : null;
+  return devAuthBypassEnabled(request) ? localTestUser() : null;
 }
 
 export function userOutput(user: UserRow | null) {
@@ -183,6 +192,7 @@ export async function createSession(userId: number) {
 }
 
 export async function deleteSession(request: Request) {
+  await ensureDatabaseSchema();
   const token = requestSessionToken(request);
   if (token) await dbRun('DELETE FROM sessions WHERE token=?', [hashSession(token)]);
   const refreshToken = requestRefreshToken(request);
@@ -207,4 +217,14 @@ export function refreshCookie(token: string) {
 export function expiredRefreshCookie() {
   const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
   return `${REFRESH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export function devLoggedOutCookie() {
+  const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
+  return `${DEV_LOGGED_OUT_COOKIE}=1; Path=/; Max-Age=300; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export function expiredDevLoggedOutCookie() {
+  const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
+  return `${DEV_LOGGED_OUT_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }

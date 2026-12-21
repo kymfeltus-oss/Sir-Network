@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createSession, sessionCookie, userOutput } from '@/lib/auth';
+import { createSession, expiredDevLoggedOutCookie, sessionCookie, userOutput } from '@/lib/auth';
 import { dbGet, dbRun, dbTransaction, ensureDatabaseSchema } from '@/lib/db';
 import { ApiError, handleError, readJson, text } from '@/lib/http';
 import { challengeCodeHash, LOGIN_CHALLENGE_MAX_ATTEMPTS, recoveryCodeHash, verifyTotp } from '@/lib/login-security';
@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({ ok: true, user: userOutput(user) }, { headers: { 'Cache-Control': 'no-store' } });
     response.headers.append('Set-Cookie', sessionCookie(session));
     response.headers.append('Set-Cookie', await refreshCookieForUser(Number(user.id), request));
+    response.headers.append('Set-Cookie', expiredDevLoggedOutCookie());
     if (trustDevice) response.headers.append('Set-Cookie', await addTrustedDevice(Number(user.id), request));
     return response;
   } catch (error) {

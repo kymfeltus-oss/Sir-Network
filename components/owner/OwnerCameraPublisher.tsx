@@ -203,6 +203,8 @@ export default function OwnerCameraPublisher({
   const signalCursorRef = useRef(createSignalCursor());
   const lastPollStatusRef = useRef<number | null>(null);
   const sessionClearedRef = useRef(false);
+  const heartbeatStoppedRef = useRef(false);
+  const stopHeartbeatLoopRef = useRef<() => void>(() => undefined);
   const sessionActivationRef = useRef<Promise<void> | null>(null);
   const sessionActivatedRef = useRef(false);
   const unmountCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -371,6 +373,8 @@ export default function OwnerCameraPublisher({
   const clearSessionOnServer = useCallback(async () => {
     if (sessionClearedRef.current) return;
     sessionClearedRef.current = true;
+    heartbeatStoppedRef.current = true;
+    if (typeof sessionId !== "string" || !sessionId.trim()) return;
     try {
       await fetch("/api/owner/publisher/session", {
         method: "DELETE",
@@ -568,6 +572,7 @@ export default function OwnerCameraPublisher({
       unmountCleanupTimerRef.current = null;
     }
     publishingActiveRef.current = false;
+    heartbeatStoppedRef.current = true;
     sessionActivatedRef.current = false;
     sendSignal({ type: "publisher-offline", publisherId: publisherIdRef.current });
     peersRef.current.forEach((entry) => {
@@ -594,6 +599,7 @@ export default function OwnerCameraPublisher({
 
   const activatePublisherSession = useCallback(async () => {
     if (!publishingActiveRef.current || sessionActivatedRef.current) return;
+    if (typeof sessionId !== "string" || !sessionId.trim()) return;
     if (sessionActivationRef.current) return sessionActivationRef.current;
 
     const activation = (async () => {
@@ -643,7 +649,7 @@ export default function OwnerCameraPublisher({
   // Heartbeat: renews the publisher lease (PUBLISHER_LEASE_MS in lib/live/direct-camera.ts) while this page is open,
   // from session creation on, so a closed or crashed tab takes the broadcast off air instead of leaving it ON AIR.
   const sendHeartbeat = useCallback(async () => {
-    if (sessionClearedRef.current) return;
+    if (sessionClearedRef.current || heartbeatStoppedRef.current || typeof sessionId !== "string" || !sessionId.trim() || !publishingActiveRef.current || !sessionActivatedRef.current) return;
     try {
       const response = await fetch("/api/owner/publisher/session", {
         method: "PATCH",
@@ -653,6 +659,8 @@ export default function OwnerCameraPublisher({
         body: JSON.stringify({ sessionId, action: "heartbeat" }),
       });
       if (response.status === 409 && !sessionClearedRef.current) {
+        heartbeatStoppedRef.current = true;
+        stopHeartbeatLoopRef.current();
         handleSessionGone("publisher-lease-lost", "This camera session expired because the page stopped responding, so the broadcast was ended. Refresh this page to start a new camera session.");
       }
     } catch {
@@ -669,6 +677,16 @@ export default function OwnerCameraPublisher({
     // when the worker cannot start.
     let worker: Worker | null = null;
     let timer: number | null = null;
+    let loopStopped = false;
+    const stopLoop = () => {
+      if (loopStopped) return;
+      loopStopped = true;
+      worker?.terminate();
+      worker = null;
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    };
+    stopHeartbeatLoopRef.current = stopLoop;
     const startPageTimer = () => { if (timer === null) timer = window.setInterval(beat, PUBLISHER_HEARTBEAT_MS); };
     try {
       worker = new Worker("/publisher-heartbeat-worker.js");
@@ -683,9 +701,8 @@ export default function OwnerCameraPublisher({
     const onVisibility = () => { if (document.visibilityState === "visible") beat(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      worker?.terminate();
-      worker = null;
-      if (timer !== null) window.clearInterval(timer);
+      stopLoop();
+      stopHeartbeatLoopRef.current = () => undefined;
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [sessionId]);
@@ -695,8 +712,9 @@ export default function OwnerCameraPublisher({
   // only POST, hence ?action=end. A page restored from the back/forward cache finds its session already ended.
   useEffect(() => {
     const onPageHide = () => {
-      if (sessionClearedRef.current) return;
+      if (sessionClearedRef.current || heartbeatStoppedRef.current || typeof sessionId !== "string" || !sessionId.trim() || !publishingActiveRef.current || !sessionActivatedRef.current) return;
       sessionClearedRef.current = true;
+      heartbeatStoppedRef.current = true;
       navigator.sendBeacon?.("/api/owner/publisher/session?action=end", JSON.stringify({ sessionId }));
     };
     const onPageShow = (event: PageTransitionEvent) => {
@@ -792,11 +810,13 @@ export default function OwnerCameraPublisher({
 
     async function pollSignals() {
       if (cancelled) return;
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
       try {
         const cursor = signalCursorRef.current;
         const response = await fetch(
           `/api/live/signaling?channel=${encodeURIComponent(liveChannel)}&targetId=${encodeURIComponent(publisherIdRef.current)}&sessionId=${encodeURIComponent(sessionId)}&after=${cursor.after()}`,
-          { credentials: "include", cache: "no-store" },
+          { credentials: "include", cache: "no-store", signal: controller.signal },
         );
         if (lastPollStatusRef.current !== response.status) {
           lastPollStatusRef.current = response.status;
@@ -813,8 +833,12 @@ export default function OwnerCameraPublisher({
         }
       } catch {
         // A transient signaling read failure must not tear down an already-local camera preview.
+      } finally {
+        window.clearTimeout(abortTimer);
+        // Schedule only after this request and its signal handling have fully settled; never pile
+        // up another poll behind a slow or stalled fetch.
+        if (!cancelled) timer = setTimeout(() => void pollSignals(), 750);
       }
-      if (!cancelled) timer = setTimeout(() => void pollSignals(), 750);
     }
 
     void pollSignals();
@@ -834,9 +858,15 @@ export default function OwnerCameraPublisher({
 
   const startPublishing = useCallback(async () => {
     if (publishingActiveRef.current) return;
+    if (typeof sessionId !== "string" || !sessionId.trim()) {
+      setStatus("error");
+      setMessage("No active publisher session is available. Refresh this page to create a new camera session.");
+      return;
+    }
     setStatus("starting");
     setMessage("Requesting camera and microphone...");
     sessionClearedRef.current = false;
+    heartbeatStoppedRef.current = false;
     publishingActiveRef.current = true;
     facingModeRef.current = "user";
     setFacingMode("user");

@@ -36,6 +36,14 @@ export function trustedCookie(tokens: string[], maxAge = TRUSTED_MAX_AGE) {
   return `${TRUSTED_COOKIE}=${encodeURIComponent(encodeTokens(tokens))}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
+export function expiredTrustedDeviceCookies() {
+  const secure = process.env.SIR_SECURE_COOKIE === '1' || process.env.VERCEL === '1';
+  return [
+    trustedCookie([], 0),
+    `${LEGACY_TRUSTED_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`,
+  ];
+}
+
 export async function trustedDeviceRows(request: Request) {
   const tokens = trustedTokens(request);
   const hashes = tokens.map(trustedHash);

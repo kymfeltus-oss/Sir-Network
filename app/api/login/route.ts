@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createSession, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
+import { createSession, expiredDevLoggedOutCookie, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
 import { dbGet, dbRun, ensureDatabaseSchema } from '@/lib/db';
 import { emailVerificationConfigured, emailVerificationTestBypassEnabled } from '@/lib/email-verification';
 import { ApiError, handleError, readJson, text } from '@/lib/http';
@@ -79,6 +79,7 @@ export async function POST(request: Request) {
     const session = await createSession(Number(user.id));
     const response = NextResponse.json(userOutput(user), { headers: { 'Set-Cookie': sessionCookie(session) } });
     response.headers.append('Set-Cookie', await refreshCookieForUser(Number(user.id), request));
+    response.headers.append('Set-Cookie', expiredDevLoggedOutCookie());
     return response;
   } catch (error) {
     return handleError(error);

@@ -90,6 +90,13 @@ export async function ensureLiveState(): Promise<LiveStreamState> {
   return normalizeRow(row);
 }
 
+/** Read-only state path for high-frequency owner/status polling. */
+export async function readLiveState(): Promise<LiveStreamState | null> {
+  await ensureDatabaseSchema();
+  const row = await dbGet<StateRow>(`SELECT ${stateColumns} FROM live_stream_state WHERE id=?`, [LIVE_STREAM_STATE_ID]);
+  return row ? normalizeRow(row) : null;
+}
+
 const mutableColumns = new Set([
   "is_live", "current_state", "imminent_live_started_at", "playback_url", "active_source", "primary_playback_url",
   "backup_playback_url", "primary_rtmp_ingest_url", "backup_rtmp_ingest_url", "camera_preview_hls_url", "publish_mode",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import OwnerControlDashboard from "@/components/owner/OwnerControlDashboard";
 import type { OwnerBroadcastSnapshot } from "@/lib/owner/contracts";
 
@@ -48,13 +48,19 @@ export default function OwnerControlClient() {
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
+  const snapshotInFlightRef = useRef(false);
 
   const loadSnapshot = useCallback(async (silent = false) => {
+    if (snapshotInFlightRef.current) return;
+    snapshotInFlightRef.current = true;
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
     if (!silent) setLoading(true);
     try {
       const response = await fetch("/api/owner/broadcast", {
         credentials: "include",
         cache: "no-store",
+        signal: controller.signal,
       });
 
       if (response.status === 401 || response.status === 403) {
@@ -72,19 +78,30 @@ export default function OwnerControlClient() {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Load failed.");
     } finally {
+      window.clearTimeout(abortTimer);
+      snapshotInFlightRef.current = false;
       if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadSnapshot();
-    const intervalId = window.setInterval(() => void loadSnapshot(true), POLL_MS);
+    let cancelled = false;
+    let timer: number | undefined;
+    const schedule = () => {
+      if (cancelled) return;
+      timer = window.setTimeout(async () => {
+        await loadSnapshot(true);
+        schedule();
+      }, POLL_MS);
+    };
+    void loadSnapshot().finally(schedule);
     const refreshFromCameraPage = () => void loadSnapshot(true);
     window.addEventListener("owner-camera-session-updated", refreshFromCameraPage);
     const channel = "BroadcastChannel" in window ? new BroadcastChannel("sir-owner-broadcast-state") : null;
     channel?.addEventListener("message", refreshFromCameraPage);
     return () => {
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener("owner-camera-session-updated", refreshFromCameraPage);
       channel?.removeEventListener("message", refreshFromCameraPage);
       channel?.close();

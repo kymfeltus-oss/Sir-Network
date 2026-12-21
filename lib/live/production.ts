@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbBool, dbGet, dbRun } from "@/lib/db";
 import { ensureLiveState } from "@/lib/live/state";
+import type { LiveStreamState } from "@/lib/live/types";
 import {
   cleanGraphicsMediaUrl,
   normalizeDurationSeconds,
@@ -99,12 +100,18 @@ function normalizeTheme(row: Record<string, unknown> | null): GraphicsTheme | nu
   return row ? normalizeGraphicsTheme(row) : null;
 }
 
-export async function loadProductionConfig() {
-  await ensureLiveState();
-  await expireGraphics();
-  const countdownRow = await dbGet<Record<string, unknown>>("SELECT * FROM event_countdown_config WHERE id=?", ["current_event"]);
-  const presets = await dbAll<Record<string, unknown>>("SELECT * FROM owner_graphics_presets ORDER BY created_at DESC LIMIT 100");
-  const themeRow = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_global_theme WHERE id=?", ["current_event"]);
+export async function loadProductionConfig(existingState?: LiveStreamState, options: { expire?: boolean; includeGraphics?: boolean } = {}) {
+  if (!existingState) await ensureLiveState();
+  if (options.expire !== false) await expireGraphics();
+  if (options.includeGraphics === false) {
+    const countdownRow = await dbGet<Record<string, unknown>>("SELECT * FROM event_countdown_config WHERE id=?", ["current_event"]);
+    return { countdown: normalizeCountdown(countdownRow), graphics: { presets: [], theme: null } };
+  }
+  const [countdownRow, presets, themeRow] = await Promise.all([
+    dbGet<Record<string, unknown>>("SELECT * FROM event_countdown_config WHERE id=?", ["current_event"]),
+    dbAll<Record<string, unknown>>("SELECT * FROM owner_graphics_presets ORDER BY created_at DESC LIMIT 100"),
+    dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_global_theme WHERE id=?", ["current_event"]),
+  ]);
   return { countdown: normalizeCountdown(countdownRow), graphics: { presets: presets.map(normalizePreset), theme: normalizeTheme(themeRow) } };
 }
 

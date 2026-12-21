@@ -1,4 +1,4 @@
-import { dbAll, dbBool, dbInsert, dbGet, dbRun } from "@/lib/db";
+import { dbAll, dbBool, dbInsert, dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { assertActiveLiveHost, getActiveLiveSession, getChatSettings, publishLiveEvent } from "@/lib/live/session";
 
@@ -63,13 +63,16 @@ export async function writeLiveChat(request: Request, body: unknown): Promise<{ 
 }
 
 export async function readOwnerChat(): Promise<OwnerChatMessage[]> {
-  const session = await getActiveLiveSession();
-  if (!session) return [];
+  await ensureDatabaseSchema();
   const rows = await dbAll<Record<string, unknown>>(
     `SELECT m.id,m.body,m.created,m.hidden,m.pinned,m.session_id,u.handle,u.name,b.user_id AS blocked_user
-       FROM sir_live_chat_messages m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN live_chat_blocks b ON b.user_id=m.user_id
-      WHERE m.session_id=? ORDER BY m.created DESC LIMIT 100`,
-    [session.id],
+       FROM sir_live_chat_messages m
+       JOIN live_sessions s ON s.id=m.session_id
+       LEFT JOIN users u ON u.id=m.user_id
+       LEFT JOIN live_chat_blocks b ON b.user_id=m.user_id
+      WHERE s.status IN ('starting','live','ending')
+        AND s.id=(SELECT id FROM live_sessions WHERE status IN ('starting','live','ending') ORDER BY created_at DESC LIMIT 1)
+      ORDER BY m.created DESC LIMIT 100`,
   );
   return rows.map((row) => ({ id: Number(row.id), author: String(row.handle || row.name || "Member"), body: String(row.body), createdAt: new Date(Number(row.created)).toISOString(), sessionId: String(row.session_id), pinned: row.pinned === true || row.pinned === 1 || row.pinned === "1", hidden: row.hidden === true || row.hidden === 1 || row.hidden === "1", authorBlocked: row.blocked_user != null }));
 }

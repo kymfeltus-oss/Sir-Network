@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
   try {
-    return NextResponse.json({ snapshot: await buildIntegratedOwnerSnapshot() }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ snapshot: await buildIntegratedOwnerSnapshot(undefined, { probeProviders: false }) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Production state is unavailable." }, { status: 503 });
   }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
+import { databaseMode, dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
 import { PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { ensureLiveState } from "@/lib/live/state";
 import { LIVE_STREAM_STATE_ID, type LiveChatSettings, type LiveParticipant, type LiveParticipantStatus, type LiveSession, type LiveSessionEvent } from "@/lib/live/types";
@@ -21,6 +21,7 @@ const ACTIVE_PARTICIPANT_STATUSES = ["requested", "admitted", "connected"] as co
    this often per server instance. */
 const LEASE_CHECK_INTERVAL_MS = 5_000;
 let lastLeaseCheck = 0;
+const LIVE_VIEWER_WINDOW_MS = 50_000;
 
 function guestMediaContract() {
   return { ready: true, architecture: "direct_p2p" as const, maxGuests: 1, blocker: null };
@@ -252,6 +253,7 @@ export async function getActiveLiveSession(): Promise<LiveSession | null> {
 }
 
 export async function getLiveSessionSnapshot(sessionId?: string, includePrivate = false) {
+  if (databaseMode() === "postgres") return getPostgresLiveSessionSnapshot(sessionId, includePrivate);
   await ensureDatabaseSchema();
   const row = sessionId ? await sessionRowById(sessionId) : await activeSessionRow();
   if (!row) return null;
@@ -263,6 +265,61 @@ export async function getLiveSessionSnapshot(sessionId?: string, includePrivate 
     participants: await participantsFor(id, includePrivate),
     chat: settings,
     guestMedia: guestMediaContract(),
+  };
+}
+
+function parseRows(value: unknown): DbRow[] {
+  if (Array.isArray(value)) return value.filter((item): item is DbRow => Boolean(item && typeof item === "object" && !Array.isArray(item)));
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is DbRow => Boolean(item && typeof item === "object" && !Array.isArray(item))) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Viewer-facing Postgres snapshot: one query, with participants, chat settings, and presence count included. */
+async function getPostgresLiveSessionSnapshot(sessionId?: string, includePrivate = false) {
+  await ensureDatabaseSchema();
+  const row = await dbGet<DbRow>(`
+    SELECT s.*,
+      (SELECT row_to_json(cs) FROM live_session_chat_settings cs WHERE cs.session_id=s.id) AS chat_json,
+      COALESCE((
+        SELECT json_agg(json_build_object(
+          'id',p.id,'session_id',p.session_id,'user_id',p.user_id,'handle',u.handle,'name',u.name,
+          'role',p.role,'status',p.status,'display_name',p.display_name,'media_channel',p.media_channel,
+          'audio_muted',p.audio_muted,'video_muted',p.video_muted,'requested_at',p.requested_at,
+          'admitted_at',p.admitted_at,'connected_at',p.connected_at,'left_at',p.left_at,
+          'removed_at',p.removed_at,'updated_at',p.updated_at
+        ) ORDER BY CASE WHEN p.role='host' THEN 0 ELSE 1 END,p.requested_at ASC,p.updated_at ASC)
+        FROM live_session_participants p
+        LEFT JOIN users u ON u.id=p.user_id
+        WHERE p.session_id=s.id
+      ), '[]'::json) AS participants_json,
+      (SELECT COUNT(*) FROM live_viewer_presence vp WHERE vp.session_id=s.id AND vp.last_seen>?) AS viewer_count
+    FROM live_sessions s
+    WHERE ${sessionId ? 's.id=?' : "s.status IN ('starting','live','ending')"}
+    ORDER BY s.created_at DESC
+    LIMIT 1
+  `, sessionId ? [Date.now() - LIVE_VIEWER_WINDOW_MS, sessionId] : [Date.now() - LIVE_VIEWER_WINDOW_MS]);
+  if (!row) return null;
+
+  const id = String(row.id);
+  const chatRow = row.chat_json && typeof row.chat_json === "object" ? row.chat_json as DbRow : null;
+  const settings = chatRow ? chatSettingsFromRow(chatRow, id) : { sessionId: id, enabled: true, readOnly: false, slowModeSeconds: 0, blockedKeywords: [], revision: 0 };
+  const participants = parseRows(row.participants_json).map((participantRow) => {
+    const participant = participantFromRow(participantRow);
+    if (includePrivate) return participant;
+    const publicMediaChannel = participant.role === "guest" && ["admitted", "connected"].includes(participant.status) ? participant.mediaChannel : null;
+    return { ...participant, mediaChannel: publicMediaChannel, userId: null };
+  });
+  return {
+    session: sessionFromRow(row),
+    participants,
+    chat: settings,
+    guestMedia: guestMediaContract(),
+    viewerCount: Number(row.viewer_count || 0),
   };
 }
 
@@ -415,10 +472,40 @@ async function guestParticipant(participantId: string) {
 }
 
 export async function listOwnerParticipants(actorEmail: string) {
+  if (databaseMode() === "postgres") return listPostgresOwnerParticipants(actorEmail);
   const session = await activeSessionRow();
   if (!session) return { session: null, participants: [] as LiveParticipant[], guestMedia: guestMediaContract() };
   await assertHost(session, actorEmail);
   return { session: sessionFromRow(session), participants: await participantsFor(String(session.id), true), guestMedia: guestMediaContract() };
+}
+
+async function listPostgresOwnerParticipants(actorEmail: string) {
+  await ensureDatabaseSchema();
+  const row = await dbGet<DbRow>(`
+    SELECT s.*,
+      COALESCE(json_agg(json_build_object(
+        'id',p.id,'session_id',p.session_id,'user_id',p.user_id,'handle',u.handle,'name',u.name,
+        'role',p.role,'status',p.status,'display_name',p.display_name,'media_channel',p.media_channel,
+        'audio_muted',p.audio_muted,'video_muted',p.video_muted,'requested_at',p.requested_at,
+        'admitted_at',p.admitted_at,'connected_at',p.connected_at,'left_at',p.left_at,
+        'removed_at',p.removed_at,'updated_at',p.updated_at
+      ) ORDER BY CASE WHEN p.role='host' THEN 0 ELSE 1 END,p.requested_at ASC,p.updated_at ASC)
+      FILTER (WHERE p.id IS NOT NULL), '[]'::json) AS participants_json
+      FROM live_sessions s
+      JOIN users host ON host.id=s.host_user_id AND LOWER(host.email)=LOWER(?)
+      LEFT JOIN live_session_participants p ON p.session_id=s.id
+      LEFT JOIN users u ON u.id=p.user_id
+     WHERE s.status IN (?,?,?)
+     GROUP BY s.id
+     ORDER BY s.created_at DESC
+     LIMIT 1
+  `, [actorEmail, ...ACTIVE_SESSION_STATUSES]);
+  if (!row) return { session: null, participants: [] as LiveParticipant[], guestMedia: guestMediaContract() };
+  return {
+    session: sessionFromRow(row),
+    participants: parseRows(row.participants_json).map(participantFromRow),
+    guestMedia: guestMediaContract(),
+  };
 }
 
 export async function admitGuest(actorEmail: string, participantId: string) {

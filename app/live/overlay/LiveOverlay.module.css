@@ -92,16 +92,47 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 .visual.mid .visualAsset { width: 52px; height: 52px; }
 .visual.combo .visualAsset { width: 58px; height: 58px; }
 
-/* Floating reactions rise along the right side, above the action rail's Like button. */
+/* Floating reactions: a TikTok-style stream rising from the right-side reaction cluster, just left of the action
+   rail's Like button. Bare emoji, no box. The outer element rises, pops in and fades out; the glyph inside sways in
+   an S-curve and tilts. Per-reaction values (--r-*) are set in GiftAnimationLayer. */
 .heart {
   position: absolute;
-  right: calc(max(10px, env(safe-area-inset-right)) + 12px);
+  right: calc(max(10px, env(safe-area-inset-right)) + 30px);
   bottom: 42%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  border: none;
+  box-shadow: none;
+  outline: none;
   color: #ff4f7b;
-  font-size: 28px;
-  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 55%));
-  animation: heart-up 4s ease-out var(--gift-delay, 0ms) both;
+  font-size: 42px;
+  line-height: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+  animation:
+    reaction-rise var(--r-dur, 2.8s) cubic-bezier(.3, .55, .45, 1) var(--gift-delay, 0ms) both,
+    reaction-pop .5s ease-out var(--gift-delay, 0ms) both,
+    reaction-fade var(--r-dur, 2.8s) linear var(--gift-delay, 0ms) both;
 }
+
+.heartGlyph {
+  display: block;
+  background: transparent !important;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 42px;
+  line-height: 1;
+  animation: reaction-sway var(--r-dur, 2.8s) ease-in-out var(--gift-delay, 0ms) both;
+}
+
+/* Custom reaction graphics, if a reaction ever uses an image instead of an emoji. */
+.heartGlyph img { display: block; width: 44px; height: 44px; object-fit: contain; }
 
 .centerBurst {
   position: absolute;
@@ -142,7 +173,16 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 @keyframes tap-heart { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(.4); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1.15); } 32% { transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -140%) rotate(var(--tap-tilt, 0deg)) scale(.9); } }
 @keyframes banner-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes float-up { 0% { opacity: 0; transform: translate(0, 25px) scale(.65) rotate(-10deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gift-drift, 0px), -64vh) scale(1.2) rotate(12deg); } }
-@keyframes heart-up { 0% { opacity: 0; transform: translate(0, 18px) scale(.6); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--gift-drift, 0px) * -.35), -38vh) scale(1.3); } }
+@keyframes reaction-rise { from { translate: var(--r-x, 0px) 0; } to { translate: var(--r-x, 0px) calc(var(--r-rise, 320px) * -1); } }
+@keyframes reaction-pop { 0% { scale: .5; } 45% { scale: 1.15; } 100% { scale: 1; } }
+@keyframes reaction-fade { 0% { opacity: 0; } 4%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes reaction-sway {
+  0% { translate: 0 0; rotate: 0deg; }
+  25% { translate: calc(-18px * var(--r-dir, 1) * var(--r-sway, 1)) 0; rotate: calc(-12deg * var(--r-dir, 1) * var(--r-tilt, 1)); }
+  50% { translate: calc(22px * var(--r-dir, 1) * var(--r-sway, 1)) 0; rotate: calc(12deg * var(--r-dir, 1) * var(--r-tilt, 1)); }
+  75% { translate: calc(-14px * var(--r-dir, 1) * var(--r-sway, 1)) 0; rotate: calc(-9deg * var(--r-dir, 1) * var(--r-tilt, 1)); }
+  100% { translate: calc(16px * var(--r-dir, 1) * var(--r-sway, 1)) 0; rotate: calc(8deg * var(--r-dir, 1) * var(--r-tilt, 1)); }
+}
 @keyframes burst-in { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.65); } 10%, 84% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
 @keyframes ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.25); opacity: 0; } }
 @keyframes takeover-life { 0% { opacity: 0; } 7%, 88% { opacity: 1; } 100% { opacity: 0; } }
@@ -157,7 +197,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .visual, .heart, .centerBurst, .giftBanner, .burstRing, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
+  .visual, .heart, .heartGlyph, .centerBurst, .giftBanner, .burstRing, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
   /* A still frame: no fade, spin, pop, pulse or confetti. */
   .takeover, .takeoverRays, .takeoverCard, .takeoverRing { animation: none; }
   .takeoverConfetti { display: none; }

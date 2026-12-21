@@ -6,7 +6,9 @@ import type { LiveGiftItem, LiveReactionItem } from './useLiveFeed';
 import styles from './LiveOverlay.module.css';
 
 type Visual = { id: string; event: LiveGiftItem; kind: 'trail' | 'mid' | 'combo'; drift: number; delay: number };
-type Heart = { id: string; glyph: string; drift: number; delay: number };
+/* A floating reaction. Each one gets its own start offset, sway direction and size, tilt, rise height and duration, so
+   a run of reactions flows up as a loose stream instead of a single file. */
+type Heart = { id: string; glyph: string; x: number; dir: 1 | -1; sway: number; tilt: number; rise: number; duration: number; delay: number };
 /* A gift that has the screen to itself for a moment: the centre card (high tier) or the full-screen takeover
    (1,000+ coins). They share one first-in, first-out queue so they never overlap. */
 type Spotlight = { event: LiveGiftItem; kind: 'card' | 'takeover' };
@@ -30,6 +32,30 @@ function Asset({ event, className }: { event: LiveGiftItem; className?: string }
 
 function reactionGlyph(reaction: string) {
   return ({ like: '👍', heart: '❤', fire: '🔥', clap: '👏', wow: '🤯' } as Record<string, string>)[reaction] || '❤';
+}
+
+/* Reactions arrive in batches, one per feed poll (about every 1.8 s). Their launches are spread across this window so
+   the stream keeps flowing between polls. */
+const REACTION_SPREAD_MS = 1_600;
+const MAX_HEARTS = 36;
+
+function reactionDelay(index: number, count: number) {
+  const spacing = Math.min(220, REACTION_SPREAD_MS / Math.max(1, count));
+  return Math.round(index * spacing + Math.random() * 90);
+}
+
+function floatingHeart(id: string, glyph: string, delay: number): Heart {
+  return {
+    id,
+    glyph,
+    x: Math.round(Math.random() * 20 - 14),
+    dir: Math.random() < 0.5 ? -1 : 1,
+    sway: Math.round((0.8 + Math.random() * 0.4) * 100) / 100,
+    tilt: Math.round((0.7 + Math.random() * 0.3) * 100) / 100,
+    rise: 280 + Math.round(Math.random() * 80),
+    duration: 2400 + Math.round(Math.random() * 800),
+    delay,
+  };
 }
 
 const giftKey = (event: LiveGiftItem) => `gift:${event.clientRequestId || event.id}`;
@@ -103,14 +129,14 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     next.forEach(item => window.setTimeout(() => setVisuals(current => current.filter(candidate => candidate.id !== item.id)), 4600 + item.delay));
   }, [enqueue, reducedMotion]);
 
-  const addReaction = useCallback((reaction: LiveReactionItem) => {
+  const addReaction = useCallback((reaction: LiveReactionItem, delay: number) => {
     const key = reactionKey(reaction);
     if (seen.current.has(key)) return;
     seen.current.add(key);
     if (reducedMotion) return;
-    const heart = { id: key, glyph: reactionGlyph(reaction.reaction), drift: Math.round((Math.random() - 0.5) * 140), delay: Math.round(Math.random() * 180) };
-    setHearts(current => [...current, heart].slice(-24));
-    window.setTimeout(() => setHearts(current => current.filter(item => item.id !== heart.id)), 4000 + heart.delay);
+    const heart = floatingHeart(key, reactionGlyph(reaction.reaction), delay);
+    setHearts(current => [...current, heart].slice(-MAX_HEARTS));
+    window.setTimeout(() => setHearts(current => current.filter(item => item.id !== heart.id)), heart.duration + heart.delay + 150);
   }, [reducedMotion]);
 
   useEffect(() => {
@@ -122,7 +148,8 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
       return;
     }
     gifts.forEach(addGift);
-    reactions.forEach(addReaction);
+    const fresh = reactions.filter(reaction => !seen.current.has(reactionKey(reaction)));
+    fresh.forEach((reaction, index) => addReaction(reaction, reactionDelay(index, fresh.length)));
   }, [addGift, addReaction, gifts, reactions, ready]);
   useEffect(() => {
     if (seen.current.size <= 1000) return;
@@ -136,7 +163,7 @@ export default function GiftAnimationLayer({ gifts, reactions, ready }: { gifts:
     {banner ? <div className={styles.giftBanner}><Asset event={banner} className={styles.bannerAsset} /><span><strong>@{banner.sender}</strong> sent {banner.giftName}{banner.quantity > 1 ? ` ×${banner.quantity}` : ''}</span></div> : null}
     <div className={styles.trails}>
       {visuals.map(item => <div className={`${styles.visual} ${styles[item.kind]}`} key={item.id} style={{ '--gift-drift': `${item.drift}px`, '--gift-delay': `${item.delay}ms` } as CSSProperties}><Asset event={item.event} className={styles.visualAsset} />{item.kind === 'combo' ? <b>x{item.event.comboCount}</b> : null}</div>)}
-      {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--gift-drift': `${heart.drift}px`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}>{heart.glyph}</div>)}
+      {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--r-x': `${heart.x}px`, '--r-dir': heart.dir, '--r-sway': heart.sway, '--r-tilt': heart.tilt, '--r-rise': `${heart.rise}px`, '--r-dur': `${heart.duration}ms`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}><span className={styles.heartGlyph}>{heart.glyph}</span></div>)}
     </div>
     {card ? <div className={styles.centerBurst}><div className={styles.burstRing} /><Asset event={card} className={styles.burstAsset} /><strong>@{card.sender} · {card.giftName}</strong><span>{card.coinsTotal.toLocaleString()} coins</span></div> : null}
   </div>

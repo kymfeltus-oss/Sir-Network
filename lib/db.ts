@@ -1018,7 +1018,20 @@ async function applyPostgresSchema() {
 export async function ensureDatabaseSchema() {
   if (schemaReady) return;
   // A failed run clears the shared promise so the next request tries again, as before.
-  schemaPromise ??= applyDatabaseSchema().finally(() => { if (!schemaReady) schemaPromise = null; });
+  schemaPromise ??= (async () => {
+    // Existing Neon branches already have the tables required by account and live reads. Avoid
+    // replaying the full additive schema against those branches on every cold server instance.
+    if (usingPostgres) {
+      const [row] = await getPostgres().unsafe<{ ready: boolean }[]>(
+        "SELECT to_regclass('public.live_catalog_videos') IS NOT NULL AND to_regclass('public.social_profiles') IS NOT NULL AND to_regclass('public.identity_users') IS NOT NULL AS ready"
+      );
+      if (row?.ready) {
+        schemaReady = true;
+        return;
+      }
+    }
+    await applyDatabaseSchema();
+  })().finally(() => { if (!schemaReady) schemaPromise = null; });
   return schemaPromise;
 }
 

@@ -47,7 +47,13 @@ export async function POST(request: Request) {
     const user = await findUser(identifier);
     if (!user || !verifyPassword(password, String(user.password))) throw new Error('Invalid credentials.');
     clearAuthRateLimit(request, 'login', identifier);
-    if (!user.email_verified_at && !user.phone_verified_at) return NextResponse.json({ verificationRequired: true, contact: user.email, contactType: 'email' }, { status: 403 });
+    // Accounts created before email verification was introduced have a null verification
+    // timestamp. Preserve login for the existing founder/admin account instead of treating it
+    // like a newly registered unverified account.
+    const legacyFounder = Boolean(user.admin) || String(user.role || '').toLowerCase() === 'owner';
+    if (!legacyFounder && !user.email_verified_at && !user.phone_verified_at) {
+      return NextResponse.json({ verificationRequired: true, contact: user.email, contactType: 'email' }, { status: 403 });
+    }
 
     const trusted = await hasTrustedDevice(request, Number(user.id));
     const twoFactor = await dbGet<any>('SELECT * FROM user_two_factor WHERE user_id=?', [user.id]);

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { BrandTitle, pollShares, type CommunityPollCopy } from './social/CommunityPoll';
+import { impressionRef } from '@/lib/live/track-views';
 import styles from './DiscoverPollCard.module.css';
 
 export type DiscoverPoll = {
@@ -62,7 +63,7 @@ export default function DiscoverPollCard({ poll, preview = false }: { poll: Disc
     : <Link className={className} href={target} aria-label={label}>{children}</Link>;
 
   return (
-    <article className={styles.card} aria-labelledby={`discover-poll-${poll.id}`}>
+    <article ref={preview ? undefined : impressionRef(poll.id)} className={styles.card} aria-labelledby={`discover-poll-${poll.id}`}>
       <div className={styles.brand}>
         <img className={styles.logo} src="/assets/sir-network-gold-crown-logo.webp" alt="" width={1536} height={1024} />
         <span className={styles.kicker}>Community poll</span>

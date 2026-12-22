@@ -1,5 +1,6 @@
 import { now } from '@/lib/auth';
 import { dbAll, dbBool, dbGet, type DbRow } from '@/lib/db';
+import { audienceTrackingReady, audienceTrackingStart } from '@/lib/live/audience';
 import { SHARED_BYPASS_EMAIL } from '@/lib/monetization/config';
 import { SOCIETY_TIERS_REPORTED, analyticsRange, type AnalyticsRange, type BusinessAnalytics } from '@/lib/owner/analytics-report';
 import { ensureSocietySchema } from '@/lib/society';
@@ -9,7 +10,6 @@ import { ensureSocietySchema } from '@/lib/society';
    live room. Live tables store epoch milliseconds; accounts, posts, purchases and the Society store epoch seconds. */
 
 const DAY = 86_400;
-const FIVE_MINUTES_MS = 300_000;
 const number = (value: unknown) => Number(value ?? 0) || 0;
 
 /** Real people: not an automated community account, and not the shared local test account. */
@@ -18,28 +18,33 @@ const memberParams = () => [dbBool(false), SHARED_BYPASS_EMAIL];
 
 export async function businessAnalytics(range: AnalyticsRange): Promise<BusinessAnalytics> {
   await ensureSocietySchema();
+  if (!await audienceTrackingReady()) throw new Error('Audience tracking tables could not be prepared.');
   const to = now();
   const days = analyticsRange(range)?.days ?? null;
   const from = days == null ? null : to - days * DAY;
   const since = from ?? 0;
 
-  const live = await liveTotals(since * 1000);
+  const trackingSince = await audienceTrackingStart();
+  const live = await liveTotals(since * 1000, trackingSince);
   const social = await socialTotals(since);
   const growth = await growthTotals(to, from, days);
   const society = await societyTotals();
   const coins = await coinTotals(since);
   const paid = await paymentTotals(since);
   return {
-    range, from, to, live, social, growth, coins,
+    range, from, to, live, social, growth, coins, trackingSince,
     society: { ...society, collectedCents: paid.societyCents },
     payers: paid.payers,
   };
 }
 
-async function liveTotals(sinceMs: number): Promise<BusinessAnalytics['live']> {
+async function liveTotals(sinceMs: number, trackingStart: number | null): Promise<BusinessAnalytics['live']> {
   const sessions = await dbGet<DbRow>(
-    `SELECT COUNT(*) AS broadcasts,COALESCE(SUM(CASE WHEN ended_at>started_at THEN ended_at-started_at ELSE 0 END),0) AS airtime
-       FROM live_sessions WHERE status<>'failed' AND started_at>=?`, [sinceMs]);
+    `SELECT COUNT(*) AS broadcasts,COALESCE(SUM(CASE WHEN ended_at>started_at THEN ended_at-started_at ELSE 0 END),0) AS airtime,
+            COUNT(CASE WHEN started_at<? THEN 1 END) AS uncounted
+       FROM live_sessions WHERE status<>'failed' AND started_at>=?`, [(trackingStart ?? 0) * 1000, sinceMs]);
+  const watched = await dbGet<DbRow>('SELECT AVG(watched_ms) AS average FROM live_audience_visits WHERE first_seen>=?', [sinceMs]);
+  const peak = await dbGet<DbRow>('SELECT MAX(peak_viewers) AS viewers FROM live_audience_peaks WHERE peak_at>=?', [sinceMs]);
   // A gift is booked on live_broadcasts, which shares its start time with the live session it belongs to.
   const row = await dbGet<DbRow>(
     `WITH touches AS (
@@ -60,21 +65,21 @@ async function liveTotals(sinceMs: number): Promise<BusinessAnalytics['live']> {
          SELECT session_id,COUNT(DISTINCT user_id) AS viewers FROM audience GROUP BY session_id
          UNION ALL
          SELECT session_id,COUNT(*) AS viewers FROM live_viewer_presence WHERE last_seen>=? GROUP BY session_id
+         UNION ALL
+         SELECT session_id,COUNT(*) AS viewers FROM live_audience_visits WHERE first_seen>=? GROUP BY session_id
        ) v GROUP BY session_id
      )
      SELECT (SELECT COALESCE(SUM(viewers),0) FROM per_session) AS visits,
-            (SELECT MAX(members) FROM (SELECT COUNT(DISTINCT user_id) AS members FROM audience GROUP BY happened/${FIVE_MINUTES_MS}) w) AS busiest,
-            (SELECT AVG(span) FROM (SELECT MAX(happened)-MIN(happened) AS span FROM audience WHERE session_id<>'legacy' GROUP BY session_id,user_id HAVING COUNT(*)>1) a) AS active_span,
             COUNT(DISTINCT user_id) AS members,
             COUNT(CASE WHEN kind='chat' THEN 1 END) AS chats,
             COUNT(CASE WHEN kind='reaction' THEN 1 END) AS reactions,
             COUNT(CASE WHEN kind='gift' THEN 1 END) AS gifts
        FROM audience`,
-    [dbBool(false), sinceMs, sinceMs, sinceMs, ...memberParams(), sinceMs]);
+    [dbBool(false), sinceMs, sinceMs, sinceMs, ...memberParams(), sinceMs, sinceMs]);
   return {
     broadcasts: number(sessions?.broadcasts), airtimeMs: number(sessions?.airtime),
-    visits: number(row?.visits), activeMembers: number(row?.members), busiestFiveMinutes: number(row?.busiest),
-    averageActiveSpanMs: row?.active_span == null ? null : number(row.active_span),
+    visits: number(row?.visits), activeMembers: number(row?.members), visitsComplete: trackingStart != null && number(sessions?.uncounted) === 0,
+    peakViewers: number(peak?.viewers), averageWatchMs: number(watched?.average),
     chats: number(row?.chats), reactions: number(row?.reactions), gifts: number(row?.gifts),
   };
 }
@@ -87,14 +92,16 @@ function categoryLabel(key: string) {
 }
 
 async function socialTotals(since: number): Promise<BusinessAnalytics['social']> {
-  // Two halves per category: what was published, and what members did with any published post, both in the period.
+  // Per category, all within the period: what was published, how often posts were seen, and what members did with them.
+  // Impressions are kept per UTC day, so the first day counted is the one after the period's opening moment.
+  const firstDay = Math.ceil(since / DAY);
   const rows = await dbAll<DbRow>(
-    `SELECT category,SUM(posts) AS posts,SUM(interactions) AS interactions,SUM(story_views) AS story_views FROM (
-       SELECT CASE WHEN r.kind='post' THEN COALESCE(d.format,'text') ELSE r.kind END AS category,1 AS posts,0 AS interactions,0 AS story_views
+    `SELECT category,SUM(posts) AS posts,SUM(impressions) AS impressions,SUM(interactions) AS interactions,SUM(story_views) AS story_views FROM (
+       SELECT CASE WHEN r.kind='post' THEN COALESCE(d.format,'text') ELSE r.kind END AS category,1 AS posts,0 AS impressions,0 AS interactions,0 AS story_views
          FROM records r LEFT JOIN social_details d ON d.record_id=r.id
         WHERE r.kind='post' AND r.state='published' AND r.created>=?
        UNION ALL
-       SELECT CASE WHEN r.kind='post' THEN COALESCE(d.format,'text') ELSE r.kind END,0,
+       SELECT CASE WHEN r.kind='post' THEN COALESCE(d.format,'text') ELSE r.kind END,0,0,
               CASE WHEN e.kind='view' THEN 0 ELSE 1 END,CASE WHEN e.kind='view' THEN 1 ELSE 0 END
          FROM (
            SELECT record_id,owner AS user_id,'comment' AS kind FROM comments WHERE hidden=? AND created>=?
@@ -103,17 +110,24 @@ async function socialTotals(since: number): Promise<BusinessAnalytics['social']>
          ) e
          JOIN records r ON r.id=e.record_id JOIN users u ON u.id=e.user_id LEFT JOIN social_details d ON d.record_id=r.id
         WHERE r.state='published' AND r.owner<>e.user_id AND ${MEMBER}
+       UNION ALL
+       SELECT CASE WHEN r.kind='post' THEN COALESCE(d.format,'text') ELSE r.kind END,0,c.views,0,0
+         FROM content_views_daily c JOIN records r ON r.id=c.target_id LEFT JOIN social_details d ON d.record_id=r.id
+        WHERE c.kind='post' AND c.day>=?
      ) x GROUP BY category`,
-    [since, dbBool(false), since, since, since, ...memberParams()]);
+    [since, dbBool(false), since, since, since, ...memberParams(), firstDay]);
+  const replayViews = await dbGet<DbRow>("SELECT COALESCE(SUM(views),0) AS total FROM content_views_daily WHERE kind='replay' AND day>=?", [firstDay]);
   const replays = await dbGet<DbRow>('SELECT COUNT(*) AS total FROM live_catalog_videos WHERE is_active=? AND archived=?', [dbBool(true), dbBool(false)]);
   const categories = rows
-    .map(row => ({ category: categoryLabel(String(row.category)), posts: number(row.posts), interactions: number(row.interactions) }))
-    .filter(row => row.posts || row.interactions)
-    .sort((a, b) => b.interactions - a.interactions || b.posts - a.posts);
+    .map(row => ({ category: categoryLabel(String(row.category)), posts: number(row.posts), impressions: number(row.impressions), interactions: number(row.interactions) }))
+    .filter(row => row.posts || row.impressions || row.interactions)
+    .sort((a, b) => b.interactions - a.interactions || b.impressions - a.impressions || b.posts - a.posts);
   return {
     posts: categories.reduce((sum, row) => sum + row.posts, 0),
     interactions: categories.reduce((sum, row) => sum + row.interactions, 0),
     storyViews: rows.reduce((sum, row) => sum + number(row.story_views), 0),
+    impressions: categories.reduce((sum, row) => sum + row.impressions, 0),
+    replayViews: number(replayViews?.total),
     replaysPublished: number(replays?.total),
     categories,
   };

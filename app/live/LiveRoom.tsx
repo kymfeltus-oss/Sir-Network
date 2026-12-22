@@ -7,6 +7,7 @@ import { canProduce, useSirSession } from "../_sir/session";
 import styles from "./LiveRoom.module.css";
 import frameStyles from "./StreamFrame.module.css";
 import CatalogVideoPlayer from "./CatalogVideoPlayer";
+import { useReplayView } from "@/lib/live/track-views";
 import DirectCameraViewer from "./players/DirectCameraViewer";
 import HlsViewer from "./players/HlsViewer";
 import type { PlayerHealth } from "./players/playerHealth";
@@ -223,6 +224,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   // Sound is for the video Watch Now was pressed on: another video starts muted again.
   const catalogVideoId = catalogVideo?.id;
   useEffect(() => { setSoundStart(0); }, [catalogVideoId]);
+  const onReplayReady = useReplayView(catalogVideoId);
   if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
 
   // Live players fill the stage edge to edge (immersive); the HUD is a sibling layer, not a child of the player.
@@ -258,7 +260,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   }
 
   // Off air: the Live Hub catalog page.
-  const player = catalogVideo ? <CatalogVideoPlayer url={catalogVideo.playbackUrl} sourceType={catalogVideo.sourceType} title={catalogVideo.title} soundStart={soundStart} /> : null;
+  const player = catalogVideo ? <CatalogVideoPlayer url={catalogVideo.playbackUrl} sourceType={catalogVideo.sourceType} title={catalogVideo.title} soundStart={soundStart} onPlaybackReady={onReplayReady} /> : null;
   const playing = Boolean(catalogVideo?.playbackUrl);
   const statusLabel = catalogVideo ? "CATALOG" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
   const pageTitle = catalogVideo?.title || "The live room";

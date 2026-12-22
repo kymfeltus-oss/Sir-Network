@@ -31,8 +31,10 @@ export type BusinessAnalytics = {
     airtimeMs: number;
     visits: number;
     activeMembers: number;
-    busiestFiveMinutes: number;
-    averageActiveSpanMs: number | null;
+    /** Every broadcast in the period was counted from its start, so `visits` is complete rather than a minimum. */
+    visitsComplete: boolean;
+    peakViewers: number;
+    averageWatchMs: number;
     chats: number;
     reactions: number;
     gifts: number;
@@ -41,9 +43,13 @@ export type BusinessAnalytics = {
     posts: number;
     interactions: number;
     storyViews: number;
+    impressions: number;
+    replayViews: number;
     replaysPublished: number;
-    categories: { category: string; posts: number; interactions: number }[];
+    categories: { category: string; posts: number; impressions: number; interactions: number }[];
   };
+  /** When visits, peaks, impressions and replay views began to be counted (epoch seconds). */
+  trackingSince: number | null;
   growth: { members: number; signups: number; previousSignups: number | null; activeMembers: number; activeToday: number; activeMonth: number };
   society: { tiers: { tier: string; members: number; mrrCents: number }[]; cancelling: number; collectedCents: number };
   coins: { giftCoins: number; giftsSent: number; gifters: number; netCents: number; purchases: number; bundles: { name: string; purchases: number; coins: number; netCents: number }[] };
@@ -66,10 +72,11 @@ function duration(ms: number) {
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${count(Math.floor(minutes / 60))}h ${minutes % 60}m`;
 }
 
+const calendarDay = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
 export function reportWindow(data: Pick<BusinessAnalytics, 'range' | 'from' | 'to'>) {
-  const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const label = analyticsRange(data.range)?.label ?? '';
-  return data.from == null ? `All time, through ${day(data.to)}` : `Last ${label}: ${day(data.from)} to ${day(data.to)}`;
+  return data.from == null ? `All time, through ${calendarDay(data.to)}` : `Last ${label}: ${calendarDay(data.from)} to ${calendarDay(data.to)}`;
 }
 
 export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
@@ -81,19 +88,27 @@ export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
   const previous = growth.previousSignups;
   const change = previous ? (growth.signups - previous) / previous : null;
 
+  /** A counted figure. When counting began inside the period it says from when, and a zero is "No data yet", not a result. */
+  const tracked = (label: string, total: number, value: string, note: string): ReportMetric => {
+    const start = data.trackingSince;
+    if (start != null && start <= (data.from ?? 0)) return { label, value, note, kind: 'measured' };
+    const since = start == null ? 'Counting has not started.' : `Counted since ${calendarDay(start)}.`;
+    return total ? { label, value, note: `${note} ${since}`, kind: 'measured' } : { label, value: 'No data yet', note: since, kind: 'untracked' };
+  };
+
   return [
     {
       id: 'sponsor',
       title: 'Sponsor and Advertiser Reach',
       summary: `${plural(live.broadcasts, 'live broadcast')}, ${duration(live.airtimeMs)} on air`,
       metrics: [
-        { label: 'Total live viewers', value: live.visits ? `${count(live.visits)}+` : '0', note: 'Minimum. Viewer visits still on record; most visits are cleared when a viewer leaves.', kind: 'minimum' },
+        { label: 'Total live viewers', value: live.visits && !live.visitsComplete ? `${count(live.visits)}+` : count(live.visits), note: live.visitsComplete ? 'Visits to the live page while on air.' : 'Minimum. Some broadcasts here ran before every visit was counted.', kind: live.visitsComplete ? 'measured' : 'minimum' },
         { label: 'Unique live viewers', value: live.activeMembers ? `${count(live.activeMembers)}+` : '0', note: 'Minimum. Signed-in members who chatted, reacted or gifted.', kind: 'minimum' },
         { label: 'Live engagement rate', value: live.activeMembers ? (actions / live.activeMembers).toFixed(1) : '0', note: `Actions per participating viewer. ${plural(actions, 'action')} in total.`, kind: 'measured' },
-        { label: 'Peak concurrent viewers', value: 'Not tracked yet', note: `Closest figure: ${plural(live.busiestFiveMinutes, 'member')} participating in the busiest 5 minutes.`, kind: 'untracked' },
-        { label: 'Average watch duration', value: 'Not tracked yet', note: live.averageActiveSpanMs == null ? 'No closest figure in this period.' : `Closest figure: ${duration(live.averageActiveSpanMs)} from first to last action, for members with two or more.`, kind: 'untracked' },
-        { label: 'Social post impressions', value: 'Not tracked yet', note: `Closest figure: ${plural(social.interactions, 'post interaction')} and ${plural(social.storyViews, 'Story view')}.`, kind: 'untracked' },
-        { label: 'Replay views', value: 'Not tracked yet', note: `${plural(social.replaysPublished, 'replay')} available to watch now.`, kind: 'untracked' },
+        tracked('Peak concurrent viewers', live.peakViewers, count(live.peakViewers), 'Most viewers watching at the same moment.'),
+        tracked('Average watch duration', live.averageWatchMs, duration(live.averageWatchMs), 'Per visit to the live page.'),
+        tracked('Social post impressions', social.impressions, count(social.impressions), `Posts seen on screen for a second or more. Also ${plural(social.storyViews, 'Story view')}.`),
+        tracked('Replay views', social.replayViews, count(social.replayViews), `Replays on screen for 10 seconds or more. ${plural(social.replaysPublished, 'replay')} available.`),
       ],
       tables: [
         {
@@ -105,13 +120,13 @@ export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
         },
         {
           title: 'Top performing content categories',
-          columns: ['Category', 'Published', 'Member interactions'],
-          rows: social.categories.slice(0, 6).map(row => [row.category, count(row.posts), count(row.interactions)]),
+          columns: ['Category', 'Published', 'Impressions', 'Interactions'],
+          rows: social.categories.slice(0, 6).map(row => [row.category, count(row.posts), count(row.impressions), count(row.interactions)]),
           empty: 'No posts or interactions in this period.',
         },
       ],
       notes: [
-        'Interactions are likes, saves, reposts, RSVPs and comments. Categories are ranked by interactions.',
+        'Interactions are likes, saves, reposts, RSVPs and comments. Categories are ranked by interactions, then impressions.',
         'Automated accounts, hosts in their own broadcast, and authors on their own posts are left out of engagement.',
       ],
     },

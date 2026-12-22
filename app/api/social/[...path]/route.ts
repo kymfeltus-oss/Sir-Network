@@ -167,7 +167,7 @@ export async function POST(request: Request, context: Context) {
     if (path[0] === 'stories' && path[1] && path[2] === 'view') {
       const storyId = id(path[1]);
       if (!await findRecord(storyId, user)) throw new Error('Story unavailable.');
-      await dbRun('INSERT INTO social_story_views(story_id,user_id,created) VALUES(?,?,?) ON CONFLICT DO NOTHING', [storyId, user.id, Date.now() / 1000]);
+      await dbRun('INSERT INTO social_story_views(story_id,user_id,created) VALUES(?,?,?) ON CONFLICT DO NOTHING', [storyId, user.id, now()]);
       return NextResponse.json({ viewed: true });
     }
     if (path[0] === 'stories' && path[1] && path[2] === 'reply') {

@@ -35,3 +35,9 @@ ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT N
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_by BIGINT;
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_at BIGINT;
 CREATE INDEX IF NOT EXISTS sir_live_chat_messages_session ON sir_live_chat_messages(session_id,created);
+
+-- Audience tracking for the Sponsor report (lib/live/audience.ts creates the same tables on first use).
+CREATE TABLE IF NOT EXISTS live_audience_visits(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,first_seen BIGINT NOT NULL,last_seen BIGINT NOT NULL,watched_ms BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(session_id,viewer_id));
+CREATE INDEX IF NOT EXISTS live_audience_visits_first_seen ON live_audience_visits(first_seen);
+CREATE TABLE IF NOT EXISTS live_audience_peaks(session_id TEXT PRIMARY KEY,peak_viewers INTEGER NOT NULL,peak_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS content_views_daily(kind TEXT NOT NULL,day INTEGER NOT NULL,target_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(kind,day,target_id));

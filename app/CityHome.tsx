@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from './_sir/SiteShell';
 import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
+import { impressionRef } from '@/lib/live/track-views';
 import DiscoverPollCard, { ProfileByline, type DiscoverPoll, type ProfileSummary } from './DiscoverPollCard';
 import DiscoverReplays from './DiscoverReplays';
 import styles from './EntryShell.module.css';
@@ -235,7 +236,7 @@ export default function CityHome() {
             </div>
             {latestLoading ? <p className="sir-muted" role="status">Loading the latest…</p> : poll || lead ? (
               <div className={styles.latest}>
-                {poll ? <DiscoverPollCard poll={poll} /> : lead ? <Link className={`${styles.lead} ${leadImage ? styles.leadWithImage : ''}`} href={routeFor(lead)}>
+                {poll ? <DiscoverPollCard poll={poll} /> : lead ? <Link ref={impressionRef(lead.id)} className={`${styles.lead} ${leadImage ? styles.leadWithImage : ''}`} href={routeFor(lead)}>
                   {leadImage ? <span className={styles.leadMedia}><img src={leadImage} alt="" loading="lazy" onError={() => setBrokenMedia(current => new Set(current).add(lead.id))} /></span> : null}
                   <span className={styles.leadText}>
                     <span className={styles.meta}>{metaFor(lead)}</span>
@@ -246,7 +247,7 @@ export default function CityHome() {
                 {headlines.length ? (
                   <ul className={styles.headlines}>
                     {headlines.map(item => (
-                      <li key={item.id}><Link href={routeFor(item)}><span className={styles.meta}>{metaFor(item)}</span><strong>{excerpt(cleanTitle(item.title || item.body), 90) || 'Untitled'}</strong></Link></li>
+                      <li key={item.id} ref={impressionRef(item.id)}><Link href={routeFor(item)}><span className={styles.meta}>{metaFor(item)}</span><strong>{excerpt(cleanTitle(item.title || item.body), 90) || 'Untitled'}</strong></Link></li>
                     ))}
                   </ul>
                 ) : null}

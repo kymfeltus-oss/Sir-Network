@@ -4,6 +4,7 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboard
 import Link from 'next/link';
 import { Bookmark, ChevronLeft, ChevronRight, Film, Heart, ImagePlus, LayoutGrid, MessageCircle, MoreHorizontal, Plus, Send, Settings, X } from 'lucide-react';
 import CommunityPoll, { CommunityPollPrompt, communityPollCopy } from './CommunityPoll';
+import { impressionRef } from '@/lib/live/track-views';
 import css from './Feed.module.css';
 
 export type FeedUser = { id: number; handle: string; name: string; avatar_url?: string };
@@ -493,7 +494,7 @@ export function PostCard({ item, me, onAction, onVote, onShare, signInHref, deta
   }
 
   const likes = Number(item.likes || 0);
-  return <article className={`${css.post} ${className}`} aria-label={`Post from @${handle}`}>
+  return <article ref={me?.id === item.owner ? undefined : impressionRef(item.id)} className={`${css.post} ${className}`} aria-label={`Post from @${handle}`}>
     {!hideHeader && <header className={css.postHead}>
       <Link href={profileHref(handle)} className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={item.owner_avatar} name={item.owner_name || handle} size={36} /></Link>
       <div className={css.postWho}>

@@ -737,8 +737,8 @@ export async function listSocietyPosts(request: Request, user: UserRow | null, s
     `SELECT p.*,pl.body,pl.media_id,c.slug AS collection_slug,
       (SELECT COUNT(*) FROM society_post_likes l WHERE l.post_id=p.id) AS likes_count,
       (SELECT COUNT(*) FROM society_post_comments pc WHERE pc.post_id=p.id) AS comments_count,
-      CASE WHEN ?=0 THEN 0 ELSE EXISTS(SELECT 1 FROM society_post_likes l WHERE l.post_id=p.id AND l.user_id=?) END AS liked_by_me,
-      CASE WHEN ?=0 THEN 0 ELSE EXISTS(SELECT 1 FROM society_post_saves s WHERE s.post_id=p.id AND s.user_id=?) END AS saved_by_me
+      CASE WHEN ?=0 THEN FALSE ELSE EXISTS(SELECT 1 FROM society_post_likes l WHERE l.post_id=p.id AND l.user_id=?) END AS liked_by_me,
+      CASE WHEN ?=0 THEN FALSE ELSE EXISTS(SELECT 1 FROM society_post_saves s WHERE s.post_id=p.id AND s.user_id=?) END AS saved_by_me
      FROM society_posts p
      LEFT JOIN society_post_payloads pl ON pl.post_id=p.id
      LEFT JOIN society_collections c ON c.id=p.collection_id

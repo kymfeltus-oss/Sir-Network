@@ -1,6 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement } from "./compositor";
-import { STUDIO_LANDSCAPE, STUDIO_PORTRAIT, type VirtualBackgroundSettings } from "./settings";
+import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop } from "./compositor";
+import { MAX_OFFSET, studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
    the compositor puts them over the chosen background, and the canvas becomes the video track that is published.
@@ -16,11 +16,15 @@ const FRAME_MS = 1000 / FPS;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
 const MASK_SIZE = 256;
 const CURRENT_MASK_WEIGHT = 0.75;
+/** How far auto-centring may zoom in to move the streamer to the middle, and how quickly it follows them. */
+const MAX_CENTER_ZOOM = 1.35;
+const CENTER_FOLLOW_MS = 700;
+/** Movement smaller than this share of the frame is ignored, so the picture is still while the streamer talks. */
+const CENTER_DEAD_ZONE = 0.02;
+/** How far off the chair the streamer may be, as a share of the frame, before the chair moves to them. */
+const CHAIR_TOLERANCE = 0.05;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
-
-/** The chair in the landscape picture, for when a portrait frame has to crop it. */
-const STUDIO_FOCAL_X = 0.5;
 
 async function createSegmenter(canvas: HTMLCanvasElement): Promise<ImageSegmenter> {
   const { FilesetResolver, ImageSegmenter } = await import("@mediapipe/tasks-vision");
@@ -64,16 +68,20 @@ export class VirtualBackgroundEngine {
   readonly track: MediaStreamTrack;
   private readonly video: HTMLVideoElement;
   private readonly preview: CanvasRenderingContext2D;
+  private readonly output: CanvasRenderingContext2D;
   private readonly onFailure: (error: Error) => void;
   private readonly sampler: CanvasRenderingContext2D;
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
   private readonly smoothed = new Float32Array(MASK_SIZE * MASK_SIZE);
   private hasMask = false;
+  /** Where the streamer is across the camera frame, 0-1: the goal, and the smoothed value in use. */
+  private centerGoal = 0.5;
+  private center: number | null = null;
+  private centeredAt = 0;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
   private mirrorPreview: boolean;
   private imageKey: unknown = null;
-  private imageIsLandscapeStudio = false;
   private worker: Worker | null = null;
   private timer: number | null = null;
   private lastFrameAt = 0;
@@ -120,10 +128,15 @@ export class VirtualBackgroundEngine {
     sampler.height = MASK_SIZE;
     const samplerContext = sampler.getContext("2d", { alpha: false });
     const previewContext = options.preview.getContext("2d", { alpha: false });
-    if (!samplerContext || !previewContext) throw new Error("This browser could not open a canvas.");
+    const outputContext = document.createElement("canvas").getContext("2d", { alpha: false });
+    if (!samplerContext || !previewContext || !outputContext) throw new Error("This browser could not open a canvas.");
     this.sampler = samplerContext;
     this.preview = previewContext;
-    const track = compositor.canvas.captureStream(FPS).getVideoTracks()[0];
+    this.output = outputContext;
+    // Sized before capture starts, so the track never reports a default 300 x 150 picture.
+    outputContext.canvas.width = this.video.videoWidth || 1280;
+    outputContext.canvas.height = this.video.videoHeight || 720;
+    const track = outputContext.canvas.captureStream(FPS).getVideoTracks()[0];
     if (!track) throw new Error("This browser cannot capture the composited picture.");
     track.contentHint = "motion";
     this.track = track;
@@ -156,6 +169,8 @@ export class VirtualBackgroundEngine {
     this.segmenterCanvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
     this.compositor.destroy();
     this.sampler.canvas.width = 1;
+    this.output.canvas.width = 1;
+    this.output.canvas.height = 1;
     this.preview.canvas.width = 1;
     this.preview.canvas.height = 1;
   }
@@ -209,26 +224,73 @@ export class VirtualBackgroundEngine {
     void this.loadBackground();
     this.updateMask();
 
-    const useImage = settings.mode !== "blur" && compositor.hasImage;
+    const useImage = usesPicture(settings.mode) && compositor.hasImage;
+    const crop = this.cameraCrop(useImage && settings.autoCenter);
+    // Someone sitting too far over to centre completely: the chair moves the rest of the way to them.
+    // A small remainder is left alone, because moving the picture also crops the signs at its edges.
+    const remainder = settings.autoCenter ? ((this.center ?? 0.5) - crop.centerX) * crop.zoom : 0;
+    const leftOver = Math.sign(remainder) * Math.max(0, Math.abs(remainder) - CHAIR_TOLERANCE);
+    const chairX = Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, settings.offsetX + (this.mirrorPreview ? -leftOver : leftOver)));
     const placement = (mirrored: boolean): BackgroundPlacement | null => useImage ? {
-      offsetX: mirrored ? -settings.offsetX : settings.offsetX,
+      offsetX: mirrored ? -chairX : chairX,
       offsetY: settings.offsetY,
       zoom: settings.zoom,
-      focalX: this.imageIsLandscapeStudio ? STUDIO_FOCAL_X : 0.5,
     } : null;
 
     compositor.prepare(video, this.mask, MASK_SIZE, MASK_SIZE, !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
-    compositor.compose({ mirror: this.mirrorPreview, placement: placement(false) });
-    const target = this.preview.canvas;
-    if (target.width !== compositor.canvas.width || target.height !== compositor.canvas.height) {
-      target.width = compositor.canvas.width;
-      target.height = compositor.canvas.height;
+    compositor.compose([
+      { mirror: this.mirrorPreview, placement: placement(false) },
+      { mirror: false, placement: placement(this.mirrorPreview) },
+    ], crop);
+    compositor.copyTo(this.preview, 0);
+    compositor.copyTo(this.output, 1);
+  }
+
+  /** Follows the streamer's head smoothly. The crop never leaves the camera frame, so moving over costs some zoom. */
+  private cameraCrop(enabled: boolean): CameraCrop {
+    const now = performance.now();
+    const goal = enabled ? this.centerGoal : 0.5;
+    if (this.center === null) this.center = goal;
+    else this.center += (goal - this.center) * (1 - Math.exp(-(now - this.centeredAt) / CENTER_FOLLOW_MS));
+    this.centeredAt = now;
+    const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
+    const shift = Math.min(reach, Math.max(-reach, this.center - 0.5));
+    const zoom = 1 / (1 - 2 * Math.abs(shift));
+    // Zoom from a little above the middle, about where a face is, so the head keeps its height.
+    return { centerX: 0.5 + shift, centerY: 0.4 + 0.1 / zoom, zoom };
+  }
+
+  /** Finds the middle of the head: the median column of the mask's top part, which a raised hand barely moves. */
+  private findCenter() {
+    const { mask } = this;
+    let top = -1;
+    for (let y = 0; y < MASK_SIZE && top < 0; y += 2) {
+      let count = 0;
+      for (let x = 0; x < MASK_SIZE; x += 2) if (mask[y * MASK_SIZE + x] > 127) count += 1;
+      if (count >= MASK_SIZE * 0.03) top = y;
     }
-    this.preview.drawImage(compositor.canvas, 0, 0);
-    // Last, so this is the picture captureStream() takes when the task ends.
-    compositor.compose({ mirror: false, placement: placement(this.mirrorPreview) });
+    if (top < 0) return;
+    const columns = new Uint32Array(MASK_SIZE);
+    let total = 0;
+    const bottom = Math.min(MASK_SIZE, top + Math.round(MASK_SIZE * 0.25));
+    for (let y = top; y < bottom; y += 2) {
+      for (let x = 0; x < MASK_SIZE; x += 2) {
+        if (mask[y * MASK_SIZE + x] > 127) {
+          columns[x] += 1;
+          total += 1;
+        }
+      }
+    }
+    let seen = 0;
+    for (let x = 0; x < MASK_SIZE; x += 2) {
+      seen += columns[x];
+      if (seen * 2 < total) continue;
+      const found = (x + 1) / MASK_SIZE;
+      if (Math.abs(found - this.centerGoal) > CENTER_DEAD_ZONE) this.centerGoal = found;
+      return;
+    }
   }
 
   private updateMask() {
@@ -249,35 +311,25 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
+    this.findCenter();
   }
 
   /** Loads the picture for the current mode and orientation, once; the previous one stays up until it is ready. */
   private async loadBackground() {
-    if (this.settings.mode === "blur" || this.settings.mode === "off") return;
+    if (!usesPicture(this.settings.mode)) return;
     const portrait = this.video.videoHeight > this.video.videoWidth;
-    const key: unknown = this.settings.mode === "custom" && this.customImage ? this.customImage : portrait ? STUDIO_PORTRAIT : STUDIO_LANDSCAPE;
+    const pictures = studioPictures(this.settings.mode);
+    const key = this.settings.mode === "custom" && this.customImage ? this.customImage : portrait ? pictures.portrait : pictures.landscape;
     if (this.imageKey === key) return;
     this.imageKey = key;
     let image: ImageBitmap | null = null;
-    let landscapeStudio = false;
-    if (key instanceof Blob) {
-      image = await createImageBitmap(key).catch(() => null);
-    } else {
-      image = await fetchImage(key as string);
-      landscapeStudio = key === STUDIO_LANDSCAPE;
-      if (!image && portrait) {
-        image = await fetchImage(STUDIO_LANDSCAPE);
-        landscapeStudio = true;
-      }
-    }
+    if (key instanceof Blob) image = await createImageBitmap(key).catch(() => null);
+    else image = await fetchImage(key) ?? (portrait ? await fetchImage(pictures.landscape) : null);
     if (!image) {
       console.warn("[owner-camera] virtual background picture could not be loaded; blurring the room instead");
       return;
     }
-    if (!this.destroyed && this.imageKey === key) {
-      this.compositor.setImage(image);
-      this.imageIsLandscapeStudio = landscapeStudio;
-    }
+    if (!this.destroyed && this.imageKey === key) this.compositor.setImage(image);
     image.close();
   }
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Camera, CameraOff, Video } from "lucide-react";
 import { errorName, requestCameraStream } from "@/app/owner/publish/camera/capture";
 import { placeBackground } from "@/app/owner/publish/camera/virtualBackground/compositor";
-import { STUDIO_LANDSCAPE, STUDIO_PORTRAIT, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
+import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import OwnerProductionSideMenu from "./OwnerProductionSideMenu";
 import VirtualBackgroundPanel, { AlignmentGuide } from "./VirtualBackgroundPanel";
@@ -33,13 +33,14 @@ function PicturePreview({ settings, customImage, frame }: { settings: VirtualBac
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [picture, setPicture] = useState<ImageBitmap | null>(null);
   const custom = settings.mode === "custom" ? customImage : null;
-  const portrait = frame.height > frame.width;
+  const pictures = studioPictures(settings.mode);
+  const url = frame.height > frame.width ? pictures.portrait : pictures.landscape;
 
   useEffect(() => {
     let cancelled = false;
     let loaded: ImageBitmap | null = null;
     void (async () => {
-      const source = custom ?? await (await fetch(portrait ? STUDIO_PORTRAIT : STUDIO_LANDSCAPE)).blob();
+      const source = custom ?? await (await fetch(url)).blob();
       loaded = await createImageBitmap(source);
       if (cancelled) loaded.close();
       else setPicture(loaded);
@@ -49,12 +50,12 @@ function PicturePreview({ settings, customImage, frame }: { settings: VirtualBac
       setPicture(null);
       loaded?.close();
     };
-  }, [custom, portrait]);
+  }, [custom, url]);
 
   useEffect(() => {
     const context = canvasRef.current?.getContext("2d");
     if (!context || !picture) return;
-    const view = placeBackground(frame, picture, { offsetX: settings.offsetX, offsetY: settings.offsetY, zoom: settings.zoom, focalX: 0.5 });
+    const view = placeBackground(frame, picture, { offsetX: settings.offsetX, offsetY: settings.offsetY, zoom: settings.zoom });
     context.drawImage(
       picture,
       (view.centerX - view.width / 2) * picture.width,
@@ -123,7 +124,7 @@ export default function OwnerBackgroundClient() {
     }
   }, [open, stopCamera]);
 
-  const hasPicture = settings.mode === "studio" || settings.mode === "custom";
+  const hasPicture = usesPicture(settings.mode);
   const composited = background.state === "on";
 
   return (
@@ -154,7 +155,7 @@ export default function OwnerBackgroundClient() {
                 />
                 <canvas ref={previewRef} className={`${styles.layer} ${styles.camera}`} style={{ visibility: composited ? "visible" : "hidden" }} aria-hidden="true" />
                 {camera !== "on" && hasPicture ? <PicturePreview settings={settings} customImage={background.customImage} frame={frame} /> : null}
-                {hasPicture && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide /> : null}
+                {hasPicture && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide upright={frame.height > frame.width} /> : null}
                 {camera === "on" ? null : (
                   <div className={styles.prompt}>
                     <button type="button" className={styles.primary} onClick={() => void startCamera()} disabled={camera === "starting"} aria-busy={camera === "starting"}>

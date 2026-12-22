@@ -1,7 +1,7 @@
 /* Virtual Background choices for the owner camera. Everything stays in this browser: the mode and the alignment in
    localStorage, the uploaded picture in IndexedDB (too large for localStorage). */
 
-export type VirtualBackgroundMode = "off" | "blur" | "studio" | "custom";
+export type VirtualBackgroundMode = "off" | "blur" | "studio" | "network" | "society" | "custom";
 
 export type VirtualBackgroundSettings = {
   mode: VirtualBackgroundMode;
@@ -9,21 +9,36 @@ export type VirtualBackgroundSettings = {
   offsetX: number;
   offsetY: number;
   zoom: number;
+  /** Crops the camera so the streamer stays in the middle, in front of the chair. */
+  autoCenter: boolean;
   /** The centre silhouette shown before going live. */
   guide: boolean;
 };
 
-export const STUDIO_LANDSCAPE = "/assets/sirstudiodesktop.webp";
-export const STUDIO_PORTRAIT = "/assets/sirstudiomobile.webp";
+const STUDIOS = {
+  studio: { landscape: "/assets/sirstudiodesktop.webp", portrait: "/assets/sirstudiomobile.webp" },
+  network: { landscape: "/assets/sirnetworkdesktop.webp", portrait: "/assets/sirnetworkmobile.webp" },
+  society: { landscape: "/assets/sirsocietydesktop.webp", portrait: "/assets/sirsocietymobile.webp" },
+};
+
+/** The built-in pictures of a mode. A custom image that is missing falls back to the Sunday Night Live studio. */
+export function studioPictures(mode: VirtualBackgroundMode) {
+  return mode === "network" || mode === "society" ? STUDIOS[mode] : STUDIOS.studio;
+}
+
+/** Whether the mode puts a picture behind the streamer, as opposed to their own room. */
+export function usesPicture(mode: VirtualBackgroundMode) {
+  return mode !== "off" && mode !== "blur";
+}
 
 export const MAX_OFFSET = 0.25;
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 2.5;
 
-export const DEFAULT_SETTINGS: VirtualBackgroundSettings = { mode: "studio", offsetX: 0, offsetY: 0, zoom: 1, guide: true };
+export const DEFAULT_SETTINGS: VirtualBackgroundSettings = { mode: "studio", offsetX: 0, offsetY: 0, zoom: 1, autoCenter: true, guide: true };
 
 const SETTINGS_KEY = "sir.owner-camera.virtual-background.v1";
-const MODES: VirtualBackgroundMode[] = ["off", "blur", "studio", "custom"];
+const MODES: VirtualBackgroundMode[] = ["off", "blur", "studio", "network", "society", "custom"];
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -37,6 +52,7 @@ export function loadSettings(): VirtualBackgroundSettings {
       offsetX: clampNumber(saved?.offsetX, -MAX_OFFSET, MAX_OFFSET, 0),
       offsetY: clampNumber(saved?.offsetY, -MAX_OFFSET, MAX_OFFSET, 0),
       zoom: clampNumber(saved?.zoom, MIN_ZOOM, MAX_ZOOM, 1),
+      autoCenter: typeof saved?.autoCenter === "boolean" ? saved.autoCenter : true,
       guide: typeof saved?.guide === "boolean" ? saved.guide : true,
     };
   } catch {

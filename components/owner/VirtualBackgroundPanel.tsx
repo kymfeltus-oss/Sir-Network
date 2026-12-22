@@ -2,14 +2,16 @@
 
 import { useRef } from "react";
 import { X } from "lucide-react";
-import { MAX_OFFSET, MAX_ZOOM, MIN_ZOOM, type VirtualBackgroundMode, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
+import { MAX_OFFSET, MAX_ZOOM, MIN_ZOOM, usesPicture, type VirtualBackgroundMode, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import type { VirtualBackgroundState } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import styles from "./VirtualBackground.module.css";
 
 const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }> = [
   { mode: "off", name: "Off", detail: "Raw camera" },
   { mode: "blur", name: "Studio Blur", detail: "Your room, out of focus" },
-  { mode: "studio", name: "SIR. Sunday Night Live Studio", detail: "Velvet chair and skyline" },
+  { mode: "studio", name: "SIR. Sunday Night Live Studio", detail: "Show sign, window and skyline" },
+  { mode: "network", name: "SIR. Network Studio", detail: "Pink and lime wall lights" },
+  { mode: "society", name: "SIR. Society Founder Lounge", detail: "For lives with Society members" },
   { mode: "custom", name: "Custom Image", detail: "Your own picture" },
 ];
 
@@ -35,7 +37,7 @@ const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 
 
 export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onRetry, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const hasPicture = settings.mode === "studio" || settings.mode === "custom";
+  const hasPicture = usesPicture(settings.mode);
   const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1;
 
   return (
@@ -100,10 +102,14 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             <span>Zoom<output>{settings.zoom.toFixed(2)}×</output></span>
             <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={settings.zoom} onChange={(event) => onChange({ zoom: Number(event.target.value) })} />
           </label>
+          <label className={styles.toggle}>
+            <input type="checkbox" checked={settings.autoCenter} onChange={(event) => onChange({ autoCenter: event.target.checked })} />
+            Keep me centered
+          </label>
           {onAir ? null : (
             <label className={styles.toggle}>
               <input type="checkbox" checked={settings.guide} onChange={(event) => onChange({ guide: event.target.checked })} />
-              Show centre guide until you go live
+              Show center guide until you go live
             </label>
           )}
         </div>
@@ -113,9 +119,9 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
 }
 
 /** Where to sit so the chair frames the shoulders. Only the streamer sees it: it is on the page, not in the video. */
-export function AlignmentGuide() {
+export function AlignmentGuide({ upright = false }: { upright?: boolean }) {
   return (
-    <svg className={styles.guide} viewBox="0 0 200 180" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+    <svg className={`${styles.guide} ${upright ? styles.guideUpright : ""}`} viewBox="0 0 200 180" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
       <path d="M100 0V180" />
       <path d="M100 22c-18 0-28 14-28 34 0 22 12 38 28 38s28-16 28-38c0-20-10-34-28-34Z" />
       <path d="M87 91v14c-4 9-42 10-52 26-6 10-8 28-9 49M113 91v14c4 9 42 10 52 26 6 10 8 28 9 49" />

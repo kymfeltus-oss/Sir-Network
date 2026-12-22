@@ -23,6 +23,7 @@ import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHos
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
+import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settings";
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
@@ -95,6 +96,30 @@ async function tuneVideoSender(
   } catch (error) {
     log("video-sender-quality-defaulted", { error: errorName(error) });
   }
+}
+
+/** Browsers begin a call at about 300 kbps, a 480 x 270 picture that takes many seconds to sharpen. This starts each
+    viewer near broadcast quality; the browser still backs off if the connection cannot carry it. It only edits this
+    page's own copy of the viewer's answer, so nothing that is sent between the two changes. */
+const START_BITRATE_KBPS = 2_500;
+
+function withStartBitrate(answer: RTCSessionDescriptionInit): RTCSessionDescriptionInit {
+  if (!answer.sdp) return answer;
+  const hint = `x-google-start-bitrate=${START_BITRATE_KBPS}`;
+  const lines = answer.sdp.split("\r\n");
+  const codecs = lines.flatMap((line) => /^a=rtpmap:(\d+) (?:VP8|VP9|H264|H265|AV1)\/90000/i.exec(line)?.[1] ?? []);
+  const described = new Set<string>();
+  const hinted = lines.map((line) => {
+    const codec = /^a=fmtp:(\d+) /.exec(line)?.[1];
+    if (!codec || !codecs.includes(codec)) return line;
+    described.add(codec);
+    return `${line};${hint}`;
+  });
+  const sdp = hinted.flatMap((line) => {
+    const codec = /^a=rtpmap:(\d+) /.exec(line)?.[1];
+    return codec && codecs.includes(codec) && !described.has(codec) ? [line, `a=fmtp:${codec} ${hint}`] : [line];
+  }).join("\r\n");
+  return { type: answer.type, sdp };
 }
 
 /** One peer connection per viewer id, kept for the life of that viewer's attempt. */
@@ -459,7 +484,12 @@ export default function OwnerCameraPublisher({
           return;
         }
         try {
-          await entry.peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          try {
+            await entry.peer.setRemoteDescription(withStartBitrate(payload.sdp));
+          } catch {
+            // A browser that rejects the hint gets the answer exactly as the viewer sent it.
+            await entry.peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          }
           log("answer-applied", { viewer: shortId(payload.viewerId), queuedIce: entry.pendingIce.length });
           for (const candidate of entry.pendingIce.splice(0)) await applyRemoteIce(payload.viewerId, entry, candidate);
         } catch (error) {
@@ -932,7 +962,7 @@ export default function OwnerCameraPublisher({
         />
         <div className={streamerStyles.videoShade} aria-hidden="true" />
 
-        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && background.settings.mode !== "blur" ? <AlignmentGuide /> : null}
+        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} /> : null}
 
         <header className={streamerStyles.topBar}>
           <div className={streamerStyles.statusGroup}>

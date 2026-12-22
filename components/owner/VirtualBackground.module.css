@@ -197,6 +197,14 @@
   stroke-width: 1.5px;
 }
 
+/* Upright phones hold the face much closer: the outline grows to match, running off the sides at the shoulders. */
+.guideUpright {
+  left: -35%;
+  width: 170%;
+  max-width: none;
+  height: 72%;
+}
+
 .guide path {
   vector-effect: non-scaling-stroke;
 }

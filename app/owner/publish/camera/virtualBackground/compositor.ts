@@ -3,11 +3,13 @@
                  and fingers follow the real outline instead of the mask's coarse grid;
      2. blur:    Studio Blur only. The room, without the streamer, is blurred with a disc like a wide-open lens;
      3. compose: the background first, then the streamer over it through a feathered edge.
+   Both outputs, the streamer's preview and the viewers' picture, are drawn side by side in one frame of one canvas and
+   copied out from there. Drawing one after the other on the same canvas is not safe: iPhones run the copy late and mix
+   blocks of the second picture into the first.
    Textures keep their first row at the top of the picture; only drawing to the canvas flips. */
 
 const MASK_FEATHER_PX = 2.5;
-const STUDIO_SOFTNESS_PX = 1.5;
-/** Pixel sizes above are for a 1080-line picture and scale with the real one. */
+/** The feather is for a 1080-line picture and scales with the real one. */
 const REFERENCE_LINES = 1080;
 
 const VERTEX = `#version 300 es
@@ -85,11 +87,13 @@ uniform bool uMirror;
 uniform vec2 uCenter;
 uniform vec2 uSize;
 uniform vec2 uFeather;
-uniform vec2 uSoftness;
+/** Centre x, centre y and zoom of the camera crop that keeps the streamer in the middle. */
+uniform vec3 uCrop;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
   vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+  person = uCrop.xy + (person - 0.5) / uCrop.z;
   vec3 camera = texture(uCamera, person).rgb;
 
   float alpha = texture(uAlpha, person).r * 4.0;
@@ -106,42 +110,38 @@ void main() {
     background = room.a > 0.01 ? room.rgb / room.a : camera;
   } else {
     vec2 uv = uCenter + (vUv - 0.5) * uSize;
-    background = vec3(0.0);
-    for (int y = -1; y <= 1; y++) {
-      for (int x = -1; x <= 1; x++) {
-        float w = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) / 16.0;
-        background += texture(uBackground, uv + vec2(float(x), float(y)) * uSoftness).rgb * w;
-      }
-    }
+    // The bias keeps a picture that is slightly larger than the frame crisp instead of dropping to its half-size copy.
+    background = texture(uBackground, uv, -0.6).rgb;
   }
   outColor = vec4(mix(background, camera, clamp(alpha, 0.0, 1.0)), 1.0);
 }`;
 
-export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number; focalX: number };
+export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number };
 
 /** The part of the picture to show, in its own 0-1 coordinates. It always fills the frame without stretching: a shift
     that would uncover an edge brings just enough extra zoom to stay covered. */
 export function placeBackground(
   frame: { width: number; height: number },
   image: { width: number; height: number },
-  { offsetX, offsetY, zoom, focalX }: BackgroundPlacement,
+  { offsetX, offsetY, zoom }: BackgroundPlacement,
 ) {
   const cover = Math.max(frame.width / image.width, frame.height / image.height);
   const full = { width: frame.width / (image.width * cover), height: frame.height / (image.height * cover) };
   // Largest visible share of one axis that keeps [centre - v/2, centre + v/2] inside the picture.
-  const limit = (focal: number, offset: number) => Math.min(focal / (0.5 + offset), (1 - focal) / (0.5 - offset));
-  // Off-centre framing only applies where the frame already crops that axis.
-  const focal = full.width > 0.9 ? 0.5 : focalX;
-  const scale = Math.max(zoom, full.width / limit(focal, offsetX), full.height / limit(0.5, offsetY));
+  const limit = (offset: number) => 0.5 / (0.5 + Math.abs(offset));
+  const scale = Math.max(zoom, full.width / limit(offsetX), full.height / limit(offsetY));
   const width = full.width / scale;
   const height = full.height / scale;
-  return { centerX: focal - offsetX * width, centerY: 0.5 - offsetY * height, width, height };
+  return { centerX: 0.5 - offsetX * width, centerY: 0.5 - offsetY * height, width, height };
 }
 
 type Target = { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number };
 type Program = { program: WebGLProgram; uniform: (name: string) => WebGLUniformLocation | null };
 
-export type ComposeOptions = { mirror: boolean; placement: BackgroundPlacement | null };
+/** The part of the camera to show: its centre in 0-1 camera coordinates, and the zoom. */
+export type CameraCrop = { centerX: number; centerY: number; zoom: number };
+
+export type Picture = { mirror: boolean; placement: BackgroundPlacement | null };
 
 export class VirtualBackgroundCompositor {
   readonly canvas: HTMLCanvasElement;
@@ -154,6 +154,7 @@ export class VirtualBackgroundCompositor {
   private alpha: Target | null = null;
   private room: Target | null = null;
   private disc: Target | null = null;
+  private frame = { width: 0, height: 0 };
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -188,9 +189,13 @@ export class VirtualBackgroundCompositor {
     const gl = this.gl;
     const width = video.videoWidth;
     const height = video.videoHeight;
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
+    this.frame = { width, height };
+    // Two pictures: next to each other when upright, one above the other when wide, to stay within canvas size limits.
+    const canvasWidth = height > width ? width * 2 : width;
+    const canvasHeight = height > width ? height : height * 2;
+    if (this.canvas.width !== canvasWidth || this.canvas.height !== canvasHeight) {
+      this.canvas.width = canvasWidth;
+      this.canvas.height = canvasHeight;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.camera);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
@@ -221,27 +226,49 @@ export class VirtualBackgroundCompositor {
     }
   }
 
-  /** Draws the finished picture on the canvas. A null placement means Studio Blur. */
-  compose({ mirror, placement }: ComposeOptions) {
+  /** Draws both finished pictures in one go. Call once per frame, then copy them out with copyTo(). */
+  compose(pictures: readonly [Picture, Picture], crop: CameraCrop) {
+    pictures.forEach((picture, index) => this.composeOne(picture, index, crop));
+  }
+
+  /** Copies picture 0 or 1 onto a canvas of its own, resizing that canvas to match. */
+  copyTo(context: CanvasRenderingContext2D, index: 0 | 1) {
+    const { width, height } = this.frame;
+    const target = context.canvas;
+    if (target.width !== width || target.height !== height) {
+      target.width = width;
+      target.height = height;
+    }
+    const { x, top } = this.slot(index);
+    context.drawImage(this.canvas, x, top, width, height, 0, 0, width, height);
+  }
+
+  private slot(index: number) {
+    const { width, height } = this.frame;
+    return height > width ? { x: index * width, top: 0 } : { x: 0, top: index * height };
+  }
+
+  /** A null placement means Studio Blur. */
+  private composeOne({ mirror, placement }: Picture, index: number, crop: CameraCrop) {
     const gl = this.gl;
     if (!this.alpha) return;
-    const { width, height } = this.canvas;
+    const { width, height } = this.frame;
     const { compose } = this.programs;
     const unit = Math.min(width, height) / REFERENCE_LINES;
     this.use(compose, null);
+    const { x, top } = this.slot(index);
+    gl.viewport(x, this.canvas.height - top - height, width, height);
+    gl.uniform3f(compose.uniform("uCrop"), crop.centerX, crop.centerY, crop.zoom);
     this.bind(compose, "uCamera", 0, this.camera);
     this.bind(compose, "uAlpha", 1, this.alpha.texture);
     gl.uniform1i(compose.uniform("uMirror"), mirror ? 1 : 0);
     gl.uniform2f(compose.uniform("uFeather"), MASK_FEATHER_PX * unit / width, MASK_FEATHER_PX * unit / height);
     if (placement && this.imageSize) {
       const view = placeBackground({ width, height }, this.imageSize, placement);
-      // A 1-2-1 kernel spaced sigma * sqrt(2) apart is a gaussian of that sigma.
-      const softness = STUDIO_SOFTNESS_PX * Math.SQRT2 * unit;
       this.bind(compose, "uBackground", 2, this.image);
       gl.uniform1i(compose.uniform("uBlurMode"), 0);
       gl.uniform2f(compose.uniform("uCenter"), view.centerX, view.centerY);
       gl.uniform2f(compose.uniform("uSize"), view.width, view.height);
-      gl.uniform2f(compose.uniform("uSoftness"), softness * view.width / width, softness * view.height / height);
     } else {
       if (!this.room) return;
       this.bind(compose, "uBackground", 2, this.room.texture);

@@ -32,13 +32,20 @@
 @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 /* The stage: founding personality hero */
-.stage { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr 1.1fr; min-height: 440px; overflow: hidden; background: #161619; border: 1px solid #3f3f43; }
+.stage { position: relative; isolation: isolate; container-type: inline-size; display: grid; grid-template-columns: 1fr 1.1fr; min-height: clamp(360px, 34vw, 440px); overflow: hidden; background: #161619; border: 1px solid #3f3f43; }
 .stageMedia { display: contents; }
-.stageImage { position: absolute; inset: 0 0 0 auto; z-index: -2; width: 72%; height: 100%; object-fit: cover; object-position: center; }
-.stage::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, #101011 0%, #101011 24%, #101011da 37%, #10101148 54%, transparent 70%), linear-gradient(0deg, #080809a0, transparent 38%); }
+/* The photo at its own shape, sized to the stage's width (so it keeps the same place against the headline at every
+   width) and anchored right, so its lime panel is in frame. It is nudged right by 3.6% of the stage, just enough to
+   keep the centre face clear of the headline. Its left and bottom edges fade into the stage. */
+.stageImage { position: absolute; top: 0; right: -3.6cqw; bottom: auto; left: auto; z-index: -2; width: auto; max-width: none; height: min(100%, 33cqw); aspect-ratio: 1449 / 631; object-fit: cover; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 7%), linear-gradient(0deg, transparent 0, #000 9%); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent 0, #000 7%), linear-gradient(0deg, transparent 0, #000 9%); mask-composite: intersect; }
+/* A light shade on the left for the copy (the person behind it stays visible), and one at the bottom left for the
+   line and button, kept off the lime panel. */
+.stage::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, rgb(16 16 17 / 88%) 0%, rgb(16 16 17 / 58%) 16%, rgb(16 16 17 / 22%) 33%, transparent 48%), radial-gradient(ellipse 55% 62% at 0% 100%, rgb(8 8 9 / 60%), transparent 72%); }
 .index { position: absolute; top: 16px; right: 16px; padding: 9px 11px; background: #101011c9; border: 1px solid #ffffff33; color: var(--paper); font-size: 10px; font-weight: 700; letter-spacing: .18em; }
 .stageCopy { position: relative; z-index: 2; grid-column: 1 / -1; align-self: end; display: grid; gap: 15px; max-width: 65%; padding: 33px; }
 .edition { color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+/* A soft shadow keeps the copy crisp over the photo now that the shade is lighter. */
+.edition, .stage h1, .stageCopy p { text-shadow: 0 2px 18px rgb(0 0 0 / 55%), 0 1px 3px rgb(0 0 0 / 50%); }
 .stage h1 { margin: 0; font-size: clamp(64px, 8.8vw, 122px); font-weight: 900; line-height: .84; letter-spacing: -.085em; overflow-wrap: normal; }
 .stage h1 em { font-style: normal; color: var(--citron); }
 .stageCopy p { max-width: 310px; color: #e7e7e9; }
@@ -160,6 +167,19 @@
   .leadWithImage { aspect-ratio: 1; min-height: 300px; }
   .headlines { grid-auto-rows: auto; }
 }
+/* Tablets and phones: the photo is its own band, the whole picture (nothing cropped, so the lime panel is always
+   in view), with the copy below it on the stage's dark ground. */
+@media (max-width: 1023px) {
+  .stage { display: flex; flex-direction: column; min-height: 0; }
+  .stageMedia { position: relative; display: block; }
+  .stageImage { position: relative; inset: auto; z-index: auto; display: block; width: 100%; height: auto; aspect-ratio: 1449 / 631; object-fit: cover; -webkit-mask-image: none; mask-image: none; }
+  .stage::after { content: none; }
+  .stageCopy { width: 100%; max-width: 100%; padding: 22px 28px 30px; }
+  /* A short fade where the photo meets the copy, so the edge doesn't read as a hard seam. */
+  .stageCopy::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 24px; background: linear-gradient(0deg, #161619, #16161900); pointer-events: none; }
+  /* The tag sits in the photo's bottom-right corner, on the lime panel. */
+  .index { top: auto; right: 10px; bottom: 10px; z-index: 3; }
+}
 @media (max-width: 700px) {
   .wrap { padding: 12px 12px calc(100px + env(safe-area-inset-bottom, 0px)); }
   .shell { gap: 11px; }
@@ -169,20 +189,11 @@
   .tickerTrack { gap: 16px; padding-inline: 14px; font-size: 11px; }
   .tickerTrack a { min-height: 42px; }
   .tickerLoop { animation-duration: 34s; }
-  /* Phones: the photo is its own 16:9 band with the copy below it, not text laid over a cropped banner.
-     16:9 keeps 90% of the photo's width; anchoring it left keeps the person on the left whole, and the 10%
-     cut from the right edge is only background past the fur hat. No overlay on the photo itself. */
-  .stage { display: flex; flex-direction: column; min-height: 0; }
-  .stageMedia { position: relative; display: block; }
-  .stageImage { position: relative; inset: auto; z-index: auto; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: 0% 50%; }
-  .stage::after { content: none; }
-  .stageCopy { gap: 10px; width: 100%; max-width: 100%; padding: 14px 15px 18px; }
-  /* A short fade where the photo meets the copy, so the edge doesn't read as a hard seam. */
-  .stageCopy::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 24px; background: linear-gradient(0deg, #161619, #16161900); pointer-events: none; }
+  /* Phones: the band and copy as on tablets, tighter. */
+  .stageCopy { gap: 10px; padding: 14px 15px 18px; }
   .stage h1 { font-size: clamp(49px, 15vw, 73px); }
   .stageCopy p { max-width: 250px; font-size: 13px; }
-  /* The tag goes in the photo's bottom-right corner (over the jacket), since every top corner is someone's head. */
-  .index { top: auto; right: 8px; bottom: 8px; z-index: 3; padding: 6px 8px; font-size: 9px; }
+  .index { right: 8px; bottom: 8px; padding: 6px 8px; font-size: 9px; }
   .stageCopy :global(.sir-btn) { padding: 9px 12px; font-size: 12px; }
   .stageCopy .heroJoin { width: 100%; min-height: 58px; padding: 0 20px; font-size: 17px; }
   .districts { grid-template-columns: 1.08fr 1fr 1fr; gap: 5px; }

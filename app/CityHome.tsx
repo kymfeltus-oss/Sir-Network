@@ -173,15 +173,15 @@ export default function CityHome() {
             {/* The photo and its tag. On wider screens this wrapper has no box of its own (display: contents); on phones
                 it is the photo band, so the tag can sit in the band's corner instead of over someone's head. */}
             <div className={styles.stageMedia}>
-              {/* sizes is the width the image is drawn at after object-fit: cover crops it (see .stageImage): a 16:9 band
-                  on phones (drawn 1.12× the band's width) and a ≥440px-tall stage on wider screens. */}
+              {/* sizes is the width the whole picture is drawn at (see .stageImage): the stage's width as a band on
+                  phones and tablets; on wider screens the full-size file, so the photo is never drawn from a smaller copy. */}
               <img
                 className={styles.stageImage}
-                src="/assets/city-stage-1249.webp"
-                srcSet="/assets/city-stage-640.webp 640w, /assets/city-stage-960.webp 960w, /assets/city-stage-1249.webp 1249w"
-                sizes="(max-width: 700px) calc((100vw - 26px) * 1.12), 912px"
+                src="/assets/city-stage-wide-1449.webp"
+                srcSet="/assets/city-stage-wide-725.webp 725w, /assets/city-stage-wide-1087.webp 1087w, /assets/city-stage-wide-1449.webp 1449w"
+                sizes="(max-width: 700px) calc(100vw - 26px), (max-width: 1023px) calc(100vw - 48px), 1449px"
                 alt="Sir William G. McCray III, founding personality"
-                width={1249}
+                width={1449}
                 height={631}
                 fetchPriority="high"
               />

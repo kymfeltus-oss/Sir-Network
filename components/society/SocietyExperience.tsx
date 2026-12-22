@@ -21,6 +21,8 @@ type State = {
   viewer:{signedIn:boolean;id:number|null;name:string;handle:string;avatar:string;tier:Tier;tierRank:number;isMember:boolean;realTier:Tier;realRank:number;viewAs:Tier|null;canViewAs:boolean;isCreator:boolean;isOwner:boolean};
   membership:Membership|null;
   checkoutReady:boolean;
+  /** Creator and staff only: each Stripe setting, whether it works and why not. Names and reasons, never values. */
+  paymentsSetup?:PaymentsCheck[];
   tiers:TierInfo[];
   freeTier:TierInfo|null;
   posts:Post[];
@@ -32,6 +34,7 @@ type State = {
   memberBenefits:{rank:number;title:string;items:string[];included:boolean}[];
   perks:{id:number;tier:string;label:string;status:string;dueAt:number|null;updated:number}[];
 };
+type PaymentsCheck = {kind:'key'|'webhook'|'price';setting:string;rank?:number;interval?:'monthly'|'annual';state:'ok'|'problem'|'optional';message:string};
 type Message = {id:number;sender:number;recipient:number;body:string;created:number};
 type Conversation = {peer:{id:number;name:string;handle:string;avatar:string;tierRank:number;active:boolean};unread:number;last:{body:string;created:number;fromMember:boolean}|null};
 type Thread = {canSend:boolean;items:Message[];peerName:string};
@@ -385,7 +388,7 @@ function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout
       {anyAnnual&&<div className={styles.billingToggle}><button className={interval==='monthly'?styles.selected:''} onClick={()=>setInterval('monthly')}>Monthly</button><button className={interval==='annual'?styles.selected:''} onClick={()=>setInterval('annual')}>Annual{savings>0?` • save ${savings}%`:''}</button></div>}
     </div>
 
-    {!state.checkoutReady&&<div className={`${styles.billingPanel} ${styles.warn}`}><p>{state.viewer.isCreator?'Paid checkout is closed: the Stripe key or the monthly Stripe price IDs are not set up for this site yet. Free membership works now.':'Paid memberships are opening soon. You can join for free now.'}</p></div>}
+    {!state.checkoutReady&&<div className={`${styles.billingPanel} ${styles.warn}`}><p>{state.viewer.isCreator?'Paid checkout is closed: the Stripe key or the monthly Stripe price IDs are not set up for this site yet. Creator Studio → Payments setup shows what to fix. Free membership works now.':'Paid memberships are opening soon. You can join for free now.'}</p></div>}
 
     {paid&&current&&<div className={styles.billingPanel}>
       <p className={styles.kicker}>{paid.billingInterval==='annual'?'Annual':'Monthly'} membership</p>
@@ -453,7 +456,9 @@ function CreatorStudio({state,names,creatorTab,setCreatorTab,viewHeader,reload,s
     setNotice(result.sent?`Creator update sent to ${result.sent} member${result.sent===1?'':'s'}.`:'No members in that audience yet.');
   },'Message could not be sent.')}
   const levelOptions=<>{[0,1,2,3].map(r=><option key={r} value={r}>{r===0?'Public':r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</>;
-  return <section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Creator Studio</p><h2>Run SIR. Society.</h2></div></div><div className={styles.creatorTabs}>{CREATOR_TABS.map(([t,label])=><button key={t} className={creatorTab===t?styles.selected:''} onClick={()=>setCreatorTab(t)}>{label}</button>)}</div>
+  return <section className={styles.section}><div className={styles.sectionHead}><div><p className={styles.kicker}>Creator Studio</p><h2>Run SIR. Society.</h2></div></div>
+    {state.paymentsSetup&&<PaymentsSetup checks={state.paymentsSetup} ready={state.checkoutReady} names={names}/>}
+    <div className={styles.creatorTabs}>{CREATOR_TABS.map(([t,label])=><button key={t} className={creatorTab===t?styles.selected:''} onClick={()=>setCreatorTab(t)}>{label}</button>)}</div>
     {creatorTab==='page'&&<PageEditor society={state.society} viewHeader={viewHeader} save={async body=>{await request('page',body,'PUT')}} setNotice={setNotice}/>}
     {creatorTab==='publish'&&<form className={styles.creatorForm} onSubmit={publish}><input placeholder="Post title" aria-label="Post title" value={form.title} onChange={e=>setForm({...form,title:e.target.value})} required/><select aria-label="Post type" value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option>text</option><option>image</option><option>video</option><option>audio</option><option>poll</option></select><select aria-label="Who can open it" value={form.audience} onChange={e=>setForm({...form,audience:e.target.value})}><option value="public">Public (everyone)</option><option value="free">Free members (and paid)</option>{[1,2,3].map(r=><option key={r} value={r}>{r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</select><select aria-label="Collection" value={form.collectionId} onChange={e=>setForm({...form,collectionId:e.target.value})}><option value="">No collection</option>{state.collections.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select><input placeholder="Public teaser" aria-label="Public teaser" value={form.teaser} onChange={e=>setForm({...form,teaser:e.target.value})}/><textarea placeholder="Members-only content" aria-label="Members-only content" value={form.body} onChange={e=>setForm({...form,body:e.target.value})} required/>{form.type==='poll'&&<textarea aria-label="Poll options, one per line" value={form.pollOptions} onChange={e=>setForm({...form,pollOptions:e.target.value})}/>}<input type="file" aria-label="Media (4 MB or smaller)" accept="image/*,video/*,audio/*" onChange={e=>setFile(e.target.files?.[0]||null)}/><input type="number" min="1" step=".01" placeholder="One-time unlock price (optional)" aria-label="One-time unlock price" value={form.oneTimePrice} onChange={e=>setForm({...form,oneTimePrice:e.target.value})}/><input type="datetime-local" aria-label="Schedule for later (optional)" value={form.scheduledFor} onChange={e=>setForm({...form,scheduledFor:e.target.value})}/><button>{form.scheduledFor?'Schedule post':'Publish to Society'}</button></form>}
     {creatorTab==='posts'&&<div className={styles.manage}>{state.posts.length===0&&<p className={styles.empty}>No posts yet.</p>}{state.posts.map(p=><div key={p.id}><span>{p.isPinned?'Pinned • ':''}{p.title} • {audience(names,p.minTierRank,p.membersOnly)}</span><div><button onClick={()=>attempt(()=>request(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT'),'Update failed.')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))attempt(()=>request(`posts/${p.id}`,{},'DELETE'),'Delete failed.')}}>Delete</button></div></div>)}</div>}
@@ -467,6 +472,22 @@ function CreatorStudio({state,names,creatorTab,setCreatorTab,viewHeader,reload,s
     {creatorTab==='messages'&&<div className={styles.mass}><p className={styles.hint}>A creator update goes to every member in the audience, from your account. One-to-one conversations are in the Messages tab.</p><select aria-label="Audience" value={mass.audience} onChange={e=>setMass({...mass,audience:e.target.value})}><option value="all">All members (free and paid)</option><option value="paid">All paid members</option><option value="free">Free members</option><option value="socialite">{names[1]} only</option><option value="premier">{names[2]}+</option><option value="founder">{names[3]}</option></select><textarea aria-label="Update" value={mass.body} onChange={e=>setMass({...mass,body:e.target.value})} placeholder="Message members…"/><button onClick={sendMass}>Send update</button></div>}
     {creatorTab==='live'&&<div className={styles.liveAdmin}><p>Who can enter Society Live: {state.live.minTierRank===0?'Public':names[state.live.minTierRank]}</p>{[0,1,2,3].map(r=><button key={r} className={state.live.minTierRank===r?styles.selectedFill:''} onClick={()=>attempt(()=>request('live',{minTierRank:r},'PUT'),'Update failed.')}>{r===0?'Public':names[r]}</button>)}</div>}
   </section>
+}
+
+const SETUP_STATE:Record<PaymentsCheck['state'],string>={ok:'Works',problem:'Needs a fix',optional:'Optional'};
+
+/** Creator Studio's payments check: each Stripe setting, whether it works, and what to fix. Setting names and reasons only, never values. */
+function PaymentsSetup({checks,ready,names}:{checks:PaymentsCheck[];ready:boolean;names:Names}){
+  const problems=checks.filter(c=>c.state==='problem').length;
+  const label=(c:PaymentsCheck)=>c.kind==='key'?'Stripe secret key':c.kind==='webhook'?'Webhook signing secret':c.rank?`${names[c.rank]} ${c.interval==='annual'?'annual':'monthly'} price`:'Annual prices';
+  return <details className={`${styles.setup} ${problems?styles.warn:''}`} open={problems>0}>
+    <summary>Payments setup<small>{ready?'Checkout is open.':'Checkout is closed.'} {problems?`${problems} setting${problems===1?' needs':'s need'} a fix.`:'Every setting works.'}</small></summary>
+    <ul>{checks.map(c=><li key={c.setting}>
+      <span><b>{label(c)}</b><code>{c.setting}</code></span>
+      <span><strong className={c.state==='ok'?styles.setupOk:c.state==='problem'?styles.setupProblem:styles.setupOptional}>{SETUP_STATE[c.state]}</strong>{c.message}</span>
+    </li>)}</ul>
+    <small className={styles.setupNote}>These settings are in Vercel → Settings → Environment Variables. After changing one, redeploy so the site uses it.</small>
+  </details>;
 }
 
 const MEMBER_FILTERS:[string,string][]=[['current','Current'],['paid','Paid'],['free','Free'],['cancelling','Cancelling'],['downgrading','Downgrading'],['declined','Payment declined'],['former','Former']];

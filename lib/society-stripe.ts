@@ -81,31 +81,135 @@ function baseUrl(request: Request) {
 }
 
 type PriceInfo = { monthly: number | null; annual: number | null };
-type PriceTable = { ready: boolean; byRank: Record<number, PriceInfo> };
+/**
+ * One line of the creator-only payments check: which setting, whether it works, and in plain words why not and how to
+ * fix it. It never carries a setting's value, only its name and what its shape or Stripe's answer says about it.
+ */
+export type PaymentsCheck = {
+  kind: 'key' | 'webhook' | 'price';
+  setting: string;
+  rank?: number;
+  interval?: 'monthly' | 'annual';
+  state: 'ok' | 'problem' | 'optional';
+  message: string;
+};
+type PriceTable = { ready: boolean; byRank: Record<number, PriceInfo>; setup: PaymentsCheck[] };
 let priceCache: { at: number; value: PriceTable } | null = null;
 const PAID_TIERS = [['socialite', 1], ['premier', 2], ['founder', 3]] as const;
+const KEY_SETTING = 'SOCIETY_STRIPE_SECRET_KEY';
+const WEBHOOK_SETTING = 'SOCIETY_STRIPE_WEBHOOK_SECRET';
+
+/** Why the secret key cannot be used, judged from its prefix alone, or null when it can. secret() enforces the same rules. */
+function secretKeyProblem(value: string) {
+  if (!value) return 'Not set. Add the secret key from Stripe → Developers → API keys. It starts with sk_live_ or sk_test_.';
+  if (/^["'`]/.test(value)) return 'The value starts with a quote mark. Paste the key without quotes.';
+  if (/^rk_/.test(value)) return 'This is a restricted key (rk_…). Use the standard secret key, which starts with sk_live_ or sk_test_.';
+  if (/^pk_/.test(value)) return 'This is a publishable key (pk_…). Use the secret key, which starts with sk_live_ or sk_test_.';
+  if (/^whsec_/.test(value)) return `This is a webhook signing secret (whsec_…). It belongs in ${WEBHOOK_SETTING}; this setting needs the sk_live_ or sk_test_ key.`;
+  if (!/^sk_(test|live)_/.test(value)) return 'This is not a Stripe secret key. It must start with sk_live_ or sk_test_.';
+  if (value.startsWith('sk_live_') && !liveChargesAllowed()) return 'This is a live key, and live keys only run on the production site. This server needs an sk_test_ key.';
+  return null;
+}
+
+/** Why a price setting cannot be a Stripe price ID, judged from its shape, or null when it can. */
+function priceIdProblem(value: string) {
+  if (/^["'`]/.test(value)) return 'The value starts with a quote mark. Paste the price ID without quotes.';
+  if (/^prod_/.test(value)) return 'This is a product ID (prod_…). Open the product in Stripe and copy the ID of its price, which starts with price_.';
+  if (!value.startsWith('price_')) return 'This is not a Stripe price ID. It must start with price_.';
+  return null;
+}
+
+/** Stripe's answer to a price lookup, in plain words. Built from the error's type and code only: its own text can quote IDs. */
+function priceLookupProblem(error: unknown, mode: 'live' | 'test') {
+  const e = (error ?? {}) as { type?: string; statusCode?: number; code?: string };
+  if (e.type === 'StripeAuthenticationError' || e.statusCode === 401) return { keyRejected: true, message: 'Not checked: Stripe did not accept the secret key.' };
+  if (e.type === 'StripePermissionError' || e.statusCode === 403) return { keyRejected: false, message: 'The secret key is not allowed to read prices.' };
+  if (e.code === 'resource_missing' || e.statusCode === 404) {
+    const other = mode === 'live' ? 'test' : 'live';
+    return { keyRejected: false, message: `Stripe has no price with this ID for the ${mode}-mode key. It is most likely a ${other}-mode price (check the Test mode switch in Stripe when you copy it), or it belongs to another Stripe account.` };
+  }
+  if (e.type === 'StripeConnectionError') return { keyRejected: false, message: 'Stripe could not be reached just now. This is checked again within 30 seconds.' };
+  return { keyRejected: false, message: `Stripe returned an error (${e.code || e.type || 'unknown'}).` };
+}
+
+function amountText(cents: number, currency: string) {
+  const amount = (cents / 100).toFixed(2);
+  return currency === 'usd' ? `$${amount}` : `${amount} ${currency.toUpperCase()}`;
+}
 
 /**
  * What each level costs, read from the Stripe prices the SOCIETY_STRIPE_PRICE_* settings name, so the page shows what
  * Stripe charges. A price counts only if it is active and bills on the right interval. ready means every level has a
- * monthly price (checkout can open). Kept for five minutes; a failed read is retried after thirty seconds.
+ * monthly price (checkout can open). setup says, for the creator, why each setting works or not. Kept for five minutes;
+ * a failed read is retried after thirty seconds.
  */
 export async function societyPrices(): Promise<PriceTable> {
   if (priceCache && Date.now() - priceCache.at < (priceCache.value.ready ? 300_000 : 30_000)) return priceCache.value;
+  const key = String(process.env[KEY_SETTING] || '').trim();
+  const keyProblem = secretKeyProblem(key);
+  const mode = key.startsWith('sk_live_') ? 'live' : 'test';
   let stripe: Stripe | null = null;
-  try { stripe = societyStripe(); } catch { stripe = null; }
-  const read = async (tier: string, interval: 'monthly' | 'annual') => {
-    const id = String(process.env[PRICE_ENV[`${tier}:${interval}`]] || '').trim();
-    if (!stripe || !id.startsWith('price_')) return null;
+  if (!keyProblem) { try { stripe = societyStripe(); } catch { stripe = null; } }
+  let keyRejected = false;
+
+  const read = async (tier: string, rank: number, interval: 'monthly' | 'annual'): Promise<{ amount: number | null; check: PaymentsCheck }> => {
+    const setting = PRICE_ENV[`${tier}:${interval}`];
+    const result = (state: PaymentsCheck['state'], message: string, amount: number | null = null) => ({ amount, check: { kind: 'price' as const, setting, rank, interval, state, message } });
+    const id = String(process.env[setting] || '').trim();
+    if (!id) return interval === 'annual'
+      ? result('optional', 'Not set, so this level is monthly only.')
+      : result('problem', 'Not set. Checkout opens once all three monthly prices are set.');
+    const shape = priceIdProblem(id);
+    if (shape) return result('problem', shape);
+    if (!stripe) return result('problem', 'Not checked: fix the Stripe secret key first.');
     try {
       const price = await stripe.prices.retrieve(id);
       const expected = interval === 'monthly' ? 'month' : 'year';
-      return price.active && price.unit_amount != null && price.recurring?.interval === expected && price.recurring.interval_count === 1 ? price.unit_amount : null;
-    } catch { return null; }
+      const count = price.recurring?.interval_count ?? 1;
+      if (!price.active) return result('problem', 'This price is archived in Stripe. Use an active price.');
+      if (!price.recurring) return result('problem', 'This is a one-time price. Memberships need a recurring price.');
+      if (price.recurring.interval !== expected || count !== 1) return result('problem', `This price bills every ${count === 1 ? '' : `${count} `}${price.recurring.interval}${count === 1 ? '' : 's'}. It must bill every ${expected}.`);
+      if (price.unit_amount == null) return result('problem', 'This price has no fixed amount (tiered, usage-based or customer-chosen). Use a fixed price.');
+      const currency = String(price.currency || '').toLowerCase();
+      // Checkout records memberships in US dollars, and the webhook only activates a payment in the recorded currency.
+      if (currency !== 'usd') return result('problem', `This price is in ${currency.toUpperCase()}. Society checkout records payments in US dollars, so members paying this price would be charged without their membership switching on. Use a USD price.`, price.unit_amount);
+      return result('ok', `Works: ${amountText(price.unit_amount, currency)} a ${expected}.`, price.unit_amount);
+    } catch (error) {
+      const problem = priceLookupProblem(error, mode);
+      if (problem.keyRejected) keyRejected = true;
+      return result('problem', problem.message);
+    }
   };
-  const entries = await Promise.all(PAID_TIERS.map(async ([tier, rank]) => [rank, { monthly: await read(tier, 'monthly'), annual: await read(tier, 'annual') }] as const));
-  const byRank = Object.fromEntries(entries) as Record<number, PriceInfo>;
-  const value = { ready: entries.every(([, info]) => info.monthly != null), byRank };
+
+  const reads = await Promise.all(PAID_TIERS.map(async ([tier, rank]) => ({ rank, monthly: await read(tier, rank, 'monthly'), annual: await read(tier, rank, 'annual') })));
+  const byRank = Object.fromEntries(reads.map(r => [r.rank, { monthly: r.monthly.amount, annual: r.annual.amount }])) as Record<number, PriceInfo>;
+
+  const webhook = String(process.env[WEBHOOK_SETTING] || '').trim();
+  const annual = reads.map(r => r.annual.check);
+  const setup: PaymentsCheck[] = [
+    {
+      kind: 'key', setting: KEY_SETTING,
+      state: keyProblem || keyRejected ? 'problem' : 'ok',
+      message: keyProblem || (keyRejected
+        ? 'Stripe did not accept this key. It may be mistyped, rolled or revoked: copy it again from Stripe → Developers → API keys.'
+        : `Set (${mode} mode).`)
+    },
+    {
+      kind: 'webhook', setting: WEBHOOK_SETTING,
+      state: webhook && !/^["'`]/.test(webhook) && webhook.startsWith('whsec_') ? 'ok' : 'problem',
+      message: !webhook
+        ? 'Not set. Checkout could still charge members, but their memberships would not switch on. Add the signing secret of your /api/society/webhook endpoint in Stripe (it starts with whsec_).'
+        : /^["'`]/.test(webhook) ? 'The value starts with a quote mark. Paste the signing secret without quotes.'
+        : !webhook.startsWith('whsec_') ? 'This is not a webhook signing secret. It must start with whsec_ (Stripe → Developers → Webhooks → your endpoint → Signing secret).'
+        : 'Set. This page cannot test it against your Stripe endpoint; Stripe’s webhook page shows any failed deliveries.'
+    },
+    ...reads.map(r => r.monthly.check),
+    // With no annual price at all, one line says the Society is monthly-only instead of three identical ones.
+    ...(annual.every(c => c.state === 'optional')
+      ? [{ kind: 'price' as const, setting: 'SOCIETY_STRIPE_PRICE_*_ANNUAL', interval: 'annual' as const, state: 'optional' as const, message: 'Not set, so memberships are monthly only.' }]
+      : annual)
+  ];
+  const value = { ready: reads.every(r => r.monthly.amount != null), byRank, setup };
   priceCache = { at: Date.now(), value };
   return value;
 }

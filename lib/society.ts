@@ -1115,6 +1115,8 @@ export async function societyState(request:Request){
       rssToken:context.kind==='paid'?String(membership.rss_token||''):''
     }:null,
     checkoutReady:prices.ready,
+    // Creator Studio's payments check (setting names and reasons, never values), for the creator and staff only.
+    ...(context.isCreator?{paymentsSetup:prices.setup}:{}),
     tiers:paidTiers,
     freeTier:tiers.find(t=>t.tierRank===0)||null,
     posts,collections,threads,live,invoices,

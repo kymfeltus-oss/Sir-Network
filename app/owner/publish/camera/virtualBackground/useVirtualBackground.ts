@@ -31,7 +31,7 @@ export function useVirtualBackground(options: Options) {
   const failedRef = useRef(false);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const [settings, setSettings] = useState<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
-  const [hasCustomImage, setHasCustomImage] = useState(false);
+  const [customImage, setCustomImage] = useState<Blob | null>(null);
   const [state, setState] = useState<VirtualBackgroundState>("off");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -42,7 +42,7 @@ export function useVirtualBackground(options: Options) {
       customImageRef.current = image;
       // The browser may have cleared the picture but kept the choice.
       settingsRef.current = saved.mode === "custom" && !image ? { ...saved, mode: DEFAULT_SETTINGS.mode } : saved;
-      setHasCustomImage(image !== null);
+      setCustomImage(image);
       setSettings(settingsRef.current);
     })();
     return restoredRef.current;
@@ -152,7 +152,7 @@ export function useVirtualBackground(options: Options) {
     try {
       const image = await prepareCustomImage(file);
       customImageRef.current = image;
-      setHasCustomImage(true);
+      setCustomImage(image);
       update({ mode: "custom" });
       engineRef.current?.update({ customImage: image });
       if (!await saveCustomImage(image)) setNotice("This browser would not save the image, so it lasts until you close this page.");
@@ -184,5 +184,5 @@ export function useVirtualBackground(options: Options) {
 
   const isPublishing = useCallback(() => engineRef.current !== null, []);
 
-  return { settings, state, notice, hasCustomImage, update, chooseImage, retry, open, close, isPublishing };
+  return { settings, state, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
 }

@@ -18,6 +18,7 @@ import {
   type DirectCameraSignal,
   type StoredCameraSignal,
 } from "@/lib/live/direct-camera";
+import { errorName, requestCameraStream, type FacingMode } from "@/app/owner/publish/camera/capture";
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
@@ -25,7 +26,7 @@ import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackgrou
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
-import VirtualBackgroundPanel, { AlignmentGuide } from "./VirtualBackgroundPanel";
+import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
 
@@ -36,37 +37,6 @@ type OwnerCameraPublisherProps = {
 };
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
-type FacingMode = "user" | "environment";
-
-function videoCaptureProfiles(facingMode: FacingMode): MediaTrackConstraints[] {
-  return [
-    {
-      facingMode: { ideal: facingMode },
-      width: { ideal: 1920, max: 1920 },
-      height: { ideal: 1080, max: 1080 },
-      frameRate: { ideal: 30, max: 30 },
-    },
-    {
-      facingMode: { ideal: facingMode },
-      width: { ideal: 1280, max: 1280 },
-      height: { ideal: 720, max: 720 },
-      frameRate: { ideal: 30, max: 30 },
-    },
-    { facingMode: { ideal: facingMode }, frameRate: { ideal: 30, max: 30 } },
-  ];
-}
-
-const AUDIO_CAPTURE_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: { ideal: true },
-  noiseSuppression: { ideal: true },
-  autoGainControl: { ideal: true },
-};
-
-function errorName(error: unknown) {
-  return error && typeof error === "object" && "name" in error && typeof error.name === "string"
-    ? error.name
-    : "UnknownError";
-}
 
 function captureErrorMessage(error: unknown) {
   const name = errorName(error);
@@ -90,20 +60,6 @@ function formatElapsed(seconds: number) {
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainder = seconds % 60;
   return `${hours > 0 ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
-}
-
-async function requestCameraStream(facingMode: FacingMode, withAudio = true) {
-  let lastError: unknown = null;
-  for (const video of videoCaptureProfiles(facingMode)) {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ video, audio: withAudio ? AUDIO_CAPTURE_CONSTRAINTS : false });
-    } catch (error) {
-      lastError = error;
-      const name = errorName(error);
-      if (name !== "OverconstrainedError" && name !== "NotFoundError") throw error;
-    }
-  }
-  throw lastError ?? new Error("Unable to open the camera and microphone.");
 }
 
 async function tuneVideoSender(
@@ -1063,7 +1019,7 @@ export default function OwnerCameraPublisher({
             settings={background.settings}
             state={background.state}
             notice={background.notice}
-            hasCustomImage={background.hasCustomImage}
+            hasCustomImage={background.customImage !== null}
             onAir={broadcastIsLive}
             onChange={background.update}
             onChooseImage={background.chooseImage}
@@ -1101,6 +1057,11 @@ export default function OwnerCameraPublisher({
               >
                 {status === "starting" ? "Starting camera…" : "Start camera"}
               </button>
+              {status === "starting" ? null : (
+                <p className="mt-3 font-body text-sm text-white/85">
+                  Background: {backgroundName(background.settings.mode)}. <Link href="/owner/background" className="text-citron underline underline-offset-4">Change</Link>
+                </p>
+              )}
             </div>
           ) : null}
 

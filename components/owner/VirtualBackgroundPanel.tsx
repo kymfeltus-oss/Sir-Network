@@ -13,6 +13,10 @@ const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }
   { mode: "custom", name: "Custom Image", detail: "Your own picture" },
 ];
 
+export function backgroundName(mode: VirtualBackgroundMode) {
+  return MODES.find((entry) => entry.mode === mode)?.name ?? "Off";
+}
+
 type Props = {
   id: string;
   settings: VirtualBackgroundSettings;
@@ -23,7 +27,8 @@ type Props = {
   onChange: (changes: Partial<VirtualBackgroundSettings>) => void;
   onChooseImage: (file: File) => Promise<void>;
   onRetry: () => void;
-  onClose: () => void;
+  /** Floats over the camera with a close button; without it the controls sit in the page. */
+  onClose?: () => void;
 };
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
@@ -34,10 +39,10 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
   const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1;
 
   return (
-    <section id={id} className={styles.panel} aria-label="Virtual background">
+    <section id={id} className={`${styles.controls} ${onClose ? styles.panel : styles.inline}`} aria-label="Virtual background">
       <header className={styles.panelHeader}>
         <h2>Virtual Background</h2>
-        <button type="button" className={styles.close} onClick={onClose} aria-label="Close virtual background"><X size={16} aria-hidden="true" /></button>
+        {onClose ? <button type="button" className={styles.close} onClick={onClose} aria-label="Close virtual background"><X size={16} aria-hidden="true" /></button> : null}
       </header>
 
       <div className={styles.modes} role="group" aria-label="Background">

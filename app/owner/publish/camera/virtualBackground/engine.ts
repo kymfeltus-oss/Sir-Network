@@ -1,6 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { VirtualBackgroundCompositor, type BackgroundPlacement } from "./compositor";
-import type { VirtualBackgroundSettings } from "./settings";
+import { STUDIO_LANDSCAPE, STUDIO_PORTRAIT, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
    the compositor puts them over the chosen background, and the canvas becomes the video track that is published.
@@ -19,8 +19,6 @@ const CURRENT_MASK_WEIGHT = 0.75;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
-const STUDIO_LANDSCAPE = "/assets/sirstudiodesktop.webp";
-const STUDIO_PORTRAIT = "/assets/sirstudiomobile.webp";
 /** Between the chair (0.50) and the wall sign (0.54) of the landscape picture, for when a portrait frame crops it. */
 const STUDIO_FOCAL_X = 0.515;
 

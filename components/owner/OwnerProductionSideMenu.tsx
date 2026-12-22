@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer } from "lucide-react";
+import { MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer, Wallpaper } from "lucide-react";
 import LogoutButton from "@/app/_sir/LogoutButton";
 
 const PRODUCTION_NAV_ITEMS = [
@@ -39,6 +39,13 @@ const PRODUCTION_NAV_ITEMS = [
     eyebrow: "Schedule",
     href: "/owner/countdown",
     icon: Timer,
+  },
+  {
+    id: "background",
+    label: "Background",
+    eyebrow: "Studio setup",
+    href: "/owner/background",
+    icon: Wallpaper,
   },
   {
     id: "camera",

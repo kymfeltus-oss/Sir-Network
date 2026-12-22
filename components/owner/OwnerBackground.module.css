@@ -1,0 +1,152 @@
+.workspace {
+  display: grid;
+  align-items: start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.stage {
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 6px;
+  background: #0a0a0c;
+}
+
+/* The whole camera frame, uncropped, at its real shape. */
+.frame {
+  position: relative;
+  width: min(100%, var(--stage-height) * var(--ratio));
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #17171a;
+  --stage-height: 44dvh;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The same picture treatment as the camera page's own preview. */
+.camera {
+  filter: saturate(1.18) contrast(1.04) brightness(1.02);
+}
+
+.prompt {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.stageFooter {
+  display: flex;
+  min-height: 2.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.25rem 0;
+  color: rgb(255 255 255 / 78%);
+  font-family: Arial, sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.stageFooter p {
+  flex: 1 1 14rem;
+}
+
+.side {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1.1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: Arial, sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.primary {
+  border: 1px solid var(--citron);
+  background: var(--citron);
+  color: #080808;
+}
+
+.primary:hover:not(:disabled) {
+  background: #f0ffc0;
+}
+
+.primary:disabled {
+  opacity: 0.8;
+}
+
+.secondary {
+  border: 1px solid rgb(255 255 255 / 25%);
+  background: transparent;
+  color: #fff;
+}
+
+.secondary:hover {
+  border-color: #fff;
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid var(--citron);
+  outline-offset: 3px;
+}
+
+.saved {
+  color: rgb(255 255 255 / 66%);
+  font-family: Arial, sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+@media (min-width: 900px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .frame {
+    --stage-height: 72dvh;
+  }
+}
+
+/* Stacked: the preview stays in view while the sliders below it are moved. */
+@media (max-width: 899px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stage {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  .frame {
+    --stage-height: 38dvh;
+  }
+}

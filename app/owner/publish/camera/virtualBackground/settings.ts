@@ -13,6 +13,9 @@ export type VirtualBackgroundSettings = {
   guide: boolean;
 };
 
+export const STUDIO_LANDSCAPE = "/assets/sirstudiodesktop.webp";
+export const STUDIO_PORTRAIT = "/assets/sirstudiomobile.webp";
+
 export const MAX_OFFSET = 0.25;
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 2.5;

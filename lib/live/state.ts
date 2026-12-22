@@ -7,7 +7,7 @@ const stateColumns = [
   "id", "is_live", "current_state", "imminent_live_started_at", "playback_url", "active_source",
   "primary_playback_url", "backup_playback_url", "primary_rtmp_ingest_url", "backup_rtmp_ingest_url",
   "camera_preview_hls_url", "publish_mode", "publish_status", "playback_status", "publish_error_message",
-  "playback_error_message", "publisher_session_id", "publisher_channel", "publisher_session_expires_at",
+  "playback_error_message", "publisher_session_id", "publisher_channel", "publisher_session_expires_at", "publisher_user_id",
   "concert_title", "headliner_name", "ticket_capacity_limit", "gates_locked", "audio_master_presets",
   "updated_at", "updated_by",
 ].join(", ");
@@ -67,6 +67,7 @@ function normalizeRow(row: StateRow): LiveStreamState {
     publisher_session_id: text(row.publisher_session_id),
     publisher_channel: text(row.publisher_channel),
     publisher_session_expires_at: numberValue(row.publisher_session_expires_at),
+    publisher_user_id: numberValue(row.publisher_user_id),
     concert_title: text(row.concert_title) ?? "SIR. NETWORK Live",
     headliner_name: text(row.headliner_name) ?? "SIR. NETWORK",
     ticket_capacity_limit: numberValue(row.ticket_capacity_limit) ?? 500,
@@ -101,7 +102,7 @@ const mutableColumns = new Set([
   "is_live", "current_state", "imminent_live_started_at", "playback_url", "active_source", "primary_playback_url",
   "backup_playback_url", "primary_rtmp_ingest_url", "backup_rtmp_ingest_url", "camera_preview_hls_url", "publish_mode",
   "publish_status", "playback_status", "publish_error_message", "playback_error_message", "publisher_session_id",
-  "publisher_channel", "publisher_session_expires_at", "concert_title", "headliner_name", "ticket_capacity_limit",
+  "publisher_channel", "publisher_session_expires_at", "publisher_user_id", "concert_title", "headliner_name", "ticket_capacity_limit",
   "gates_locked", "audio_master_presets", "updated_by",
 ]);
 

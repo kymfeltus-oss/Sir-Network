@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     return clearResponse(body.sessionId, auth.user.email);
   }
   try {
-    const result = await createPublisherSession(auth.user.email);
+    const result = await createPublisherSession(auth.user.email, auth.user.id);
     if (!result.session) {
       await logPublisherRejection("POST", 409, result.error ?? "Publisher session could not be created.", auth);
       return NextResponse.json({ error: result.error }, { status: 409 });
@@ -82,7 +82,7 @@ export async function PATCH(request: Request) {
       }
       return NextResponse.json({ ok: true, expiresAt: new Date(renewed.expiresAt).toISOString() }, { headers: { "Cache-Control": "no-store" } });
     }
-    const result = await activatePublisherSession(body.sessionId, auth.user.email);
+    const result = await activatePublisherSession(body.sessionId, auth.user.email, auth.user.id);
     if (!result.state) {
       await logPublisherRejection("PATCH", 409, result.error ?? "Publisher session is no longer active.", auth, body.sessionId);
       return NextResponse.json({ error: result.error, reason: "PUBLISHER_SESSION_NOT_ACTIVE" }, { status: 409, headers: { "Cache-Control": "no-store" } });

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { activeCameraChannel } from "@/lib/live/broadcast";
+import { societyLiveAccess, societyRequiredBody } from "@/lib/live/society-gate";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const gate = await societyLiveAccess(request);
+    if (!gate.allowed) return NextResponse.json(societyRequiredBody(gate), { status: 403, headers: { "Cache-Control": "no-store" } });
     const channel = await activeCameraChannel();
     return NextResponse.json({ active: Boolean(channel), channel }, { headers: { "Cache-Control": "no-store" } });
   } catch {

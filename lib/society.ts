@@ -1063,8 +1063,11 @@ export async function societyLiveState(request:Request,user:UserRow|null,society
 
 export async function setSocietyLiveGate(user:UserRow,minTierRank:number){
   if(!Number.isInteger(minTierRank)||minTierRank<0||minTierRank>3) throw new ApiError('Invalid Live tier.',400);
+  const previous=await dbGet<{min_tier_rank:number}>('SELECT min_tier_rank FROM society_live_gate WHERE id=?',['current']);
+  if(Number(previous?.min_tier_rank ?? 0)===minTierRank) return {minTierRank};
   await dbRun('INSERT INTO society_live_gate(id,min_tier_rank,updated_by,updated) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET min_tier_rank=excluded.min_tier_rank,updated_by=excluded.updated_by,updated=excluded.updated',['current',minTierRank,user.id,now()]);
-  const society=await defaultSociety(); await notifyEligibleMembers(society.id,user.id,minTierRank,'society_live',0); return {minTierRank};
+  if(minTierRank>0){const society=await defaultSociety(); await notifyEligibleMembers(society.id,user.id,minTierRank,'society_live',0);}
+  return {minTierRank};
 }
 
 export function tierForRank(rank:number):SocietyTier { return rank>=99?'admin':rank>=3?'founder':rank>=2?'premier':rank>=1?'socialite':'visitor'; }

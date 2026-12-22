@@ -58,7 +58,7 @@ export type LiveFeed = {
 /* `loaded` turns true with the first snapshot read from the server (and back to false while disabled). Until then
    `feed` is EMPTY_FEED, so consumers must not treat it as the room's history: gifts and reactions already in the
    first real snapshot happened before this viewer arrived and are marked seen, never replayed. */
-export type LiveFeedState = { feed: LiveFeed; loaded: boolean; loading: boolean; error: string; refresh: () => Promise<void> };
+export type LiveFeedState = { feed: LiveFeed; loaded: boolean; loading: boolean; error: string; locked: { minTierRank: number } | null; refresh: () => Promise<void> };
 
 const EMPTY_FEED: LiveFeed = {
   live: false,
@@ -190,12 +190,14 @@ export function useLiveFeed(enabled = true): LiveFeedState {
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState<{ minTierRank: number } | null>(null);
 
   const refresh = useCallback(async () => {
     if (!enabled) {
       setFeed(EMPTY_FEED);
       setLoaded(false);
       setError('');
+      setLocked(null);
       return;
     }
     setLoading(true);
@@ -206,6 +208,14 @@ export function useLiveFeed(enabled = true): LiveFeedState {
         throw new Error(body.error || body.detail || `Live feed unavailable (HTTP ${response.status}).`);
       }
       const body = await response.json() as Record<string, unknown>;
+      if (body.locked === true && body.code === 'SOCIETY_REQUIRED') {
+        setLocked({ minTierRank: Number.isInteger(Number(body.minTierRank)) ? Number(body.minTierRank) : 1 });
+        setFeed(EMPTY_FEED);
+        setLoaded(false);
+        setError('');
+        return;
+      }
+      setLocked(null);
       setFeed(normalizeFeed(body));
       setLoaded(true);
       setError('');
@@ -239,5 +249,5 @@ export function useLiveFeed(enabled = true): LiveFeedState {
     };
   }, [refresh]);
 
-  return { feed, loaded, loading, error, refresh };
+  return { feed, loaded, loading, error, locked, refresh };
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { currentUser } from "@/lib/auth";
 import { dbAll, dbRun, type DbRow } from "@/lib/db";
 import { DIAGNOSTICS_TARGET, PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
@@ -221,7 +222,7 @@ export async function switchFeed(source: "primary" | "backup", actor: string): P
   return { ok: true, state: next, message: `Active feed switched to ${source}.` };
 }
 
-export async function createPublisherSession(actor: string): Promise<{ session: OwnerPublisherSession | null; state: LiveStreamState; error: string | null }> {
+export async function createPublisherSession(actor: string, actorUserId: number): Promise<{ session: OwnerPublisherSession | null; state: LiveStreamState; error: string | null }> {
   // A phone can reopen the publisher after a tab was suspended. Force the lease check here so an expired
   // browser-camera broadcast is ended before the new owner session is issued. Active external broadcasts still
   // remain protected by the is_live guard below.
@@ -239,17 +240,18 @@ export async function createPublisherSession(actor: string): Promise<{ session: 
     publisher_session_id: sessionId,
     publisher_channel: channel,
     publisher_session_expires_at: expiresAt,
+    publisher_user_id: actorUserId,
     updated_by: actor,
   });
   return { session: { sessionId, channel, expiresAt: new Date(expiresAt).toISOString() }, state: next, error: null };
 }
 
-export async function activatePublisherSession(sessionId: string, actor: string): Promise<{ state: LiveStreamState | null; error: string | null }> {
+export async function activatePublisherSession(sessionId: string, actor: string, actorUserId: number): Promise<{ state: LiveStreamState | null; error: string | null }> {
   const state = await ensureLiveState();
   if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) {
     return { state: null, error: "Publisher session is no longer active." };
   }
-  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, publisher_session_expires_at: Date.now() + PUBLISHER_LEASE_MS, updated_by: actor }), error: null };
+  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, publisher_session_expires_at: Date.now() + PUBLISHER_LEASE_MS, publisher_user_id: actorUserId, updated_by: actor }), error: null };
 }
 
 /* The camera page's heartbeat. Extends the lease of a session that is still current; a lapsed lease is final
@@ -276,6 +278,7 @@ export async function clearPublisherSession(sessionId: string | null, actor: str
     publisher_session_id: null,
     publisher_channel: null,
     publisher_session_expires_at: null,
+    publisher_user_id: null,
     publish_mode: "none",
     publish_status: "offline",
     publish_error_message: null,
@@ -315,6 +318,21 @@ export async function activeCameraChannel(): Promise<string | null> {
 
 export async function isCurrentPublisherSession(sessionId: string, channel: string): Promise<boolean> {
   return publisherSessionIn(await ensureLiveState(), sessionId, channel);
+}
+
+/** A client-provided session id is only useful after it is tied to the authenticated publisher account. */
+export async function isVerifiedPublisherSession(request: Request, sessionId: string, channel: string): Promise<boolean> {
+  const user = await currentUser(request);
+  if (!user || !sessionId || !channel) return false;
+  const state = await ensureLiveState();
+  return Boolean(
+    state.publish_mode === "browser_camera"
+      && state.publisher_session_id === sessionId
+      && state.publisher_channel === channel
+      && state.publisher_session_expires_at
+      && state.publisher_session_expires_at > Date.now()
+      && state.publisher_user_id === Number(user.id),
+  );
 }
 
 export async function storeSignal(id: string, channel: string, senderId: string, targetId: string | null, payload: unknown): Promise<void> {

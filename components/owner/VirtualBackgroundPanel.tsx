@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { MAX_OFFSET, MAX_ZOOM, MIN_ZOOM, usesPicture, type VirtualBackgroundMode, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import type { VirtualBackgroundState } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import styles from "./VirtualBackground.module.css";
+import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 
 const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }> = [
   { mode: "off", name: "Off", detail: "Raw camera" },
@@ -30,14 +31,17 @@ type Props = {
   onChooseImage: (file: File) => Promise<void>;
   onCenter: () => void;
   onRetry: () => void;
+  onSocietySelected?: () => void;
+  showAudience?: boolean;
   /** Floats over the camera with a close button; without it the controls sit in the page. */
   onClose?: () => void;
 };
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
 
-export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, onClose }: Props) {
+export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, onSocietySelected, showAudience = true, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [societyGateRequest, setSocietyGateRequest] = useState(0);
   const hasPicture = usesPicture(settings.mode);
   const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1 && settings.personX === 0.5;
 
@@ -57,7 +61,14 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             aria-pressed={settings.mode === mode}
             onClick={() => {
               if (mode === "custom" && !hasCustomImage) fileRef.current?.click();
-              else onChange({ mode });
+              else {
+                const changingToSociety = mode === "society" && settings.mode !== "society";
+                onChange({ mode });
+                if (changingToSociety) {
+                  setSocietyGateRequest((value) => value + 1);
+                  onSocietySelected?.();
+                }
+              }
             }}
           >
             <strong>{name}</strong>
@@ -78,6 +89,8 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
         }}
       />
       {settings.mode === "custom" ? <button type="button" className={styles.textButton} onClick={() => fileRef.current?.click()}>Replace image</button> : null}
+
+      {showAudience ? <SocietyLiveGateSelector requestRank={2} requestKey={societyGateRequest} /> : null}
 
       <div role="status">
         {state === "loading" ? <p className={styles.notice}>Loading the background…</p> : null}

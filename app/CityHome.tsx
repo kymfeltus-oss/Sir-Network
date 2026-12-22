@@ -13,12 +13,18 @@ import styles from './EntryShell.module.css';
 
 type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number };
 type Channel = { id: number; name: string; handle: string; bio?: string; category?: string; followers?: number };
-type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string; playback_url?: string; poster_url?: string; source_type?: string };
+type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string; playback_url?: string; poster_url?: string; source_type?: string; locked?: boolean; minTierRank?: number };
 
 function isSpotlight(value: unknown): value is Spotlight {
   if (!value || typeof value !== 'object') return false;
   const mode = (value as Record<string, unknown>).mode;
   return mode === 'live' || mode === 'catalog' || mode === 'offline' || mode === 'unavailable';
+}
+
+function societyLiveLabel(rank: number | undefined) {
+  if ((rank ?? 2) >= 3) return "SIR Society Live: Founding Socialite Members Only";
+  if (rank === 1) return "SIR Society Live: Paid Socialite Members Only";
+  return "SIR Society Live: Premier and Founding Members Only";
 }
 
 const socialViews = new Set(['feed', 'people', 'activity', 'messages', 'stories', 'highlights', 'reels', 'circles', 'drafts', 'scheduling', 'polls']);
@@ -140,9 +146,10 @@ export default function CityHome() {
   }, []);
 
   const onAir = spotlight?.mode === 'live';
+  const liveLocked = Boolean(spotlight?.locked && onAir);
   const featuredVideo = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
-  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : onAir ? 'ON AIR' : featuredVideo ? 'FEATURED VIDEO' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
-  const liveCopy = !spotlight ? 'Checking the live room…' : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : featuredVideo ? 'The live room is standing by. Playing a featured video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
+  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : liveLocked ? 'SOCIETY LIVE / MEMBERS ONLY' : onAir ? 'ON AIR' : featuredVideo ? 'FEATURED VIDEO' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
+  const liveCopy = !spotlight ? 'Checking the live room…' : liveLocked ? societyLiveLabel(spotlight.minTierRank) : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : featuredVideo ? 'The live room is standing by. Playing a featured video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
   const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
 
@@ -212,7 +219,10 @@ export default function CityHome() {
             </div>
             <aside className={styles.liveScreen} aria-live="polite">
               <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
-              {featuredVideo ? <div className={styles.liveFrame} aria-label={`Featured video: ${spotlight?.title || 'SIR. NETWORK'}`}>
+              {liveLocked ? <Link className={styles.liveFrame} href="/society" aria-label="Open SIR Society for live access">
+                <span className={styles.livePlaceholder}><span><strong>{societyLiveLabel(spotlight?.minTierRank)}</strong><span>Join SIR Society to enter this broadcast.</span></span></span>
+                <span className={styles.liveMode}>SOCIETY LIVE</span>
+              </Link> : featuredVideo ? <div className={styles.liveFrame} aria-label={`Featured video: ${spotlight?.title || 'SIR. NETWORK'}`}>
                 <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Featured video'} />
               </div> : <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
                 <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>

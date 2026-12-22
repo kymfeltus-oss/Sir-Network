@@ -4,6 +4,7 @@ import { recordLiveReaction } from "@/lib/live/engagement";
 import { getActiveLiveSession } from "@/lib/live/session";
 import { recentLiveReactions } from "@/lib/live/engagement";
 import { LiveSessionError } from "@/lib/live/session";
+import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,8 @@ export async function GET(request: Request) {
     const sessionId = url.searchParams.get("sessionId")?.trim() || session?.id || "";
     const since = Number(url.searchParams.get("sinceMs") || 0);
     if (!session || sessionId !== session.id) return NextResponse.json({ sessionId: null, reactions: [] }, { headers: { "Cache-Control": "no-store" } });
+    const gate = await societyLiveAccess(request);
+    if (!gate.allowed) return NextResponse.json({ ...societyLockedBody(gate), isLive: true, active: true, status: "LIVE" }, { headers: { "Cache-Control": "no-store" } });
     if (!Number.isFinite(since) || since < 0) return NextResponse.json({ error: "sinceMs must be a non-negative number." }, { status: 400 });
     return NextResponse.json({ sessionId, reactions: await recentLiveReactions(sessionId, since) }, { headers: { "Cache-Control": "no-store" } });
   } catch {

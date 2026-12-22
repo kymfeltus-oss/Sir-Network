@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 if (process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL) {
   throw new Error('Social SQLite contract tests refuse a configured PostgreSQL URL. Use a disposable local database only.');
@@ -79,7 +79,8 @@ async function startLocalServer() {
   const command = win ? `""${process.execPath}" "${nextBin}" start --hostname 127.0.0.1 --port ${port}"` : '';
   server = spawn(win ? (process.env.ComSpec || 'cmd.exe') : process.execPath, win ? ['/d', '/c', command] : [nextBin, 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
     cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_DB: dbPath, DATABASE_URL: undefined, DATABASE_URL_DATABASE_URL: undefined, DATABASE_URL_POSTGRES_URL: undefined, POSTGRES_URL: undefined, VERCEL: undefined, VERCEL_ENV: undefined },
+    // Keep Next's .env.local deployment URL from replacing the disposable SQLite database in this contract test.
+    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_DB: dbPath, DATABASE_URL: '', DATABASE_URL_DATABASE_URL: '', DATABASE_URL_POSTGRES_URL: '', POSTGRES_URL: '', VERCEL: '', VERCEL_ENV: '' },
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
     windowsVerbatimArguments: win
@@ -98,7 +99,9 @@ async function startLocalServer() {
 
 async function stopLocalServer() {
   if (!server || server.killed) return;
+  const pid = server.pid;
   server.kill();
+  if (process.platform === 'win32' && pid) spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'taskkill', '/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   server.stderr?.destroy();
   await new Promise(resolve => setTimeout(resolve, 300));
 }

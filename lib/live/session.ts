@@ -208,6 +208,24 @@ export async function isActiveGuestMediaChannel(channel: string) {
   return Boolean(row);
 }
 
+/** Used only by the invite page so an unadmitted signed-in guest can keep polling for admission. */
+export async function isCurrentGuestParticipant(userId: number, sessionId: string) {
+  const row = await dbGet<{ id: string }>(
+    "SELECT p.id FROM live_session_participants p JOIN live_sessions s ON s.id=p.session_id WHERE p.user_id=? AND p.session_id=? AND p.role=? AND p.status IN (?,?,?) AND s.status IN (?,?,?) LIMIT 1",
+    [userId, sessionId, "guest", "requested", "admitted", "connected", "starting", "live", "ending"],
+  );
+  return Boolean(row);
+}
+
+/** The guest publisher may reconcile viewers, but only from its own admitted participant record and channel. */
+export async function isVerifiedGuestPublisher(userId: number, sessionId: string, channel: string) {
+  const row = await dbGet<{ id: string }>(
+    "SELECT p.id FROM live_session_participants p JOIN live_sessions s ON s.id=p.session_id WHERE p.user_id=? AND p.session_id=? AND p.role=? AND p.media_channel=? AND p.status IN (?,?) AND s.status IN (?,?) LIMIT 1",
+    [userId, sessionId, "guest", channel, "admitted", "connected", "starting", "live"],
+  );
+  return Boolean(row);
+}
+
 export async function publishLiveEvent(sessionId: string, type: string, actorUserId: number | null, participantId: string | null, payload: Record<string, unknown> = {}) {
   const id = randomUUID();
   await dbRun(
@@ -392,7 +410,7 @@ export async function endLapsedBrowserCameraBroadcast(force = false): Promise<vo
   const wasLive = state.is_live;
   await dbRun(
     `UPDATE live_stream_state SET is_live=?,current_state=?,active_source=?,playback_url=NULL,playback_status=?,publish_mode=?,publish_status=?,
-       publish_error_message=?,publisher_session_id=NULL,publisher_channel=NULL,publisher_session_expires_at=NULL,updated_at=?
+       publish_error_message=?,publisher_session_id=NULL,publisher_channel=NULL,publisher_session_expires_at=NULL,publisher_user_id=NULL,updated_at=?
      WHERE id=? AND publisher_session_id=? AND (publisher_session_expires_at IS NULL OR publisher_session_expires_at<=?)`,
     [
       hasConfiguredProductionDatabase() ? false : 0, "offline", "offline", "unconfigured", "none", "offline",

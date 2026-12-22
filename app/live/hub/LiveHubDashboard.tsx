@@ -83,6 +83,8 @@ export default function LiveHubDashboard() {
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('checking');
+  const [liveLocked, setLiveLocked] = useState(false);
+  const [liveGateRank, setLiveGateRank] = useState(2);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
@@ -91,7 +93,7 @@ export default function LiveHubDashboard() {
     setRefreshing(true);
     const [catalogResult, statusResult] = await Promise.allSettled([
       readJson<{ items?: CatalogVideo[] }>('/api/live/catalog', 'The catalog request failed'),
-      readJson<{ isLive?: boolean }>('/api/stream/status', 'The live status request failed'),
+      readJson<{ isLive?: boolean; locked?: boolean; minTierRank?: number }>('/api/stream/status', 'The live status request failed'),
     ]);
     if (catalogResult.status === 'fulfilled') {
       if (Array.isArray(catalogResult.value.items)) {
@@ -107,6 +109,8 @@ export default function LiveHubDashboard() {
     }
     if (statusResult.status === 'fulfilled' && typeof statusResult.value.isLive === 'boolean') {
       setLiveStatus(statusResult.value.isLive ? 'live' : 'standby');
+      setLiveLocked(statusResult.value.isLive === true && statusResult.value.locked === true);
+      if (typeof statusResult.value.minTierRank === 'number') setLiveGateRank(statusResult.value.minTierRank);
     }
     setRefreshing(false);
   }, []);
@@ -138,7 +142,8 @@ export default function LiveHubDashboard() {
     return Array.from(groups, ([label, items]) => ({ label, key: slug(label), items }));
   }, [filteredCatalog]);
 
-  const statusText = liveStatus === 'live' ? 'Live now' : liveStatus === 'standby' ? 'Standby · replays available anytime' : liveStatus === 'unknown' ? 'Live status unavailable' : 'Checking live status…';
+  const societyLabel = liveGateRank >= 3 ? 'SIR Society Live: Founding Socialite Members Only' : liveGateRank === 1 ? 'SIR Society Live: Paid Socialite Members Only' : 'SIR Society Live: Premier and Founding Members Only';
+  const statusText = liveLocked ? 'Society Live · members only' : liveStatus === 'live' ? 'Live now' : liveStatus === 'standby' ? 'Standby · replays available anytime' : liveStatus === 'unknown' ? 'Live status unavailable' : 'Checking live status…';
   const countText = catalog === null ? catalogError ? 'Unavailable' : 'Loading' : query || categoryFilter !== 'all' ? `${filteredCatalog.length} of ${catalog.length} published` : `${catalog.length} published`;
   const retryButton = <button className={styles.retryButton} type="button" onClick={() => void load()} disabled={refreshing}><RotateCw size={13} aria-hidden="true" /> {refreshing ? 'Retrying…' : 'Retry'}</button>;
   const clearFilters = () => { setQuery(''); setCategoryFilter('all'); setSortMode('newest'); };
@@ -157,7 +162,8 @@ export default function LiveHubDashboard() {
           <span className={styles.eyebrow}>REPLAY DASHBOARD</span>
           <h1 id="live-hub-title">The city, <em>on demand</em><span className="sir-dot">.</span></h1>
           <p>Find a previous stream, revisit a conversation, or jump into the room when we are live.</p>
-          <div className={styles.heroActions}><Link className={styles.primaryButton} href="/live/stream">{liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><span aria-hidden="true" />{statusText}</span></div>
+          <div className={styles.heroActions}><Link className={styles.primaryButton} href={liveLocked ? '/society' : '/live/stream'}>{liveLocked ? 'Open SIR Society' : liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'} <ArrowUpRight size={16} aria-hidden="true" /></Link><span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><span aria-hidden="true" />{statusText}</span></div>
+          {liveLocked ? <Link className={styles.lockedCard} href="/society"><strong>{societyLabel}</strong><span>Membership unlocks the live broadcast.</span></Link> : null}
           <div className={styles.heroTags} aria-label="Live Hub features"><span>LIVE WHEN IT HAPPENS</span><span>REPLAY ANYTIME</span><span>SEARCH + SORT</span></div>
         </div>
         <div className={styles.heroArt}>

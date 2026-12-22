@@ -27,6 +27,10 @@
 .statusLive span { background: #ff4168; box-shadow: 0 0 0 5px rgb(255 65 104 / 15%); }
 .heroTags { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 25px; color: rgb(255 255 255 / 55%); font-size: 9px; font-weight: 900; letter-spacing: .11em; }
 .heroTags span::before { content: '✦'; margin-right: 6px; color: var(--citron); }
+.lockedCard { display: grid; gap: 5px; max-width: 520px; margin-top: 18px; padding: 14px 16px; border-left: 3px solid var(--rose); background: rgb(255 65 104 / 10%); color: var(--paper); text-decoration: none; }
+.lockedCard strong { color: var(--citron); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.lockedCard span { color: rgb(255 255 255 / 65%); font-size: 12px; }
+.lockedCard:hover, .lockedCard:focus-visible { outline: 2px solid var(--citron); outline-offset: 3px; }
 .heroArt { position: relative; min-height: 350px; overflow: hidden; border: 1px solid rgb(255 255 255 / 25%); background: radial-gradient(circle at 50% 32%, rgb(216 250 130 / 23%), transparent 17%), linear-gradient(145deg, #29242a, #09090b 68%); box-shadow: 0 18px 44px rgb(0 0 0 / 42%), 0 0 34px rgb(255 65 104 / 12%); transform: rotate(1.5deg); }
 .heroArt::after { position: absolute; inset: 0; content: ''; pointer-events: none; background: linear-gradient(180deg, transparent 45%, #000d 100%), linear-gradient(90deg, rgb(255 65 104 / 15%), transparent 42%); }
 .heroArtFrame { position: absolute; inset: 19px 19px 28px; overflow: hidden; border: 1px solid rgb(216 250 130 / 50%); background: #000; box-shadow: 0 0 0 5px rgb(0 0 0 / 48%), 0 0 26px rgb(216 250 130 / 18%); }

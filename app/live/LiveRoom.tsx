@@ -16,16 +16,20 @@ import LiveOverlay from "./overlay/LiveOverlay";
 import { useCoinCheckoutReturn } from "./overlay/useCoinCheckoutReturn";
 import { useLiveFeed } from "./overlay/useLiveFeed";
 import StreamerPov from "./StreamerPov";
+import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
 import { StreamBackdrop, useStreamOrientation } from "./streamStage";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
 
-type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string };
+type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string; locked?: boolean; code?: string; minTierRank?: number; requiredTier?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
 type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null };
 
-function errorText(response: Response, message: string) { return response.json().catch(() => ({})).then((body: { error?: string; detail?: string }) => body.error || body.detail || `${message} (${response.status}).`); }
+async function errorInfo(response: Response, message: string) {
+  const body = await response.json().catch(() => ({})) as { error?: string; detail?: string; code?: string; minTierRank?: number };
+  return { message: body.error || body.detail || `${message} (${response.status}).`, code: body.code, minTierRank: body.minTierRank };
+}
 
 /* After a failed status or source lookup, try again soon instead of waiting for the next 30-second refresh. */
 const LOAD_RETRY_MS = 5_000;
@@ -40,6 +44,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const heroStageRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLElement>(null);
   const [state, setState] = useState<LiveState | null>(null);
+  const [locked, setLocked] = useState<{ minTierRank: number } | null>(null);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [cameraChannel, setCameraChannel] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -65,7 +70,10 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     let next: LiveState;
     try {
       const response = await fetch("/api/stream/status", { cache: "no-store", credentials: "include" });
-      if (!response.ok) throw new Error(await errorText(response, "Live state unavailable"));
+      if (!response.ok) {
+        const detail = await errorInfo(response, "Live state unavailable");
+        throw new Error(detail.message);
+      }
       next = await response.json() as LiveState;
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Live state unavailable.");
@@ -73,22 +81,38 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       return;
     }
     setState(next);
+    if (next.locked && next.code === "SOCIETY_REQUIRED") {
+      setLocked({ minTierRank: next.minTierRank ?? 1 });
+      setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+      return;
+    }
+    setLocked(null);
     if (!next.isLive) {
       setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
       return;
     }
     const [production, source] = await Promise.allSettled([
       fetch("/api/live/production", { cache: "no-store" }).then(async (response) => {
-        if (!response.ok) throw new Error(await errorText(response, "Live graphics unavailable"));
+        if (!response.ok) throw new Error((await errorInfo(response, "Live graphics unavailable")).message);
         return (await response.json()) as ProductionGraphicsResponse;
       }),
       next.publishMode === "browser_camera"
         ? fetch("/api/stream/direct-camera", { cache: "no-store" }).then(async (response) => {
-          if (!response.ok) throw new Error(await errorText(response, "Live camera lookup failed"));
+          if (!response.ok) {
+            const detail = await errorInfo(response, "Live camera lookup failed");
+            const error = new Error(detail.message) as Error & { code?: string; minTierRank?: number };
+            error.code = detail.code; error.minTierRank = detail.minTierRank;
+            throw error;
+          }
           return { cameraChannel: (await response.json() as { channel?: string | null }).channel ?? null, playbackUrl: null };
         })
         : fetch("/api/stream/manifest?experience=main_stage", { cache: "no-store" }).then(async (response) => {
-          if (!response.ok) throw new Error(await errorText(response, "Live playback lookup failed"));
+          if (!response.ok) {
+            const detail = await errorInfo(response, "Live playback lookup failed");
+            const error = new Error(detail.message) as Error & { code?: string; minTierRank?: number };
+            error.code = detail.code; error.minTierRank = detail.minTierRank;
+            throw error;
+          }
           return { cameraChannel: null, playbackUrl: (await response.json() as { playbackUrl?: string | null }).playbackUrl ?? null };
         }),
     ]);
@@ -99,16 +123,29 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       setCameraChannel(source.value.cameraChannel); setPlaybackUrl(source.value.playbackUrl); setLoadError("");
     } else {
       setCameraChannel(null); setPlaybackUrl(null);
-      setLoadError(source.reason instanceof Error ? source.reason.message : "Live video source unavailable.");
-      retryTimerRef.current = window.setTimeout(() => void load(), LOAD_RETRY_MS);
+      if (source.reason?.code === "SOCIETY_REQUIRED") {
+        setLocked({ minTierRank: source.reason.minTierRank ?? 1 });
+        setLoadError("");
+      } else {
+        setLoadError(source.reason instanceof Error ? source.reason.message : "Live video source unavailable.");
+        retryTimerRef.current = window.setTimeout(() => void load(), LOAD_RETRY_MS);
+      }
     }
   }, []);
 
+  const live = Boolean(state?.isLive);
+
   useEffect(() => {
-    void load();
-    const id = window.setInterval(() => void load(), 30000);
-    return () => { window.clearInterval(id); window.clearTimeout(retryTimerRef.current); };
-  }, [load]);
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      if (cancelled) return;
+      await load();
+      if (!cancelled) timer = window.setTimeout(() => void poll(), locked || live ? 5_000 : 30_000);
+    };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); window.clearTimeout(retryTimerRef.current); };
+  }, [load, live, locked]);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,19 +159,24 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     return () => { cancelled = true; window.clearInterval(id); };
   }, []);
 
-  const live = Boolean(state?.isLive);
   const streamerPovOpen = streamerPovAllowed && searchParams.get("mode") === "streamer";
+  const mediaLive = live && !locked;
   // One feed for the room: the overlay renders it and the room checks it against the status read above.
   // Streamer POV reads its own feed, so the room does not poll a second copy while it is open.
-  const feedState = useLiveFeed(live && !streamerPovOpen);
-  const orientation = useStreamOrientation(stageRef, live && !streamerPovOpen);
+  const feedState = useLiveFeed(mediaLive && !streamerPovOpen);
+  const orientation = useStreamOrientation(stageRef, mediaLive && !streamerPovOpen);
   const feedSaysOffAir = feedState.loaded && !feedState.feed.live;
+  useEffect(() => {
+    if (!feedState.locked) return;
+    setLocked({ minTierRank: feedState.locked.minTierRank });
+    setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+  }, [feedState.locked]);
   useEffect(() => {
     // The live session ended (or failed) while status still said live: re-read status now so the video, ON AIR badge
     // and overlay leave together, instead of the overlay vanishing up to 30 seconds before the player. Runs once per
     // transition, so a status read that still says live cannot loop.
-    if (live && feedSaysOffAir) void load();
-  }, [feedSaysOffAir, live, load]);
+    if (mediaLive && feedSaysOffAir) void load();
+  }, [feedSaysOffAir, load, mediaLive]);
   // Graphics carry their server-side expiry; drop each one on time between status reads.
   useEffect(() => {
     const expiries = graphics.map((graphic) => Date.parse(graphic.expiresAt ?? "")).filter(Number.isFinite);
@@ -143,7 +185,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     return () => window.clearTimeout(timer);
   }, [graphics]);
   useEffect(() => {
-    if (!live) { setViewerCount(null); return; }
+    if (!mediaLive) { setViewerCount(null); return; }
     const randomHex = (length: number) => { let value = ""; while (value.length < length) value += Math.random().toString(16).slice(2); return value.slice(0, length); };
     const viewerIdRef = { current: typeof window.crypto?.randomUUID === "function" ? window.crypto.randomUUID() : `${randomHex(8)}-${randomHex(4)}-${randomHex(4)}-${randomHex(4)}-${randomHex(12)}` };
     let leaving = false;
@@ -170,10 +212,10 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     const leave = () => { void heartbeat(true); };
     window.addEventListener("pagehide", leave);
     return () => { if (heartbeatTimer !== undefined) window.clearTimeout(heartbeatTimer); window.removeEventListener("pagehide", leave); void heartbeat(true); };
-  }, [live]);
+  }, [mediaLive]);
 
   useEffect(() => {
-    if (!live) { setGuest(null); setHostHandle(null); return; }
+    if (!mediaLive) { setGuest(null); setHostHandle(null); return; }
     let cancelled = false;
     let timer: number | undefined;
     let inFlight = false;
@@ -199,7 +241,9 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     };
     void loadGuest();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [live]);
+  }, [mediaLive]);
+
+  if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
 
   const requestedCatalogId = Number(searchParams.get("catalog"));
   const queryCatalog = Number.isSafeInteger(requestedCatalogId) && requestedCatalogId > 0 ? catalogVideos.find((video) => video.id === requestedCatalogId) : undefined;

@@ -28,6 +28,7 @@ import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
+import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
 
@@ -177,6 +178,7 @@ export default function OwnerCameraPublisher({
   const [hostChatMessage, setHostChatMessage] = useState("");
   const [giftDrawerOpen, setGiftDrawerOpen] = useState(false);
   const [backgroundPanelOpen, setBackgroundPanelOpen] = useState(false);
+  const [societyGateRequest, setSocietyGateRequest] = useState(0);
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -788,7 +790,8 @@ export default function OwnerCameraPublisher({
           log("signal-poll-status", { status: response.status });
         }
         if (response.ok) {
-          const data = (await response.json()) as { signals?: StoredCameraSignal[] };
+          const data = (await response.json()) as { signals?: StoredCameraSignal[]; revokedViewerIds?: string[] };
+          for (const viewerId of data.revokedViewerIds ?? []) closePeer(viewerId, "society-access-revoked");
           // Accept the whole batch first so the stale viewer-ready check compares against the newest signal.
           const fresh = (data.signals ?? []).filter((signal) => cursor.accept(signal));
           for (const signal of fresh) {
@@ -807,7 +810,7 @@ export default function OwnerCameraPublisher({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [handleSignal, liveChannel, log, sessionId, signalingActive]);
+  }, [closePeer, handleSignal, liveChannel, log, sessionId, signalingActive]);
 
   // iOS pauses camera capture in background tabs; record it so a frozen feed can be explained.
   useEffect(() => {
@@ -1044,19 +1047,24 @@ export default function OwnerCameraPublisher({
         </div>
 
         {backgroundPanelOpen ? (
-          <VirtualBackgroundPanel
-            id="virtual-background-panel"
-            settings={background.settings}
-            state={background.state}
-            notice={background.notice}
-            hasCustomImage={background.customImage !== null}
-            onAir={broadcastIsLive}
-            onChange={background.update}
-            onChooseImage={background.chooseImage}
-            onCenter={background.centerPerson}
-            onRetry={background.retry}
-            onClose={() => setBackgroundPanelOpen(false)}
-          />
+          <>
+            <VirtualBackgroundPanel
+              id="virtual-background-panel"
+              settings={background.settings}
+              state={background.state}
+              notice={background.notice}
+              hasCustomImage={background.customImage !== null}
+              onAir={broadcastIsLive}
+              onChange={background.update}
+              onChooseImage={background.chooseImage}
+              onCenter={background.centerPerson}
+              onRetry={background.retry}
+              onSocietySelected={() => setSocietyGateRequest((value) => value + 1)}
+              showAudience={false}
+              onClose={() => setBackgroundPanelOpen(false)}
+            />
+            <SocietyLiveGateSelector requestRank={2} requestKey={societyGateRequest} />
+          </>
         ) : background.state === "failed" && background.notice ? (
           <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}</p>
         ) : null}

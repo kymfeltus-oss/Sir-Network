@@ -2,11 +2,18 @@ import { NextResponse } from "next/server";
 import { databaseMode } from "@/lib/db";
 import { activeViewerCount } from "@/lib/live/presence";
 import { getLiveSessionSnapshot } from "@/lib/live/session";
+import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
+import { ensureLiveState } from "@/lib/live/state";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const liveState = await ensureLiveState();
+    const gate = await societyLiveAccess(request);
+    if (liveState.is_live && !gate.allowed) {
+      return NextResponse.json({ ...societyLockedBody(gate), isLive: true, active: true, status: "LIVE" }, { headers: { "Cache-Control": "no-store" } });
+    }
     // Postgres snapshots include presence in their single viewer query. Keep the old fallback
     // only for SQLite, where the compact aggregate is not used.
     const presence = databaseMode() === "postgres" ? null : await activeViewerCount();

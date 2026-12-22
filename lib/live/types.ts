@@ -26,6 +26,7 @@ export type LiveStreamState = {
   publisher_session_id: string | null;
   publisher_channel: string | null;
   publisher_session_expires_at: number | null;
+  publisher_user_id: number | null;
   concert_title: string;
   headliner_name: string;
   ticket_capacity_limit: number;

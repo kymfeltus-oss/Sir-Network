@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { readLiveEvents } from "@/lib/live/session";
 import { readLiveFeed } from "@/lib/monetization/feed";
+import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
+import { ensureLiveState } from "@/lib/live/state";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +17,20 @@ export async function GET(request: Request) {
   const after = afterParam === null ? null : Number(afterParam);
   if (after !== null && (!Number.isFinite(after) || after < 0)) return NextResponse.json({ error: "after must be a non-negative number." }, { status: 400 });
   try {
+    const liveState = await ensureLiveState();
+    const gate = await societyLiveAccess(request);
+    if (liveState.is_live && !gate.allowed) {
+      const serverTime = Date.now();
+      return NextResponse.json({
+        ...societyLockedBody(gate),
+        live: true,
+        isLive: true,
+        active: true,
+        status: "LIVE",
+        serverTime,
+        fetchedAt: serverTime,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
     const feed = await readLiveFeed();
     const events = after !== null && feed.sessionId ? await readLiveEvents(feed.sessionId, after) : [];
     const lastEvent = events.at(-1);

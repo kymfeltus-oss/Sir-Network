@@ -1,10 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer, Wallpaper } from "lucide-react";
+import { Compass, MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer, Wallpaper } from "lucide-react";
 import LogoutButton from "@/app/_sir/LogoutButton";
 
 const PRODUCTION_NAV_ITEMS = [
+  {
+    id: "discover",
+    label: "Discover",
+    eyebrow: "Back to the site",
+    href: "/",
+    icon: Compass,
+  },
   {
     id: "admin",
     label: "Admin",
@@ -64,7 +71,7 @@ const PRODUCTION_NAV_ITEMS = [
 ] as const;
 
 type OwnerProductionSideMenuProps = {
-  active: (typeof PRODUCTION_NAV_ITEMS)[number]["id"];
+  active: Exclude<(typeof PRODUCTION_NAV_ITEMS)[number]["id"], "discover">;
 };
 
 export default function OwnerProductionSideMenu({ active }: OwnerProductionSideMenuProps) {

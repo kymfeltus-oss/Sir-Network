@@ -12,6 +12,8 @@ export type VirtualBackgroundSettings = {
   /** Where the streamer sat across the camera frame, 0-1, when they pressed "Center me". It stays fixed until they
       press it again: neither the picture nor the camera framing ever follows them. */
   personX: number;
+  /** The top of their head then, 0-1 from the top of the camera frame. */
+  personTop: number;
   /** The centre silhouette shown before going live. */
   guide: boolean;
 };
@@ -36,7 +38,7 @@ export const MAX_OFFSET = 0.25;
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 2.5;
 
-export const DEFAULT_SETTINGS: VirtualBackgroundSettings = { mode: "studio", offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5, guide: true };
+export const DEFAULT_SETTINGS: VirtualBackgroundSettings = { mode: "studio", offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5, personTop: 0, guide: true };
 
 const SETTINGS_KEY = "sir.owner-camera.virtual-background.v1";
 const MODES: VirtualBackgroundMode[] = ["off", "blur", "studio", "network", "society", "custom"];
@@ -54,6 +56,7 @@ export function loadSettings(): VirtualBackgroundSettings {
       offsetY: clampNumber(saved?.offsetY, -MAX_OFFSET, MAX_OFFSET, 0),
       zoom: clampNumber(saved?.zoom, MIN_ZOOM, MAX_ZOOM, 1),
       personX: clampNumber(saved?.personX, 0, 1, 0.5),
+      personTop: clampNumber(saved?.personTop, 0, 1, 0),
       guide: typeof saved?.guide === "boolean" ? saved.guide : true,
     };
   } catch {

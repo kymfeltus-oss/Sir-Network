@@ -1,5 +1,5 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop } from "./compositor";
+import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop, type MaskBox } from "./compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -22,6 +22,11 @@ const MOVEMENT = 0.25;
 /** How far "Center me" may zoom in to move the streamer to the middle. */
 const MAX_CENTER_ZOOM = 1.35;
 const IMAGE_RETRY_MS = 3_000;
+/** The model loses hands, dark hair and clothes in a dim room, so it is shown a brighter copy. Viewers never see it. */
+const TARGET_BRIGHTNESS = 95;
+const MAX_GAIN = 3;
+const LIGHT_CHECK_MS = 500;
+const LIGHT_SIZE = 16;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
@@ -53,12 +58,21 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
 
 /** The fixed part of the camera that puts personX in the middle. It never leaves the camera frame, so moving over costs
     some zoom. */
-function cameraCrop(personX: number): CameraCrop {
+function cameraCrop(personX: number, personTop: number): CameraCrop {
   const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
   const shift = Math.min(reach, Math.max(-reach, personX - 0.5));
   const zoom = 1 / (1 - 2 * Math.abs(shift));
-  // Zoom from a little above the middle, about where a face is, so the head keeps its height.
-  return { centerX: 0.5 + shift, centerY: 0.4 + 0.1 / zoom, zoom };
+  // Zooms from the top of the head, which stays exactly where it was and so is never cut off.
+  return { centerX: 0.5 + shift, centerY: personTop + (0.5 - personTop) / zoom, zoom };
+}
+
+/** The camera frame inside the model's square input, undistorted: squashed people lose parts of themselves. It stands
+    on the bottom edge, as the streamer does in the picture. */
+function maskBox(video: HTMLVideoElement): MaskBox {
+  const longest = Math.max(video.videoWidth, video.videoHeight);
+  const width = video.videoWidth / longest;
+  const height = video.videoHeight / longest;
+  return { left: (1 - width) / 2, top: 1 - height, width, height };
 }
 
 export type VirtualBackgroundEngineOptions = {
@@ -83,6 +97,9 @@ export class VirtualBackgroundEngine {
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
   private readonly smoothed = new Float32Array(MASK_SIZE * MASK_SIZE);
   private hasMask = false;
+  private readonly light: CanvasRenderingContext2D;
+  private gain = 1;
+  private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
   private mirrorPreview: boolean;
@@ -134,7 +151,12 @@ export class VirtualBackgroundEngine {
     const samplerContext = sampler.getContext("2d", { alpha: false });
     const previewContext = options.preview.getContext("2d", { alpha: false });
     const outputContext = document.createElement("canvas").getContext("2d", { alpha: false });
-    if (!samplerContext || !previewContext || !outputContext) throw new Error("This browser could not open a canvas.");
+    const light = document.createElement("canvas");
+    light.width = LIGHT_SIZE;
+    light.height = LIGHT_SIZE;
+    const lightContext = light.getContext("2d", { alpha: false, willReadFrequently: true });
+    if (!lightContext || !samplerContext || !previewContext || !outputContext) throw new Error("This browser could not open a canvas.");
+    this.light = lightContext;
     this.sampler = samplerContext;
     this.preview = previewContext;
     this.output = outputContext;
@@ -238,20 +260,20 @@ export class VirtualBackgroundEngine {
       zoom: settings.zoom,
     } : null;
 
-    compositor.prepare(this.mask, MASK_SIZE, MASK_SIZE, !useImage);
+    compositor.prepare(this.mask, MASK_SIZE, maskBox(video), !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
     compositor.compose([
       { mirror: this.mirrorPreview, placement: placement(false) },
       { mirror: false, placement: placement(this.mirrorPreview) },
-    ], cameraCrop(useImage ? settings.personX : 0.5));
+    ], useImage ? cameraCrop(settings.personX, settings.personTop) : cameraCrop(0.5, 0));
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }
 
-  /** Where the middle of the head is across the camera frame, 0-1, or null when nobody is in it. It is the median column of
+  /** Where the middle and the top of the head are in the camera frame, 0-1, or null when nobody is in it. The middle is the median column of
       the mask's top part, which a raised hand barely moves. */
-  findPerson(): number | null {
+  findPerson(): { x: number; top: number } | null {
     const { mask } = this;
     let top = -1;
     for (let y = 0; y < MASK_SIZE && top < 0; y += 2) {
@@ -274,13 +296,47 @@ export class VirtualBackgroundEngine {
     let seen = 0;
     for (let x = 0; x < MASK_SIZE; x += 2) {
       seen += columns[x];
-      if (seen * 2 >= total) return (x + 1) / MASK_SIZE;
+      if (seen * 2 < total) continue;
+      const box = maskBox(this.video);
+      const inFrame = (value: number) => Math.min(1, Math.max(0, value));
+      return { x: inFrame(((x + 1) / MASK_SIZE - box.left) / box.width), top: inFrame((top / MASK_SIZE - box.top) / box.height) };
     }
     return null;
   }
 
+  /** Follows the room's light slowly, so the outline does not flicker with it. */
+  private updateGain() {
+    const now = performance.now();
+    if (now - this.lightCheckedAt < LIGHT_CHECK_MS) return;
+    this.lightCheckedAt = now;
+    this.light.drawImage(this.video, 0, 0, LIGHT_SIZE, LIGHT_SIZE);
+    const { data } = this.light.getImageData(0, 0, LIGHT_SIZE, LIGHT_SIZE);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
+    const goal = Math.min(MAX_GAIN, Math.max(1, TARGET_BRIGHTNESS / Math.max(1, sum / (data.length * 0.75))));
+    this.gain = this.hasMask ? this.gain + (goal - this.gain) * 0.3 : goal;
+  }
+
+  private drawSample() {
+    const { sampler, video } = this;
+    const box = maskBox(video);
+    const draw = () => sampler.drawImage(video, box.left * MASK_SIZE, box.top * MASK_SIZE, box.width * MASK_SIZE, box.height * MASK_SIZE);
+    sampler.fillStyle = "#000";
+    sampler.fillRect(0, 0, MASK_SIZE, MASK_SIZE);
+    draw();
+    // Brightens by adding the frame to itself: canvas filters do not work in every Safari.
+    sampler.globalCompositeOperation = "lighter";
+    for (let extra = this.gain - 1; extra > 0.02; extra -= 1) {
+      sampler.globalAlpha = Math.min(1, extra);
+      draw();
+    }
+    sampler.globalAlpha = 1;
+    sampler.globalCompositeOperation = "source-over";
+  }
+
   private updateMask() {
-    this.sampler.drawImage(this.video, 0, 0, MASK_SIZE, MASK_SIZE);
+    this.updateGain();
+    this.drawSample();
     // VIDEO mode needs strictly increasing timestamps.
     this.lastTimestamp = Math.max(this.lastTimestamp + 1, performance.now());
     let usable = false;

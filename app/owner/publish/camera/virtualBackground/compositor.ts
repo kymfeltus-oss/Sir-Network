@@ -2,14 +2,18 @@
      1. refine:  the small person mask is upsampled along the camera picture's own edges (joint bilateral), so hair
                  and fingers follow the real outline instead of the mask's coarse grid;
      2. blur:    Studio Blur only. The room, without the streamer, is blurred with a disc like a wide-open lens;
-     3. compose: the background first, then the streamer over it through a feathered edge.
+     3. compose: the background first, then the streamer solid on top of it. The mask is enlarged to the full picture
+                 before it is cut, so the edge is about as wide as a pixel or two at any mask size.
    Both outputs, the streamer's preview and the viewers' picture, are drawn side by side in one frame of one canvas and
    copied out from there. Drawing one after the other on the same canvas is not safe: iPhones run the copy late and mix
    blocks of the second picture into the first.
    Textures keep their first row at the top of the picture; only drawing to the canvas flips. */
 
-const MASK_FEATHER_PX = 2.5;
-/** The feather is for a 1080-line picture and scales with the real one. */
+/** How far edge colours are taken from inside the streamer, so none of the real room's colour outlines them. For a
+    1080-line picture; scales with the real one. */
+const EDGE_COLOR_PX = 3;
+/** Evens out single stray pixels along the outline before it is cut. Same scale. */
+const EDGE_SMOOTH_PX = 2;
 const REFERENCE_LINES = 1080;
 
 const VERTEX = `#version 300 es
@@ -26,6 +30,9 @@ precision highp float;
 uniform sampler2D uCamera;
 uniform sampler2D uMask;
 uniform vec2 uStep;
+/** Where the camera frame lies inside the square mask: left, top, width, height. */
+uniform vec4 uMaskBox;
+uniform vec2 uMaskInset;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
@@ -38,11 +45,12 @@ void main() {
       vec2 uv = vUv + o * uStep;
       vec3 d = texture(uCamera, uv).rgb - here;
       float w = exp(-dot(o, o) / 4.5) * (exp(-dot(d, d) / 0.02) + 0.02);
-      sum += texture(uMask, uv).r * w;
+      // Kept off the box edges, where the empty border around it would thin out shoulders that leave the frame.
+      sum += texture(uMask, uMaskBox.xy + clamp(uv, uMaskInset, 1.0 - uMaskInset) * uMaskBox.zw).r * w;
       total += w;
     }
   }
-  outColor = vec4(smoothstep(0.28, 0.72, sum / total), 0.0, 0.0, 1.0);
+  outColor = vec4(sum / total, 0.0, 0.0, 1.0);
 }`;
 
 const ROOM = `#version 300 es
@@ -52,7 +60,7 @@ uniform sampler2D uAlpha;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  float room = 1.0 - texture(uAlpha, vUv).r;
+  float room = 1.0 - smoothstep(0.2, 0.5, texture(uAlpha, vUv).r);
   outColor = vec4(texture(uCamera, vUv).rgb * room, room);
 }`;
 
@@ -86,7 +94,9 @@ uniform bool uBlurMode;
 uniform bool uMirror;
 uniform vec2 uCenter;
 uniform vec2 uSize;
-uniform vec2 uFeather;
+uniform vec2 uPixel;
+uniform float uEdge;
+uniform vec2 uSmooth;
 /** Centre x, centre y and zoom of the camera crop set with "Center me". */
 uniform vec3 uCrop;
 in vec2 vUv;
@@ -94,15 +104,29 @@ out vec4 outColor;
 void main() {
   vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
   person = uCrop.xy + (person - 0.5) / uCrop.z;
-  vec3 camera = texture(uCamera, person).rgb;
 
-  float alpha = texture(uAlpha, person).r * 4.0;
-  for (int i = 0; i < 8; i++) {
-    float t = float(i) * 0.785398;
-    float r = (i & 1) == 0 ? 1.0 : 0.5;
-    alpha += texture(uAlpha, person + vec2(cos(t), sin(t)) * r * uFeather).r;
-  }
-  alpha /= 12.0;
+  float here = texture(uAlpha, person).r;
+  float left = texture(uAlpha, person - vec2(uSmooth.x, 0.0)).r;
+  float right = texture(uAlpha, person + vec2(uSmooth.x, 0.0)).r;
+  float up = texture(uAlpha, person - vec2(0.0, uSmooth.y)).r;
+  float down = texture(uAlpha, person + vec2(0.0, uSmooth.y)).r;
+  float corners = texture(uAlpha, person + uSmooth * 0.7).r + texture(uAlpha, person - uSmooth * 0.7).r
+    + texture(uAlpha, person + uSmooth * vec2(0.7, -0.7)).r + texture(uAlpha, person + uSmooth * vec2(-0.7, 0.7)).r;
+  // The cut is narrow, so there is no see-through border, and sits in the middle of the range: higher would take dark
+  // hair, hats and hands with it.
+  float alpha = smoothstep(0.43, 0.59, (here * 2.0 + left + right + up + down + corners) / 10.0);
+
+  // Beside the edge, the colour comes from a little further inside the streamer. Which way that is takes a wider look
+  // than the cut does, or single strands of hair would point it back at the room.
+  vec2 wide = uSmooth * 3.0;
+  vec2 inward = vec2(
+    texture(uAlpha, person + vec2(wide.x, 0.0)).r - texture(uAlpha, person - vec2(wide.x, 0.0)).r,
+    texture(uAlpha, person + vec2(0.0, wide.y)).r - texture(uAlpha, person - vec2(0.0, wide.y)).r
+  );
+  float slope = length(inward);
+  float nearEdge = 1.0 - smoothstep(0.6, 0.9, here);
+  vec2 shift = slope > 0.01 ? inward / slope * uPixel * uEdge * nearEdge : vec2(0.0);
+  vec3 camera = texture(uCamera, person + shift).rgb;
 
   vec3 background;
   if (uBlurMode) {
@@ -113,7 +137,7 @@ void main() {
     // The bias keeps a picture that is slightly larger than the frame crisp instead of dropping to its half-size copy.
     background = texture(uBackground, uv, -0.6).rgb;
   }
-  outColor = vec4(mix(background, camera, clamp(alpha, 0.0, 1.0)), 1.0);
+  outColor = vec4(mix(background, camera, alpha), 1.0);
 }`;
 
 export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number };
@@ -140,6 +164,9 @@ type Program = { program: WebGLProgram; uniform: (name: string) => WebGLUniformL
 
 /** The part of the camera to show: its centre in 0-1 camera coordinates, and the zoom. */
 export type CameraCrop = { centerX: number; centerY: number; zoom: number };
+
+/** Where the camera frame lies inside the square mask, 0-1 from the top left. */
+export type MaskBox = { left: number; top: number; width: number; height: number };
 
 export type Picture = { mirror: boolean; placement: BackgroundPlacement | null };
 
@@ -194,7 +221,7 @@ export class VirtualBackgroundCompositor {
   }
 
   /** Loads the captured frame's mask and runs the passes that both outputs share. */
-  prepare(mask: Uint8Array, maskWidth: number, maskHeight: number, blurMode: boolean) {
+  prepare(mask: Uint8Array, maskSize: number, box: MaskBox, blurMode: boolean) {
     const gl = this.gl;
     const { width, height } = this.frame;
     // Two pictures: next to each other when upright, one above the other when wide, to stay within canvas size limits.
@@ -205,13 +232,16 @@ export class VirtualBackgroundCompositor {
       this.canvas.height = canvasHeight;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskWidth, maskHeight, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskSize, maskSize, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
 
     this.alpha = this.ensureTarget(this.alpha, width >> 1, height >> 1);
     this.use(this.programs.refine, this.alpha);
     this.bind(this.programs.refine, "uCamera", 0, this.camera);
     this.bind(this.programs.refine, "uMask", 1, this.mask);
-    gl.uniform2f(this.programs.refine.uniform("uStep"), 0.75 / maskWidth, 0.75 / maskHeight);
+    const texel = { x: 1 / (maskSize * box.width), y: 1 / (maskSize * box.height) };
+    gl.uniform2f(this.programs.refine.uniform("uStep"), 0.75 * texel.x, 0.75 * texel.y);
+    gl.uniform4f(this.programs.refine.uniform("uMaskBox"), box.left, box.top, box.width, box.height);
+    gl.uniform2f(this.programs.refine.uniform("uMaskInset"), texel.x, texel.y);
     this.draw();
 
     if (!blurMode) return;
@@ -267,7 +297,9 @@ export class VirtualBackgroundCompositor {
     this.bind(compose, "uCamera", 0, this.camera);
     this.bind(compose, "uAlpha", 1, this.alpha.texture);
     gl.uniform1i(compose.uniform("uMirror"), mirror ? 1 : 0);
-    gl.uniform2f(compose.uniform("uFeather"), MASK_FEATHER_PX * unit / width, MASK_FEATHER_PX * unit / height);
+    gl.uniform2f(compose.uniform("uPixel"), 1 / width, 1 / height);
+    gl.uniform2f(compose.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
+    gl.uniform1f(compose.uniform("uEdge"), EDGE_COLOR_PX * unit);
     if (placement && this.imageSize) {
       const view = placeBackground({ width, height }, this.imageSize, placement);
       this.bind(compose, "uBackground", 2, this.image);

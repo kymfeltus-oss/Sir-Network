@@ -1,5 +1,5 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop, type MaskBox } from "./compositor";
+import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop, type MaskBox, type Side } from "./compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -25,6 +25,13 @@ const IMAGE_RETRY_MS = 3_000;
 /** The model loses hands, dark hair and clothes in a dim room, so it is shown a brighter copy. Viewers never see it. */
 const TARGET_BRIGHTNESS = 95;
 const MAX_GAIN = 3;
+/** Lifts the shadows of that copy, so a dark headwrap or hair stands apart from a dark room at any brightness. */
+const SHADOW_LIFT = 0.4;
+/** What counts as part of a shape when separate shapes are told apart, 0-255. */
+const SHAPE_LEVEL = 110;
+/** The streamer's size in front of a studio: their shoulders fit the backrest and their head stays below its top. */
+const SEATED_SCALE = 0.78;
+const NO_SIDE: Side = { top: 0, strength: 0 };
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
 /** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
@@ -102,12 +109,16 @@ export class VirtualBackgroundEngine {
   private readonly onFailure: (error: Error) => void;
   private readonly sampler: CanvasRenderingContext2D;
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
+  private readonly shapes = new Uint16Array(MASK_SIZE * MASK_SIZE);
+  private readonly queue = new Int32Array(MASK_SIZE * MASK_SIZE);
   private readonly smoothed = new Float32Array(MASK_SIZE * MASK_SIZE);
   private hasMask = false;
   private readonly light: CanvasRenderingContext2D;
   /** 0 until the first look at the light. */
   private gain = 0;
   private reach = 1;
+  private left: Side = { ...NO_SIDE };
+  private right: Side = { ...NO_SIDE };
   private lowSince: number | null = null;
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
@@ -276,7 +287,12 @@ export class VirtualBackgroundEngine {
     compositor.compose([
       { mirror: this.mirrorPreview, placement: placement(false) },
       { mirror: false, placement: placement(this.mirrorPreview) },
-    ], useImage ? cameraCrop(settings.personX, settings.personTop) : cameraCrop(0.5, 0));
+    ], {
+      crop: useImage ? cameraCrop(settings.personX, settings.personTop) : cameraCrop(0.5, 0),
+      scale: useImage ? SEATED_SCALE : 1,
+      left: useImage ? this.left : NO_SIDE,
+      right: useImage ? this.right : NO_SIDE,
+    });
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }
@@ -340,8 +356,62 @@ export class VirtualBackgroundEngine {
       sampler.globalAlpha = Math.min(1, extra);
       draw();
     }
+    sampler.globalCompositeOperation = "screen";
+    sampler.globalAlpha = SHADOW_LIFT;
+    sampler.drawImage(sampler.canvas, 0, 0);
     sampler.globalAlpha = 1;
     sampler.globalCompositeOperation = "source-over";
+  }
+
+  /** Removes everything that does not touch the streamer: things in the room the model took for a person. */
+  private keepLargestShape() {
+    const { mask, shapes, queue } = this;
+    shapes.fill(0);
+    let shape = 0;
+    let largest = 0;
+    let largestSize = 0;
+    for (let start = 0; start < mask.length; start += 1) {
+      if (shapes[start] !== 0 || mask[start] < SHAPE_LEVEL) continue;
+      shape += 1;
+      shapes[start] = shape;
+      queue[0] = start;
+      let size = 1;
+      const add = (next: number) => {
+        if (shapes[next] !== 0 || mask[next] < SHAPE_LEVEL) return;
+        shapes[next] = shape;
+        queue[size] = next;
+        size += 1;
+      };
+      for (let done = 0; done < size; done += 1) {
+        const at = queue[done];
+        const x = at % MASK_SIZE;
+        if (x > 0) add(at - 1);
+        if (x < MASK_SIZE - 1) add(at + 1);
+        if (at >= MASK_SIZE) add(at - MASK_SIZE);
+        if (at < mask.length - MASK_SIZE) add(at + MASK_SIZE);
+      }
+      if (size > largestSize) {
+        largest = shape;
+        largestSize = size;
+      }
+    }
+    for (let i = 0; i < mask.length; i += 1) if (shapes[i] !== 0 && shapes[i] !== largest) mask[i] = 0;
+  }
+
+  /** Seated smaller than the frame, a shoulder that runs out of the camera picture would end in a straight line. This
+      finds where that happens, smoothly, so the corner can be rounded. */
+  private updateSides() {
+    const box = maskBox(this.video, this.reach);
+    const update = (side: Side, column: number) => {
+      let row = MASK_SIZE - 1;
+      while (row >= 0 && this.mask[row * MASK_SIZE + column] >= SHAPE_LEVEL) row -= 1;
+      const top = ((row + 1) / MASK_SIZE - box.top) / box.height;
+      const leaves = top < 0.95;
+      if (leaves) side.top = side.strength === 0 ? top : side.top + (top - side.top) * 0.3;
+      side.strength = Math.min(1, Math.max(0, side.strength + (leaves ? 0.12 : -0.12)));
+    };
+    update(this.left, Math.min(MASK_SIZE - 1, Math.ceil(box.left * MASK_SIZE) + 1));
+    update(this.right, Math.max(0, Math.floor((box.left + box.width) * MASK_SIZE) - 2));
   }
 
   /** Decides how much of an upright frame the next mask covers. Reaching higher happens at once, so a hand going up is
@@ -391,6 +461,8 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
+    this.keepLargestShape();
+    this.updateSides();
   }
 
   /** Loads the picture for the current mode and orientation, once; the previous one stays up until it is ready. */

@@ -14,6 +14,10 @@
 const EDGE_COLOR_PX = 3;
 /** Evens out single stray pixels along the outline before it is cut. Same scale. */
 const EDGE_SMOOTH_PX = 2;
+/** Taken off all round the outline, where bright things right behind the streamer stick to it. Same scale. */
+const EDGE_TRIM_PX = 1.5;
+/** Width of the rounded corner where a body leaves the camera frame, as a share of the frame. */
+const CORNER = 0.1;
 const REFERENCE_LINES = 1080;
 
 const VERTEX = `#version 300 es
@@ -98,13 +102,27 @@ uniform vec2 uSize;
 uniform vec2 uPixel;
 uniform float uEdge;
 uniform vec2 uSmooth;
+uniform vec2 uTrim;
+/** Size of the streamer in the frame. They stand on the middle of its bottom edge. */
+uniform float uScale;
+/** Where a body leaves the camera frame at the left and right: its top there, and how much to round that corner. */
+uniform vec4 uSides;
+uniform vec2 uCorner;
 /** Centre x, centre y and zoom of the camera crop set with "Center me". */
 uniform vec3 uCrop;
 in vec2 vUv;
 out vec4 outColor;
+/** The height above which a body that leaves the frame sideways is rounded off, like the outside of a shoulder. */
+float cornerTop(float fromSide, vec2 side) {
+  float t = clamp(1.0 - fromSide / uCorner.x, 0.0, 1.0);
+  return mix(side.x - 0.1, side.x + uCorner.y, side.y * (1.0 - sqrt(1.0 - t * t)));
+}
 void main() {
   vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+  person = vec2(0.5, 1.0) + (person - vec2(0.5, 1.0)) / uScale;
   person = uCrop.xy + (person - 0.5) / uCrop.z;
+  // Smaller than the frame, the streamer's own picture ends inside it.
+  bool filmed = person == clamp(person, 0.0, 1.0);
 
   float here = texture(uAlpha, person).r;
   float left = texture(uAlpha, person - vec2(uSmooth.x, 0.0)).r;
@@ -115,7 +133,18 @@ void main() {
     + texture(uAlpha, person + uSmooth * vec2(0.7, -0.7)).r + texture(uAlpha, person + uSmooth * vec2(-0.7, 0.7)).r;
   // The cut is narrow, so there is no see-through border, and sits in the middle of the range: higher would take dark
   // hair, hats and hands with it.
-  float alpha = smoothstep(0.43, 0.59, (here * 2.0 + left + right + up + down + corners) / 10.0);
+  float level = (here * 2.0 + left + right + up + down + corners) / 10.0;
+  float inner = min(
+    min(texture(uAlpha, person + vec2(uTrim.x, 0.0)).r, texture(uAlpha, person - vec2(uTrim.x, 0.0)).r),
+    min(texture(uAlpha, person + vec2(0.0, uTrim.y)).r, texture(uAlpha, person - vec2(0.0, uTrim.y)).r)
+  );
+  float alpha = filmed ? smoothstep(0.48, 0.62, min(level, inner)) : 0.0;
+  vec2 side = person.x < 0.5 ? uSides.xy : uSides.zw;
+  float fromSide = min(person.x, 1.0 - person.x);
+  if (side.y > 0.0 && fromSide < uCorner.x && person.y > side.x - 0.1) {
+    float top = cornerTop(fromSide, side);
+    alpha *= smoothstep(top - uPixel.y, top + uPixel.y, person.y);
+  }
 
   // Beside the edge, the colour comes from a little further inside the streamer. Which way that is takes a wider look
   // than the cut does, or single strands of hair would point it back at the room.
@@ -169,6 +198,11 @@ export type CameraCrop = { centerX: number; centerY: number; zoom: number };
 /** Where the camera frame lies inside the square mask, 0-1 from the top left. The top is negative when the mask covers
     only the lower part of the frame; above it there is nobody. */
 export type MaskBox = { left: number; top: number; width: number; height: number };
+
+/** A body leaving the camera frame at one side: its top there, 0-1 from the top, and how much to round it, 0-1. */
+export type Side = { top: number; strength: number };
+/** How the streamer stands in the picture. */
+export type Pose = { crop: CameraCrop; scale: number; left: Side; right: Side };
 
 export type Picture = { mirror: boolean; placement: BackgroundPlacement | null };
 
@@ -264,8 +298,8 @@ export class VirtualBackgroundCompositor {
   }
 
   /** Draws both finished pictures in one go. Call once per frame, then copy them out with copyTo(). */
-  compose(pictures: readonly [Picture, Picture], crop: CameraCrop) {
-    pictures.forEach((picture, index) => this.composeOne(picture, index, crop));
+  compose(pictures: readonly [Picture, Picture], pose: Pose) {
+    pictures.forEach((picture, index) => this.composeOne(picture, index, pose));
   }
 
   /** Copies picture 0 or 1 onto a canvas of its own, resizing that canvas to match. */
@@ -286,7 +320,7 @@ export class VirtualBackgroundCompositor {
   }
 
   /** A null placement means Studio Blur. */
-  private composeOne({ mirror, placement }: Picture, index: number, crop: CameraCrop) {
+  private composeOne({ mirror, placement }: Picture, index: number, { crop, scale, left, right }: Pose) {
     const gl = this.gl;
     if (!this.alpha) return;
     const { width, height } = this.frame;
@@ -301,6 +335,10 @@ export class VirtualBackgroundCompositor {
     gl.uniform1i(compose.uniform("uMirror"), mirror ? 1 : 0);
     gl.uniform2f(compose.uniform("uPixel"), 1 / width, 1 / height);
     gl.uniform2f(compose.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
+    gl.uniform2f(compose.uniform("uTrim"), EDGE_TRIM_PX * unit / width, EDGE_TRIM_PX * unit / height);
+    gl.uniform1f(compose.uniform("uScale"), scale);
+    gl.uniform4f(compose.uniform("uSides"), left.top, left.strength, right.top, right.strength);
+    gl.uniform2f(compose.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
     gl.uniform1f(compose.uniform("uEdge"), EDGE_COLOR_PX * unit);
     if (placement && this.imageSize) {
       const view = placeBackground({ width, height }, this.imageSize, placement);

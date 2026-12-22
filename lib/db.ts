@@ -1021,6 +1021,44 @@ async function applyPostgresSchema() {
   });
 }
 
+/**
+ * Added after the live database was created. ensureDatabaseSchema skips the full schema there, so these are checked and
+ * applied by themselves. They carry no foreign keys: the app may not own the accounts table, and needs no lock on it.
+ */
+const postgresLiveAdditions = [
+  'ALTER TABLE live_stream_state ADD COLUMN IF NOT EXISTS publisher_user_id BIGINT',
+  'CREATE TABLE IF NOT EXISTS live_signal_peers(channel TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,identity_key TEXT NOT NULL,last_seen BIGINT NOT NULL,revoked_at BIGINT,PRIMARY KEY(channel,viewer_id))',
+  'CREATE INDEX IF NOT EXISTS live_signal_peers_channel_seen ON live_signal_peers(channel,last_seen)'
+];
+const LIVE_ADDITIONS_RETRY_MS = 30_000;
+let liveAdditionsRetryAt = 0;
+
+async function postgresLiveAdditionsPresent(executor: SqlExecutor) {
+  return await postgresColumnExists(executor, 'live_stream_state', 'publisher_user_id')
+    && await postgresRelationExists(executor, 'live_signal_peers');
+}
+
+/** A failure is logged and tried again later. It never throws, so pages that do not need these keep working. */
+async function ensurePostgresLiveAdditions() {
+  if (Date.now() < liveAdditionsRetryAt) return false;
+  try {
+    if (await postgresLiveAdditionsPresent(getPostgres())) return true;
+    await getPostgres().begin(async transaction => {
+      const tx = transaction as unknown as SqlExecutor;
+      await tx.unsafe("SET LOCAL lock_timeout = '5s'");
+      await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('sir_network_runtime_schema'))");
+      // Another instance may have added them while this one waited for the lock.
+      if (await postgresLiveAdditionsPresent(tx)) return;
+      for (const statement of postgresLiveAdditions) await tx.unsafe(statement);
+    });
+    return true;
+  } catch (error) {
+    liveAdditionsRetryAt = Date.now() + LIVE_ADDITIONS_RETRY_MS;
+    console.error('[database] Live additions could not be applied:', error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
 export async function ensureDatabaseSchema() {
   if (schemaReady) return;
   // A failed run clears the shared promise so the next request tries again, as before.
@@ -1032,7 +1070,7 @@ export async function ensureDatabaseSchema() {
         "SELECT to_regclass('public.live_catalog_videos') IS NOT NULL AND to_regclass('public.social_profiles') IS NOT NULL AND to_regclass('public.identity_users') IS NOT NULL AS ready"
       );
       if (row?.ready) {
-        schemaReady = true;
+        schemaReady = await ensurePostgresLiveAdditions();
         return;
       }
     }

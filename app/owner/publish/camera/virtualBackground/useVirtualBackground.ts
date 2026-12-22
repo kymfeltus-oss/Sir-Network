@@ -1,0 +1,188 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { VirtualBackgroundEngine } from "./engine";
+import { DEFAULT_SETTINGS, loadCustomImage, loadSettings, prepareCustomImage, saveCustomImage, saveSettings, type VirtualBackgroundSettings } from "./settings";
+
+const START_TIMEOUT_MS = 25_000;
+
+export type VirtualBackgroundState = "off" | "loading" | "on" | "failed";
+
+type Options = {
+  videoRef: RefObject<HTMLVideoElement | null>;
+  previewRef: RefObject<HTMLCanvasElement | null>;
+  /** The front camera's preview is mirrored; the rear camera's is not. */
+  mirrorPreview: boolean;
+  /** Publishes the composited track, or the camera's own track when null. */
+  publishTrack: (track: MediaStreamTrack | null) => Promise<void>;
+  log: (event: string, data?: Record<string, unknown>) => void;
+};
+
+/** Owns the virtual background's settings and the engine's life: it runs only between open() and close(), and only
+    while the mode is not Off. */
+export function useVirtualBackground(options: Options) {
+  const optionsRef = useRef(options);
+  useEffect(() => { optionsRef.current = options; });
+  const engineRef = useRef<VirtualBackgroundEngine | null>(null);
+  const settingsRef = useRef<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
+  const customImageRef = useRef<Blob | null>(null);
+  const restoredRef = useRef<Promise<void> | null>(null);
+  const cameraOpenRef = useRef(false);
+  const failedRef = useRef(false);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const [settings, setSettings] = useState<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
+  const [hasCustomImage, setHasCustomImage] = useState(false);
+  const [state, setState] = useState<VirtualBackgroundState>("off");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const restore = useCallback(() => {
+    restoredRef.current ??= (async () => {
+      const saved = loadSettings();
+      const image = await loadCustomImage();
+      customImageRef.current = image;
+      // The browser may have cleared the picture but kept the choice.
+      settingsRef.current = saved.mode === "custom" && !image ? { ...saved, mode: DEFAULT_SETTINGS.mode } : saved;
+      setHasCustomImage(image !== null);
+      setSettings(settingsRef.current);
+    })();
+    return restoredRef.current;
+  }, []);
+  useEffect(() => { void restore(); }, [restore]);
+
+  const fail = useCallback((error: unknown) => {
+    failedRef.current = true;
+    optionsRef.current.log("virtual-background-failed", { error: error instanceof Error ? error.message : "unknown" });
+    setState("failed");
+    setNotice("The virtual background could not run on this device, so your real room is showing.");
+  }, []);
+
+  const startEngine = useCallback(async () => {
+    const { videoRef, previewRef, mirrorPreview } = optionsRef.current;
+    const video = videoRef.current;
+    const preview = previewRef.current;
+    if (!video || !preview) throw new Error("The camera preview is not on the page.");
+    const { VirtualBackgroundEngine: Engine } = await import("./engine");
+    let timer: number | undefined;
+    let expired = false;
+    const creating = Engine.create({
+      video,
+      preview,
+      mirrorPreview,
+      settings: settingsRef.current,
+      customImage: customImageRef.current,
+      onFailure: (error) => {
+        engineRef.current = null;
+        fail(error);
+        if (cameraOpenRef.current) void optionsRef.current.publishTrack(null);
+      },
+    });
+    void creating.then((engine) => { if (expired) engine.destroy(); }, () => undefined);
+    try {
+      return await Promise.race([
+        creating,
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => { expired = true; reject(new Error("Loading timed out.")); }, START_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, [fail]);
+
+  /** Brings the engine in line with the camera and the settings. Runs one at a time, in order. */
+  const sync = useCallback(() => {
+    const wanted = () => cameraOpenRef.current && settingsRef.current.mode !== "off";
+    const run = async () => {
+      if (!wanted()) {
+        const engine = engineRef.current;
+        engineRef.current = null;
+        if (engine && cameraOpenRef.current) await optionsRef.current.publishTrack(null);
+        engine?.destroy();
+        setState("off");
+        return;
+      }
+      if (engineRef.current) {
+        engineRef.current.update({ settings: settingsRef.current, customImage: customImageRef.current, mirrorPreview: optionsRef.current.mirrorPreview });
+        return;
+      }
+      if (failedRef.current) return;
+      setState("loading");
+      setNotice(null);
+      try {
+        const engine = await startEngine();
+        if (!wanted()) {
+          engine.destroy();
+          setState("off");
+          return;
+        }
+        engineRef.current = engine;
+        engine.update({ settings: settingsRef.current, customImage: customImageRef.current, mirrorPreview: optionsRef.current.mirrorPreview });
+        await optionsRef.current.publishTrack(engine.track);
+        // The engine may have failed, or the camera closed, while the track was being handed over.
+        if (engineRef.current !== engine) return;
+        setState("on");
+        optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode });
+      } catch (error) {
+        fail(error);
+      }
+    };
+    queueRef.current = queueRef.current.then(run, run);
+    return queueRef.current;
+  }, [fail, startEngine]);
+
+  const { mirrorPreview } = options;
+  useEffect(() => { engineRef.current?.update({ mirrorPreview }); }, [mirrorPreview]);
+
+  const update = useCallback((changes: Partial<VirtualBackgroundSettings>) => {
+    const modeChanged = changes.mode !== undefined && changes.mode !== settingsRef.current.mode;
+    settingsRef.current = { ...settingsRef.current, ...changes };
+    setSettings(settingsRef.current);
+    saveSettings(settingsRef.current);
+    if (modeChanged) {
+      failedRef.current = false;
+      setNotice(null);
+    }
+    // Slider moves reach a running engine at once; only a mode change can start or stop it.
+    if (!modeChanged && engineRef.current) engineRef.current.update({ settings: settingsRef.current });
+    else if (modeChanged) void sync();
+  }, [sync]);
+
+  const chooseImage = useCallback(async (file: File) => {
+    setNotice(null);
+    try {
+      const image = await prepareCustomImage(file);
+      customImageRef.current = image;
+      setHasCustomImage(true);
+      update({ mode: "custom" });
+      engineRef.current?.update({ customImage: image });
+      if (!await saveCustomImage(image)) setNotice("This browser would not save the image, so it lasts until you close this page.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "That image could not be used.");
+    }
+  }, [update]);
+
+  const retry = useCallback(() => {
+    failedRef.current = false;
+    void sync();
+  }, [sync]);
+
+  /** The camera is playing in the preview video: starts the background if one is chosen, and publishes it. */
+  const open = useCallback(async () => {
+    await restore();
+    cameraOpenRef.current = true;
+    failedRef.current = false;
+    await sync();
+  }, [restore, sync]);
+
+  /** The camera stopped or the page is going away: frees the segmenter, WebGL and the canvas now. */
+  const close = useCallback(() => {
+    cameraOpenRef.current = false;
+    engineRef.current?.destroy();
+    engineRef.current = null;
+    setState("off");
+  }, []);
+
+  const isPublishing = useCallback(() => engineRef.current !== null, []);
+
+  return { settings, state, notice, hasCustomImage, update, chooseImage, retry, open, close, isPublishing };
+}

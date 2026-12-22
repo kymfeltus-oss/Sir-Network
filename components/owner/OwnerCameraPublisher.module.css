@@ -339,3 +339,23 @@
 
 /* Host feed: a visible note when the feed stops updating. */
 .feedError { width: fit-content; max-width: 100%; padding: 4px 9px; border-radius: 9px; background: #3a2a08d8; color: #ffd27a; font-size: 12px; }
+
+
+/* The virtual background stopped while its panel was closed: the real room is on camera, so say it in the open. */
+.backgroundNotice {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  z-index: 12;
+  width: min(20rem, calc(100vw - 7rem));
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.7rem;
+  background: rgb(58 42 8 / 92%);
+  color: #ffd27a;
+  font-family: Arial, sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+  transform: translateX(-50%);
+}

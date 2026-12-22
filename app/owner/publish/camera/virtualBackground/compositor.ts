@@ -1,0 +1,336 @@
+/* WebGL2 compositor for the owner camera's virtual background. One frame is:
+     1. refine:  the small person mask is upsampled along the camera picture's own edges (joint bilateral), so hair
+                 and fingers follow the real outline instead of the mask's coarse grid;
+     2. blur:    Studio Blur only. The room, without the streamer, is blurred with a disc like a wide-open lens;
+     3. compose: the background first, then the streamer over it through a feathered edge.
+   Textures keep their first row at the top of the picture; only drawing to the canvas flips. */
+
+const MASK_FEATHER_PX = 2.5;
+const STUDIO_SOFTNESS_PX = 1.5;
+/** Pixel sizes above are for a 1080-line picture and scale with the real one. */
+const REFERENCE_LINES = 1080;
+
+const VERTEX = `#version 300 es
+uniform float uFlip;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = vec2(p.x, mix(p.y, 1.0 - p.y, uFlip));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const REFINE = `#version 300 es
+precision highp float;
+uniform sampler2D uCamera;
+uniform sampler2D uMask;
+uniform vec2 uStep;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec3 here = texture(uCamera, vUv).rgb;
+  float sum = 0.0;
+  float total = 0.0;
+  for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+      vec2 o = vec2(float(x), float(y));
+      vec2 uv = vUv + o * uStep;
+      vec3 d = texture(uCamera, uv).rgb - here;
+      float w = exp(-dot(o, o) / 4.5) * (exp(-dot(d, d) / 0.02) + 0.02);
+      sum += texture(uMask, uv).r * w;
+      total += w;
+    }
+  }
+  outColor = vec4(smoothstep(0.28, 0.72, sum / total), 0.0, 0.0, 1.0);
+}`;
+
+const ROOM = `#version 300 es
+precision highp float;
+uniform sampler2D uCamera;
+uniform sampler2D uAlpha;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  float room = 1.0 - texture(uAlpha, vUv).r;
+  outColor = vec4(texture(uCamera, vUv).rgb * room, room);
+}`;
+
+const DISC = `#version 300 es
+precision highp float;
+uniform sampler2D uRoom;
+uniform vec2 uRadius;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = 0; i < 48; i++) {
+    float r = sqrt((float(i) + 0.5) / 48.0);
+    float t = float(i) * 2.399963;
+    vec4 s = texture(uRoom, vUv + vec2(cos(t), sin(t)) * r * uRadius);
+    // Bright spots win, as highlights do through a real lens.
+    float w = 1.0 + 3.0 * pow(max(s.r, max(s.g, s.b)), 4.0);
+    sum += s * w;
+    total += w;
+  }
+  outColor = sum / total;
+}`;
+
+const COMPOSE = `#version 300 es
+precision highp float;
+uniform sampler2D uCamera;
+uniform sampler2D uAlpha;
+uniform sampler2D uBackground;
+uniform bool uBlurMode;
+uniform bool uMirror;
+uniform vec2 uCenter;
+uniform vec2 uSize;
+uniform vec2 uFeather;
+uniform vec2 uSoftness;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+  vec3 camera = texture(uCamera, person).rgb;
+
+  float alpha = texture(uAlpha, person).r * 4.0;
+  for (int i = 0; i < 8; i++) {
+    float t = float(i) * 0.785398;
+    float r = (i & 1) == 0 ? 1.0 : 0.5;
+    alpha += texture(uAlpha, person + vec2(cos(t), sin(t)) * r * uFeather).r;
+  }
+  alpha /= 12.0;
+
+  vec3 background;
+  if (uBlurMode) {
+    vec4 room = texture(uBackground, person);
+    background = room.a > 0.01 ? room.rgb / room.a : camera;
+  } else {
+    vec2 uv = uCenter + (vUv - 0.5) * uSize;
+    background = vec3(0.0);
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        float w = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0) / 16.0;
+        background += texture(uBackground, uv + vec2(float(x), float(y)) * uSoftness).rgb * w;
+      }
+    }
+  }
+  outColor = vec4(mix(background, camera, clamp(alpha, 0.0, 1.0)), 1.0);
+}`;
+
+export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number; focalX: number };
+
+/** The part of the picture to show, in its own 0-1 coordinates. It always fills the frame without stretching: a shift
+    that would uncover an edge brings just enough extra zoom to stay covered. */
+export function placeBackground(
+  frame: { width: number; height: number },
+  image: { width: number; height: number },
+  { offsetX, offsetY, zoom, focalX }: BackgroundPlacement,
+) {
+  const cover = Math.max(frame.width / image.width, frame.height / image.height);
+  const full = { width: frame.width / (image.width * cover), height: frame.height / (image.height * cover) };
+  // Largest visible share of one axis that keeps [centre - v/2, centre + v/2] inside the picture.
+  const limit = (focal: number, offset: number) => Math.min(focal / (0.5 + offset), (1 - focal) / (0.5 - offset));
+  // Off-centre framing only applies where the frame already crops that axis.
+  const focal = full.width > 0.9 ? 0.5 : focalX;
+  const scale = Math.max(zoom, full.width / limit(focal, offsetX), full.height / limit(0.5, offsetY));
+  const width = full.width / scale;
+  const height = full.height / scale;
+  return { centerX: focal - offsetX * width, centerY: 0.5 - offsetY * height, width, height };
+}
+
+type Target = { texture: WebGLTexture; framebuffer: WebGLFramebuffer; width: number; height: number };
+type Program = { program: WebGLProgram; uniform: (name: string) => WebGLUniformLocation | null };
+
+export type ComposeOptions = { mirror: boolean; placement: BackgroundPlacement | null };
+
+export class VirtualBackgroundCompositor {
+  readonly canvas: HTMLCanvasElement;
+  private readonly gl: WebGL2RenderingContext;
+  private readonly programs: { refine: Program; room: Program; disc: Program; compose: Program };
+  private readonly camera: WebGLTexture;
+  private readonly mask: WebGLTexture;
+  private readonly image: WebGLTexture;
+  private imageSize: { width: number; height: number } | null = null;
+  private alpha: Target | null = null;
+  private room: Target | null = null;
+  private disc: Target | null = null;
+
+  constructor() {
+    this.canvas = document.createElement("canvas");
+    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
+    if (!gl) throw new Error("This browser has no WebGL2.");
+    this.gl = gl;
+    this.programs = {
+      refine: this.createProgram(REFINE),
+      room: this.createProgram(ROOM),
+      disc: this.createProgram(DISC),
+      compose: this.createProgram(COMPOSE),
+    };
+    this.camera = this.createTexture();
+    this.mask = this.createTexture();
+    this.image = this.createTexture();
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  }
+
+  setImage(image: ImageBitmap) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.image);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.imageSize = { width: image.width, height: image.height };
+  }
+
+  get hasImage() { return this.imageSize !== null; }
+
+  /** Loads one camera frame and its mask and runs the passes that both outputs share. */
+  prepare(video: HTMLVideoElement, mask: Uint8Array, maskWidth: number, maskHeight: number, blurMode: boolean) {
+    const gl = this.gl;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.camera);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.bindTexture(gl.TEXTURE_2D, this.mask);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskWidth, maskHeight, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
+
+    this.alpha = this.ensureTarget(this.alpha, width >> 1, height >> 1);
+    this.use(this.programs.refine, this.alpha);
+    this.bind(this.programs.refine, "uCamera", 0, this.camera);
+    this.bind(this.programs.refine, "uMask", 1, this.mask);
+    gl.uniform2f(this.programs.refine.uniform("uStep"), 0.75 / maskWidth, 0.75 / maskHeight);
+    this.draw();
+
+    if (!blurMode) return;
+    this.room = this.ensureTarget(this.room, width >> 2, height >> 2);
+    this.disc = this.ensureTarget(this.disc, width >> 2, height >> 2);
+    this.use(this.programs.room, this.room);
+    this.bind(this.programs.room, "uCamera", 0, this.camera);
+    this.bind(this.programs.room, "uAlpha", 1, this.alpha.texture);
+    this.draw();
+    // A wide disc for the bokeh, then a small one to hide its sample pattern. The result ends in `room`.
+    for (const [from, to, radius] of [[this.room, this.disc, 0.032], [this.disc, this.room, 0.007]] as const) {
+      this.use(this.programs.disc, to);
+      this.bind(this.programs.disc, "uRoom", 0, from.texture);
+      const lines = Math.min(width, height);
+      gl.uniform2f(this.programs.disc.uniform("uRadius"), radius * lines / width, radius * lines / height);
+      this.draw();
+    }
+  }
+
+  /** Draws the finished picture on the canvas. A null placement means Studio Blur. */
+  compose({ mirror, placement }: ComposeOptions) {
+    const gl = this.gl;
+    if (!this.alpha) return;
+    const { width, height } = this.canvas;
+    const { compose } = this.programs;
+    const unit = Math.min(width, height) / REFERENCE_LINES;
+    this.use(compose, null);
+    this.bind(compose, "uCamera", 0, this.camera);
+    this.bind(compose, "uAlpha", 1, this.alpha.texture);
+    gl.uniform1i(compose.uniform("uMirror"), mirror ? 1 : 0);
+    gl.uniform2f(compose.uniform("uFeather"), MASK_FEATHER_PX * unit / width, MASK_FEATHER_PX * unit / height);
+    if (placement && this.imageSize) {
+      const view = placeBackground({ width, height }, this.imageSize, placement);
+      // A 1-2-1 kernel spaced sigma * sqrt(2) apart is a gaussian of that sigma.
+      const softness = STUDIO_SOFTNESS_PX * Math.SQRT2 * unit;
+      this.bind(compose, "uBackground", 2, this.image);
+      gl.uniform1i(compose.uniform("uBlurMode"), 0);
+      gl.uniform2f(compose.uniform("uCenter"), view.centerX, view.centerY);
+      gl.uniform2f(compose.uniform("uSize"), view.width, view.height);
+      gl.uniform2f(compose.uniform("uSoftness"), softness * view.width / width, softness * view.height / height);
+    } else {
+      if (!this.room) return;
+      this.bind(compose, "uBackground", 2, this.room.texture);
+      gl.uniform1i(compose.uniform("uBlurMode"), 1);
+    }
+    this.draw();
+  }
+
+  destroy() {
+    const gl = this.gl;
+    for (const target of [this.alpha, this.room, this.disc]) if (target) this.deleteTarget(target);
+    for (const texture of [this.camera, this.mask, this.image]) gl.deleteTexture(texture);
+    for (const { program } of Object.values(this.programs)) gl.deleteProgram(program);
+    // Browsers cap live WebGL contexts per page; give this one back now rather than at garbage collection.
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+  }
+
+  private use({ program, uniform }: Program, target: Target | null) {
+    const gl = this.gl;
+    gl.useProgram(program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target?.framebuffer ?? null);
+    gl.viewport(0, 0, target?.width ?? this.canvas.width, target?.height ?? this.canvas.height);
+    gl.uniform1f(uniform("uFlip"), target ? 0 : 1);
+  }
+
+  private bind({ uniform }: Program, name: string, unit: number, texture: WebGLTexture) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(uniform(name), unit);
+  }
+
+  private draw() { this.gl.drawArrays(this.gl.TRIANGLES, 0, 3); }
+
+  private createTexture() {
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    if (!texture) throw new Error("WebGL could not create a texture.");
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return texture;
+  }
+
+  private ensureTarget(current: Target | null, width: number, height: number): Target {
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    if (current?.width === w && current.height === h) return current;
+    if (current) this.deleteTarget(current);
+    const gl = this.gl;
+    const texture = this.createTexture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const framebuffer = gl.createFramebuffer();
+    if (!framebuffer) throw new Error("WebGL could not create a framebuffer.");
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    return { texture, framebuffer, width: w, height: h };
+  }
+
+  private deleteTarget(target: Target) {
+    this.gl.deleteFramebuffer(target.framebuffer);
+    this.gl.deleteTexture(target.texture);
+  }
+
+  private createProgram(fragment: string): Program {
+    const gl = this.gl;
+    const program = gl.createProgram();
+    if (!program) throw new Error("WebGL could not create a program.");
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("WebGL could not create a shader.");
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Virtual background shader failed: ${gl.getProgramInfoLog(program) ?? "unknown"}`);
+    const locations = new Map<string, WebGLUniformLocation | null>();
+    return {
+      program,
+      uniform: (name) => {
+        if (!locations.has(name)) locations.set(name, gl.getUniformLocation(program, name));
+        return locations.get(name) ?? null;
+      },
+    };
+  }
+}

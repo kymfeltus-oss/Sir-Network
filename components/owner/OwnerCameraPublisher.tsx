@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Gift, Radio, SlidersHorizontal, X } from "lucide-react";
+import { Gift, Radio, SlidersHorizontal, Wallpaper, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   PUBLISHER_HEARTBEAT_MS,
@@ -21,9 +21,11 @@ import {
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
+import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
+import VirtualBackgroundPanel, { AlignmentGuide } from "./VirtualBackgroundPanel";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
 
@@ -113,7 +115,10 @@ async function tuneVideoSender(
   const sender = peer.getSenders().find((entry) => entry.track?.kind === "video");
   if (!track || !sender) return;
 
-  const settings = track.getSettings();
+  // The virtual background's track comes from a canvas; browsers that leave its size out of the settings have it there.
+  const canvas = (track as Partial<CanvasCaptureMediaStreamTrack>).canvas;
+  const reported = track.getSettings();
+  const settings = { width: reported.width ?? canvas?.width, height: reported.height ?? canvas?.height };
   const highResolution = (settings.width ?? 0) >= 1600 || (settings.height ?? 0) >= 1080;
   const parameters = sender.getParameters();
   parameters.encodings ??= [{}];
@@ -156,6 +161,10 @@ export default function OwnerCameraPublisher({
 }: OwnerCameraPublisherProps) {
   const publisherIdRef = useRef(createDirectCameraClientId("owner-publisher"));
   const videoRef = useRef<HTMLVideoElement>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  /** What the camera and microphone deliver. */
+  const cameraRef = useRef<MediaStream | null>(null);
+  /** What is published and recorded: the same microphone with the camera's or the virtual background's video track. */
   const streamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, ViewerPeer>>(new Map());
   const offerInFlightRef = useRef<Set<string>>(new Set());
@@ -186,6 +195,7 @@ export default function OwnerCameraPublisher({
   const [hostChatBusy, setHostChatBusy] = useState(false);
   const [hostChatMessage, setHostChatMessage] = useState("");
   const [giftDrawerOpen, setGiftDrawerOpen] = useState(false);
+  const [backgroundPanelOpen, setBackgroundPanelOpen] = useState(false);
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -374,8 +384,7 @@ export default function OwnerCameraPublisher({
 
   const createOfferForViewer = useCallback(
     async (viewerId: string) => {
-      const stream = streamRef.current;
-      if (!stream) {
+      if (!streamRef.current) {
         log("viewer-ready-ignored", { viewer: shortId(viewerId), reason: "no-local-stream" });
         return;
       }
@@ -392,6 +401,12 @@ export default function OwnerCameraPublisher({
 
       // Asked per viewer (cached ~10 min) so a long broadcast never hands out an expired TURN login.
       const iceServers = await loadIceServers(sessionId);
+      // Read after the wait: the video track may have been swapped (camera flip, virtual background) meanwhile.
+      const stream = streamRef.current;
+      if (!stream) {
+        offerInFlightRef.current.delete(viewerId);
+        return;
+      }
       const peer = createDirectCameraPeer(iceServers);
       const entry: ViewerPeer = { peer, offerId: createDirectCameraClientId("offer"), pendingIce: [], connected: false, timer: null };
       peersRef.current.set(viewerId, entry);
@@ -521,6 +536,35 @@ export default function OwnerCameraPublisher({
     [applyRemoteIce, createOfferForViewer, log],
   );
 
+  /** Puts a video track on air without renegotiating: the given one, or the camera's own when null. */
+  const publishVideoTrack = useCallback(async (track: MediaStreamTrack | null) => {
+    const camera = cameraRef.current;
+    const videoTrack = track ?? camera?.getVideoTracks()[0];
+    if (!camera || !videoTrack) return;
+    const nextStream = new MediaStream([videoTrack, ...camera.getAudioTracks()]);
+    // First, so a viewer connecting during the swap already gets the new track.
+    streamRef.current = nextStream;
+    for (const [viewerId, entry] of peersRef.current) {
+      const sender = entry.peer.getSenders().find((item) => item.track?.kind === "video");
+      if (!sender) continue;
+      try {
+        await sender.replaceTrack(videoTrack);
+        await tuneVideoSender(entry.peer, nextStream, (event, data) => log(event, { viewer: shortId(viewerId), ...data }));
+      } catch (error) {
+        log("video-track-swap-failed", { viewer: shortId(viewerId), error: error instanceof Error ? error.name : "unknown" });
+      }
+    }
+    await localRecording.continueWith(nextStream);
+  }, [localRecording.continueWith, log]);
+
+  const background = useVirtualBackground({
+    videoRef,
+    previewRef: previewCanvasRef,
+    mirrorPreview: facingMode === "user",
+    publishTrack: publishVideoTrack,
+    log,
+  });
+
   const stopPublishing = useCallback(() => {
     void localRecording.stop();
     if (unmountCleanupTimerRef.current) {
@@ -539,8 +583,10 @@ export default function OwnerCameraPublisher({
     setViewerCount(0);
     setStartedAt(null);
     setMuted(false);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    background.close();
+    for (const stream of [streamRef.current, cameraRef.current]) stream?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    cameraRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     browserChannelRef.current?.close();
     browserChannelRef.current = null;
@@ -550,7 +596,7 @@ export default function OwnerCameraPublisher({
       setStatus("idle");
       setMessage("Owner camera stopped.");
     }
-  }, [clearSessionOnServer, localRecording.stop, log, sendSignal]);
+  }, [background.close, clearSessionOnServer, localRecording.stop, log, sendSignal]);
 
   const activatePublisherSession = useCallback(async () => {
     if (!publishingActiveRef.current || sessionActivatedRef.current) return;
@@ -681,7 +727,7 @@ export default function OwnerCameraPublisher({
   }, [log, muted]);
 
   const flipCamera = useCallback(async () => {
-    const current = streamRef.current;
+    const current = cameraRef.current;
     if (!current || !publishingActiveRef.current) return;
     const nextFacingMode: FacingMode = facingModeRef.current === "user" ? "environment" : "user";
     setMessage("Switching camera…");
@@ -689,36 +735,28 @@ export default function OwnerCameraPublisher({
       const replacement = await requestCameraStream(nextFacingMode, false);
       const nextVideoTrack = replacement.getVideoTracks()[0];
       if (!nextVideoTrack) throw new Error("The selected camera did not provide a video track.");
-      const nextStream = new MediaStream([nextVideoTrack, ...current.getAudioTracks()]);
-
-      for (const [viewerId, entry] of peersRef.current) {
-        const sender = entry.peer.getSenders().find((item) => item.track?.kind === "video");
-        if (!sender) continue;
-        try {
-          await sender.replaceTrack(nextVideoTrack);
-          await tuneVideoSender(entry.peer, nextStream, (event, data) => log(event, { viewer: shortId(viewerId), ...data }));
-        } catch (error) {
-          log("camera-flip-peer-failed", { viewer: shortId(viewerId), error: error instanceof Error ? error.name : "unknown" });
-        }
+      if (cameraRef.current !== current) {
+        nextVideoTrack.stop();
+        return;
       }
-
       const oldVideoTrack = current.getVideoTracks()[0];
-      streamRef.current = nextStream;
+      cameraRef.current = new MediaStream([nextVideoTrack, ...current.getAudioTracks()]);
+      // A virtual background keeps its own track on air and reads the new camera from the preview below.
+      if (!background.isPublishing()) await publishVideoTrack(null);
       facingModeRef.current = nextFacingMode;
       setFacingMode(nextFacingMode);
       if (videoRef.current) {
-        videoRef.current.srcObject = nextStream;
+        videoRef.current.srcObject = cameraRef.current;
         await videoRef.current.play().catch(() => undefined);
       }
       oldVideoTrack?.stop();
-      await localRecording.continueWith(nextStream);
       log("camera-flipped", { facingMode: nextFacingMode });
       setMessage(nextFacingMode === "environment" ? "Rear camera active." : "Front camera active.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to switch camera.");
       log("camera-flip-failed", { error: error instanceof Error ? error.name : "unknown" });
     }
-  }, [localRecording.continueWith, log]);
+  }, [background.isPublishing, log, publishVideoTrack]);
 
   const endBroadcast = useCallback(async () => {
     clearQuickCountdown();
@@ -810,7 +848,7 @@ export default function OwnerCameraPublisher({
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      streamRef.current = stream;
+      cameraRef.current = stream;
       const captureSettings = stream.getVideoTracks()[0]?.getSettings();
       log("capture-settings", {
         width: captureSettings?.width ?? null,
@@ -830,12 +868,14 @@ export default function OwnerCameraPublisher({
         await videoRef.current.play().catch(() => undefined);
       }
 
-      if (!publishingActiveRef.current) {
+      // Nothing is published until the background is up (or has failed), so viewers never see the room by accident.
+      setMessage("Preparing your camera…");
+      await background.open();
+      if (!publishingActiveRef.current || cameraRef.current !== stream) {
         stream.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-        if (videoRef.current) videoRef.current.srcObject = null;
         return;
       }
+      if (!streamRef.current) await publishVideoTrack(null);
 
       sendSignal({ type: "publisher-online", publisherId: publisherIdRef.current });
       log("publisher-online");
@@ -867,7 +907,7 @@ export default function OwnerCameraPublisher({
       setStatus("error");
       setMessage(captureErrorMessage(error));
     }
-  }, [activatePublisherSession, browserChannel, handleSignal, log, sendSignal, sessionId, stopPublishing]);
+  }, [activatePublisherSession, background.open, browserChannel, handleSignal, log, publishVideoTrack, sendSignal, sessionId, stopPublishing]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -926,7 +966,17 @@ export default function OwnerCameraPublisher({
           muted
           playsInline
         />
+        {/* With a virtual background this covers the raw camera, which keeps playing underneath as its source. The
+            mirroring is already in the picture, so the studio sign reads correctly. */}
+        <canvas
+          ref={previewCanvasRef}
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)", visibility: background.state === "on" ? "visible" : "hidden" }}
+          aria-hidden="true"
+        />
         <div className={streamerStyles.videoShade} aria-hidden="true" />
+
+        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && background.settings.mode !== "blur" ? <AlignmentGuide /> : null}
 
         <header className={streamerStyles.topBar}>
           <div className={streamerStyles.statusGroup}>
@@ -995,7 +1045,34 @@ export default function OwnerCameraPublisher({
           >
             {muted ? "Unmute" : "Mute"}
           </button>
+          <button
+            type="button"
+            onClick={() => setBackgroundPanelOpen((current) => !current)}
+            aria-label="Virtual background"
+            aria-expanded={backgroundPanelOpen}
+            aria-controls="virtual-background-panel"
+            className={`flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur ${background.settings.mode === "off" ? "border-white/25 bg-black/60 text-white" : "border-citron bg-black/60 text-citron"}`}
+          >
+            <Wallpaper size={20} aria-hidden="true" />
+          </button>
         </div>
+
+        {backgroundPanelOpen ? (
+          <VirtualBackgroundPanel
+            id="virtual-background-panel"
+            settings={background.settings}
+            state={background.state}
+            notice={background.notice}
+            hasCustomImage={background.hasCustomImage}
+            onAir={broadcastIsLive}
+            onChange={background.update}
+            onChooseImage={background.chooseImage}
+            onRetry={background.retry}
+            onClose={() => setBackgroundPanelOpen(false)}
+          />
+        ) : background.state === "failed" && background.notice ? (
+          <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}</p>
+        ) : null}
 
         <section className={publisherStyles.publisherBottom}>
           <LiveChatOverlay

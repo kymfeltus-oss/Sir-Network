@@ -583,7 +583,7 @@ let lastDueRun = 0;
 /**
  * Membership changes that take effect on a date, as on Patreon: a downgrade starts at the next billing date (the
  * member keeps the higher level until then), and a cancelled membership keeps paid access to the end of the period
- * already paid for, then stays on as a free member. Stripe's renewal webhooks confirm both; this applies them on time
+ * already paid for, then ends (there is no free membership). Stripe's renewal webhooks confirm both; this applies them on time
  * even if a webhook is late. It runs at most once a minute per server.
  */
 async function applyDueMembershipChanges(force = false) {
@@ -598,7 +598,7 @@ async function applyDueMembershipChanges(force = false) {
     [t, t]
   );
   await dbRun(
-    `UPDATE society_memberships SET status='free',tier='visitor',tier_rank=0,tier_id=NULL,cancel_at_period_end=0,scheduled_tier=NULL,scheduled_at=NULL,updated=?
+    `UPDATE society_memberships SET status='inactive',tier='visitor',tier_rank=0,tier_id=NULL,cancel_at_period_end=0,scheduled_tier=NULL,scheduled_at=NULL,updated=?
      WHERE cancel_at_period_end=1 AND current_period_end IS NOT NULL AND current_period_end<=? AND status IN ${PAID_STATUS_SQL}`,
     [t, t]
   );
@@ -1118,10 +1118,9 @@ export async function societyState(request:Request){
     // Creator Studio's payments check (setting names and reasons, never values), for the creator and staff only.
     ...(context.isCreator?{paymentsSetup:prices.setup}:{}),
     tiers:paidTiers,
-    freeTier:tiers.find(t=>t.tierRank===0)||null,
     posts,collections,threads,live,invoices,
     benefits:context.isCreator?await listBenefits(society.id):[],
-    memberBenefits:tiers.map(t=>({rank:t.tierRank,title:t.title,items:t.benefits,included:t.tierRank===0?context.isMember:context.tierRank>=t.tierRank})),
+    memberBenefits:paidTiers.map(t=>({rank:t.tierRank,title:t.title,items:t.benefits,included:context.tierRank>=t.tierRank})),
     perks:await memberPerks(user?.id||null,society.id)
   };
 }
@@ -1190,20 +1189,11 @@ async function sendWelcomeNote(userId:number,societyId:number,rank:number){
   await createNotice(userId,ownerId,'message',id);
 }
 
-/** Patreon's "Join for free": a signed-in account follows the Society as a free member. */
-export async function joinSocietyFree(user:UserRow,societyId:number){
-  const membership=await membershipFor(user.id,societyId);
-  const kind=membershipKind(membership);
-  if(kind!=='none') return {kind};
-  await grantMembership({userId:user.id,societyId,tier:'visitor',status:'free'});
-  return {kind:'free' as const};
-}
-
-/** A free member leaves the Society. A paid member cancels first; when it ends they stay on as a free member. */
+/** A free member from before free membership was removed leaves the Society. A paid member cancels instead. */
 export async function leaveSociety(user:UserRow,societyId:number){
   const membership=await membershipFor(user.id,societyId);
   const kind=membershipKind(membership);
-  if(kind==='paid') throw new ApiError('Cancel your paid membership first. When it ends you can leave, or stay on as a free member.',409);
+  if(kind==='paid') throw new ApiError('Cancel your paid membership instead. It ends at the end of the period you have paid for.',409);
   if(kind==='free') await dbRun("UPDATE society_memberships SET status='inactive',updated=? WHERE user_id=?",[now(),user.id]);
   return {kind:'none' as const};
 }

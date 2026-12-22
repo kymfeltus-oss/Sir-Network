@@ -378,10 +378,8 @@ export async function handleSocietyStripeWebhook(request: Request) {
       return { status: 'ignored', reason: 'other-subscription' };
     }
     const deleted = event.type === 'customer.subscription.deleted';
-    // As on Patreon, a paid membership that ends (cancelled, or payment retries exhausted) leaves a free member.
-    const status = deleted || ['canceled', 'unpaid', 'incomplete_expired'].includes(subscription.status) ? 'free'
-      : PAID_STATUSES.includes(subscription.status) ? subscription.status
-      : membershipKind(existing) === 'free' ? 'free' : 'inactive';
+    // A paid membership that ends (cancelled, or payment retries exhausted) ends: there is no free membership.
+    const status = PAID_STATUSES.includes(subscription.status) && !deleted ? subscription.status : 'inactive';
     const periodStart = periodStartOf(subscription);
     let tier: SocietyTier = ref.tier;
     let scheduledTier: SocietyTier | null = null;
@@ -428,7 +426,7 @@ export async function handleSocietyStripeWebhook(request: Request) {
  *   an upgrade and starts a new year, with the unused month credited);
  * - downgrade: the member keeps their level until the next billing date, when the lower level and price start;
  *   annual memberships do not move down mid-year;
- * - cancel: access stays until the end of the period already paid for, then they stay on as a free member;
+ * - cancel: access stays until the end of the period already paid for, then the membership ends;
  * - resume: undoes a cancellation before it takes effect.
  */
 export async function manageSocietyMembership(user: UserRow, input: Record<string, unknown>) {

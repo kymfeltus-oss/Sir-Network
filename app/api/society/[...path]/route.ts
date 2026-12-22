@@ -11,7 +11,6 @@ import {
   defaultSociety,
   deleteSocietyCollection,
   deleteSocietyPost,
-  joinSocietyFree,
   leaveSociety,
   listBenefits,
   listSocietyCollections,
@@ -103,7 +102,6 @@ export async function POST(request: Request, context: Context) {
     }
     if (path[0] === 'membership' && path.length === 2) {
       const member = authRequired(user);
-      if (path[1] === 'free') return NextResponse.json(await joinSocietyFree(member, society.id));
       if (path[1] === 'leave') return NextResponse.json(await leaveSociety(member, society.id));
       if (['change', 'cancel', 'resume'].includes(path[1])) {
         const body = await readJson(request);

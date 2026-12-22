@@ -19,8 +19,8 @@ const CURRENT_MASK_WEIGHT = 0.75;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
-/** Between the chair (0.50) and the wall sign (0.54) of the landscape picture, for when a portrait frame crops it. */
-const STUDIO_FOCAL_X = 0.515;
+/** The chair in the landscape picture, for when a portrait frame has to crop it. */
+const STUDIO_FOCAL_X = 0.5;
 
 async function createSegmenter(canvas: HTMLCanvasElement): Promise<ImageSegmenter> {
   const { FilesetResolver, ImageSegmenter } = await import("@mediapipe/tasks-vision");

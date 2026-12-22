@@ -51,7 +51,11 @@ export function priceIdFor(tier: string, interval: string) {
   const key = `${tier}:${interval}`;
   const env = PRICE_ENV[key];
   const value = env ? String(process.env[env] || '').trim() : '';
-  if (!value.startsWith('price_')) throw new ApiError(`Stripe price is not configured for ${tier} ${interval}.`, 503);
+  if (!value.startsWith('price_')) {
+    // Annual prices are optional: with none set the Society is monthly-only, so asking for annual is a choice, not a setup fault.
+    if (interval === 'annual') throw new ApiError('Annual billing is not offered right now. Choose monthly billing.', 400);
+    throw new ApiError(`Stripe price is not configured for ${tier} ${interval}.`, 503);
+  }
   return value;
 }
 

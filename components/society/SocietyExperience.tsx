@@ -321,11 +321,13 @@ function Poll({post,onVote}:{post:Post;onVote:(id:number)=>void}){
  * Joining, changing level and cancelling, as on Patreon. Upgrades start now with a prorated charge; downgrades start on
  * the next billing date; a cancelled membership keeps its access to the end of the paid period, then stays free.
  */
-function MembershipTab({state,names,interval,setInterval,checkout,act}:{state:State;names:Names;interval:'monthly'|'annual';setInterval:(v:'monthly'|'annual')=>void;checkout:(p:Record<string,unknown>)=>void;act:Act}){
+function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout,act}:{state:State;names:Names;interval:'monthly'|'annual';setInterval:(v:'monthly'|'annual')=>void;checkout:(p:Record<string,unknown>)=>void;act:Act}){
   const m=state.membership;
   const paid=m?.kind==='paid'?m:null;
   const signedIn=state.viewer.signedIn;
   const anyAnnual=state.tiers.some(t=>t.annualCents!=null);
+  // With no annual Stripe prices the Society is monthly-only: no Monthly/Annual toggle, and every price and button is monthly.
+  const interval=anyAnnual?chosenInterval:'monthly';
   const savings=Math.max(0,...state.tiers.map(t=>t.annualCents&&t.amountCents?Math.round((1-t.annualCents/(t.amountCents*12))*100):0));
   const amountFor=(t:TierInfo,iv:string)=>iv==='annual'?t.annualCents:t.amountCents;
   const current=paid?state.tiers.find(t=>t.tierRank===paid.tierRank):undefined;

@@ -26,10 +26,14 @@ function liveChargesAllowed() {
   return process.env.SOCIETY_STRIPE_ALLOW_LIVE === '1';
 }
 
+/** A standard secret key (sk_) or a restricted key (rk_), live or test. Stripe accounts may only issue restricted keys. */
+const SERVER_KEY = /^(sk|rk)_(test|live)_/;
+const LIVE_KEY = /^(sk|rk)_live_/;
+
 function secret() {
   const value = String(process.env.SOCIETY_STRIPE_SECRET_KEY || '').trim();
-  if (!/^sk_(test|live)_/.test(value)) throw new ApiError('Sir Society payments are not set up yet.', 503);
-  if (value.startsWith('sk_live_') && !liveChargesAllowed()) throw new ApiError('Live Stripe keys only run on the production site. Use an sk_test_ key here.', 503);
+  if (!SERVER_KEY.test(value)) throw new ApiError('Sir Society payments are not set up yet.', 503);
+  if (LIVE_KEY.test(value) && !liveChargesAllowed()) throw new ApiError('Live Stripe keys only run on the production site. Use a test key (sk_test_ or rk_test_) here.', 503);
   return value;
 }
 
@@ -101,13 +105,12 @@ const WEBHOOK_SETTING = 'SOCIETY_STRIPE_WEBHOOK_SECRET';
 
 /** Why the secret key cannot be used, judged from its prefix alone, or null when it can. secret() enforces the same rules. */
 function secretKeyProblem(value: string) {
-  if (!value) return 'Not set. Add the secret key from Stripe → Developers → API keys. It starts with sk_live_ or sk_test_.';
+  if (!value) return 'Not set. Add a secret key from Stripe → Developers → API keys. It starts with sk_live_ or rk_live_ (sk_test_ or rk_test_ in test mode).';
   if (/^["'`]/.test(value)) return 'The value starts with a quote mark. Paste the key without quotes.';
-  if (/^rk_/.test(value)) return 'This is a restricted key (rk_…). Use the standard secret key, which starts with sk_live_ or sk_test_.';
-  if (/^pk_/.test(value)) return 'This is a publishable key (pk_…). Use the secret key, which starts with sk_live_ or sk_test_.';
-  if (/^whsec_/.test(value)) return `This is a webhook signing secret (whsec_…). It belongs in ${WEBHOOK_SETTING}; this setting needs the sk_live_ or sk_test_ key.`;
-  if (!/^sk_(test|live)_/.test(value)) return 'This is not a Stripe secret key. It must start with sk_live_ or sk_test_.';
-  if (value.startsWith('sk_live_') && !liveChargesAllowed()) return 'This is a live key, and live keys only run on the production site. This server needs an sk_test_ key.';
+  if (/^pk_/.test(value)) return 'This is a publishable key (pk_…). Use a secret key, which starts with sk_live_ or rk_live_ (sk_test_ or rk_test_ in test mode).';
+  if (/^whsec_/.test(value)) return `This is a webhook signing secret (whsec_…). It belongs in ${WEBHOOK_SETTING}; this setting needs a secret key (sk_ or rk_).`;
+  if (!SERVER_KEY.test(value)) return 'This is not a Stripe secret key. It must start with sk_live_, rk_live_, sk_test_ or rk_test_.';
+  if (LIVE_KEY.test(value) && !liveChargesAllowed()) return 'This is a live key, and live keys only run on the production site. This server needs a test key (sk_test_ or rk_test_).';
   return null;
 }
 
@@ -123,7 +126,7 @@ function priceIdProblem(value: string) {
 function priceLookupProblem(error: unknown, mode: 'live' | 'test') {
   const e = (error ?? {}) as { type?: string; statusCode?: number; code?: string };
   if (e.type === 'StripeAuthenticationError' || e.statusCode === 401) return { keyRejected: true, message: 'Not checked: Stripe did not accept the secret key.' };
-  if (e.type === 'StripePermissionError' || e.statusCode === 403) return { keyRejected: false, message: 'The secret key is not allowed to read prices.' };
+  if (e.type === 'StripePermissionError' || e.statusCode === 403) return { keyRejected: false, message: 'The secret key is not allowed to read prices. In Stripe → Developers → API keys, edit this restricted key and set Prices to Read.' };
   if (e.code === 'resource_missing' || e.statusCode === 404) {
     const other = mode === 'live' ? 'test' : 'live';
     return { keyRejected: false, message: `Stripe has no price with this ID for the ${mode}-mode key. It is most likely a ${other}-mode price (check the Test mode switch in Stripe when you copy it), or it belongs to another Stripe account.` };
@@ -147,7 +150,8 @@ export async function societyPrices(): Promise<PriceTable> {
   if (priceCache && Date.now() - priceCache.at < (priceCache.value.ready ? 300_000 : 30_000)) return priceCache.value;
   const key = String(process.env[KEY_SETTING] || '').trim();
   const keyProblem = secretKeyProblem(key);
-  const mode = key.startsWith('sk_live_') ? 'live' : 'test';
+  const mode = LIVE_KEY.test(key) ? 'live' : 'test';
+  const restricted = key.startsWith('rk_');
   let stripe: Stripe | null = null;
   if (!keyProblem) { try { stripe = societyStripe(); } catch { stripe = null; } }
   let keyRejected = false;
@@ -192,7 +196,9 @@ export async function societyPrices(): Promise<PriceTable> {
       state: keyProblem || keyRejected ? 'problem' : 'ok',
       message: keyProblem || (keyRejected
         ? 'Stripe did not accept this key. It may be mistyped, rolled or revoked: copy it again from Stripe → Developers → API keys.'
-        : `Set (${mode} mode).`)
+        : restricted
+          ? `Set (${mode} mode, restricted key). Besides Prices: Read, it needs write access to Checkout Sessions, Customers, Subscriptions and Customer portal.`
+          : `Set (${mode} mode).`)
     },
     {
       kind: 'webhook', setting: WEBHOOK_SETTING,

@@ -46,8 +46,7 @@ const TIER_KEYS:Tier[]=['visitor','socialite','premier','founder','admin'];
 const TIER_BY_RANK=['visitor','socialite','premier','founder'] as const;
 const SIGN_IN='/account?mode=login&returnTo=%2Fsociety';
 const TABS:[string,string][]=[['home','Home'],['posts','Posts'],['collections','Collections'],['community','Community'],['live','Live'],['benefits','Benefits'],['messages','Messages'],['membership','Membership'],['notifications','Notifications']];
-/** Visitors see the front page, posts, collections and membership; members and the creator see every tab. */
-const VISITOR_TABS=['home','posts','collections','membership'];
+const PRIMARY_TABS:[string,string][]=[['home','Home'],['posts','Posts'],['collections','Collections'],['community','Community'],['messages','Contact Sir William']];
 /** Sir William's branding, which the front page uses until the creator uploads another banner or profile photo. */
 const DEFAULT_BANNER='/assets/society/sir-society-banner.webp';
 const DEFAULT_AVATAR='/assets/society/sir-william-profile.webp';
@@ -55,10 +54,11 @@ const DEFAULT_AVATAR='/assets/society/sir-william-profile.webp';
 const DEFAULT_BANNER_MOBILE='/assets/society/sir-society-banner-mobile.webp';
 const BRAND_LOGO:SiteBrandLogo={src:'/assets/sir-network-gold-crown-logo.webp',width:1536,height:1024};
 const SOCIETY_MENU:SiteMenuItem[]=[
-  {href:'/',label:'Discover'},
+  {href:'/society?tab=live',label:'Live'},
+  {href:'/society?tab=benefits',label:'Benefits'},
+  {href:'/society?tab=membership',label:'Membership'},
+  {href:'/society?tab=notifications',label:'Notifications'},
   {href:'/social?view=feed',label:'Feed'},
-  {href:'/live',label:'Live'},
-  {href:'/society',label:'Society',active:true},
   {href:'/social?view=reels',label:'Reels'},
   {href:'/social?view=stories',label:'Stories'},
   {href:'/social?view=people',label:'People'}
@@ -254,7 +254,7 @@ export default function SocietyExperience(){
   const shell=(body:ReactNode)=><div className={styles.page} ref={pageRef}>
     <SiteHeader session={session} returnTo="/society" menuItems={SOCIETY_MENU} brandLogo={BRAND_LOGO} accountInMenu/>
     {body}
-    <SiteNav active={null} session={session} returnTo="/society"/>
+    <SiteNav active="society" session={session} returnTo="/society"/>
   </div>;
   if(loading&&!state)return shell(<main id="main" tabIndex={-1} className={styles.loading} aria-busy="true"><p role="status">Loading SIR. Society…</p></main>);
   if(!state)return shell(<main id="main" tabIndex={-1} className={styles.loading}><div className={styles.loadError}><p role="alert">{notice||'SIR. Society could not load.'}</p><button type="button" onClick={()=>{setNotice('');void load()}}>Try again</button></div></main>);
@@ -264,10 +264,7 @@ export default function SocietyExperience(){
   const tier=state.viewer.tier;
   const rank=state.viewer.tierRank;
   const member=state.membership;
-  // While the owner previews another level, the tabs are that level's; Creator Studio stays so they can get back.
-  const inside=(state.viewer.isCreator&&!state.viewer.viewAs)||state.viewer.isMember;
-  const baseTabs=inside?TABS:TABS.filter(([key])=>VISITOR_TABS.includes(key));
-  const tabs=state.viewer.isCreator?[...baseTabs,['creator','Creator Studio'] as [string,string]]:baseTabs;
+  const tabs=state.viewer.isCreator?[...PRIMARY_TABS,['creator','Creator Studio'] as [string,string]]:PRIMARY_TABS;
   const levelName=rank>=99?'creator':names[Math.min(rank,3)];
   return shell(<>
     <nav className={styles.tabbar} aria-label="SIR. Society"><div ref={tabRowRef} className={`${styles.tabRow} ${tabEdges.start?styles.fadeStart:''} ${tabEdges.end?styles.fadeEnd:''}`}>{tabs.map(([key,label])=><button key={key} aria-current={tab===key?'page':undefined} className={tab===key?styles.tabOn:''} onClick={()=>go(key)}>{label}</button>)}</div></nav>

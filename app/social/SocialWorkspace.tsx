@@ -4,8 +4,8 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SirIcon, type SirIconName } from '../_sir/icons';
-import { canAdmin, useSirSession } from '../_sir/session';
-import { SiteFooter, SiteHeader } from '../_sir/SiteShell';
+import { useSirSession } from '../_sir/session';
+import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import styles from './SocialWorkspace.module.css';
 import feedStyles from './Feed.module.css';
 import { ComposerBar, FeedRail, PostCard, PostLightbox, PostSkeleton, ProfileGrid, ProfileHeader, StoriesTray, StoryViewer, groupStories, mediaUrl, postHref, profileHref, type FeedItem, type ProfileDraft, type ProfileHighlight, type ProfileTab, type StoryGroup } from './FeedParts';
@@ -35,18 +35,13 @@ const tabs = [
   ['scheduling', 'Scheduling']
 ] as const;
 
-// The original V7 social rail (desktop) / tab bar (mobile), pointed at the current real routes.
-const railItems: Array<{ href: string; view?: string; label: string; icon: SirIconName; desktopOnly?: boolean }> = [
-  { href: '/social?view=feed', view: 'feed', label: 'Feed', icon: 'home' },
+// The Social module's five-item sub navigation. Secondary views remain available from the drawer.
+const socialSubnavItems: Array<{ href: string; view: string; label: string; icon: SirIconName }> = [
+  { href: '/social?view=feed', view: 'feed', label: 'Home', icon: 'home' },
   { href: '/social?view=reels', view: 'reels', label: 'Reels', icon: 'video' },
-  { href: '/social?view=stories', view: 'stories', label: 'Stories', icon: 'stories', desktopOnly: true },
-  { href: '/social?view=messages', view: 'messages', label: 'Messages', icon: 'social' },
-  { href: '/social?view=activity', view: 'activity', label: 'Activity', icon: 'activity', desktopOnly: true },
-  { href: '/social?view=people', view: 'people', label: 'People', icon: 'search' },
-  { href: '/social/profile', view: 'profile', label: 'Profile', icon: 'you' },
-  { href: '/social?view=circles', view: 'circles', label: 'Circles', icon: 'circles', desktopOnly: true },
-  { href: '/live', label: 'Live', icon: 'live' },
-  { href: '/', label: 'Network', icon: 'discover', desktopOnly: true }
+  { href: '/social?view=messages', view: 'messages', label: 'DMs', icon: 'social' },
+  { href: '/social?view=people', view: 'people', label: 'Search', icon: 'search' },
+  { href: '/social/profile', view: 'profile', label: 'Profile', icon: 'you' }
 ];
 
 async function api<T = any>(url: string, init: RequestInit = {}) {
@@ -476,16 +471,15 @@ export default function SocialWorkspace({ profileHandle, postId }: { profileHand
       menuLabel="Social modules"
       menuItems={tabs.map(([key, label]) => ({ href: `/social?view=${key}`, label, active: view === key }))}
     />
-    <nav className={styles.rail} aria-label="Primary navigation">
-      <Link className={styles.railBrand} href="/">SIR<span className="sir-dot">.</span> NETWORK</Link>
-      {railItems.map(item => <Link key={item.href} className={item.desktopOnly ? styles.desktopOnly : ''} href={item.href} title={item.label} aria-current={item.view === view ? 'page' : undefined}><SirIcon name={item.icon} /><span className={styles.railLabel}>{item.label}</span></Link>)}
-      {canAdmin(session.user) ? <Link href="/admin" title="Admin"><SirIcon name="studio" /><span className={styles.railLabel}>Admin</span></Link> : null}
+    <nav className={styles.rail} aria-label="SIR Social navigation">
+      {socialSubnavItems.map(item => <Link key={item.href} href={item.href} title={item.label} aria-label={item.label} aria-current={item.view === view ? 'page' : undefined}><SirIcon name={item.icon} /><span className={styles.railLabel}>{item.label}</span></Link>)}
     </nav>
     <main className={styles.page} id="main" tabIndex={-1}>
       {!['feed', 'profile', 'post'].includes(view) && <div className={styles.heading}><div><div className={styles.eyebrow}>SIR. NETWORK / THE SOCIAL STRIP</div><h1>{tabs.find(([key]) => key === view)?.[1]}<span className="sir-dot">.</span></h1></div><p>Black church news, gospel conversation, culture, commentary, gossip, and the secular stories shaping the moment.</p></div>}
       {error && <div className={styles.error} role="alert">{error}</div>}{toast && <div className={styles.notice} role="status" onClick={() => setToast('')}>{toast}</div>}{content}
       <SiteFooter />
     </main>
+    <SiteNav active="social" session={session} returnTo={here} />
     {view === 'profile' && lightboxIndex !== null ? <PostLightbox
       items={accountPosts as FeedItem[]}
       index={lightboxIndex}

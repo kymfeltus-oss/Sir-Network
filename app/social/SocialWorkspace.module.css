@@ -1,25 +1,22 @@
 /* THE SOCIAL STRIP — the original SIR. NETWORK social district (f542b2b body.social-district / .soc-* / .sf-*). */
-.app { --rail: 0px; min-height: 100vh; background: var(--district); --line: #3b3b40; --muted: #b7b7ba; }
+.app { min-height: 100vh; background: var(--district); --line: #3b3b40; --muted: #b7b7ba; }
 
-/* Original V7 social rail: fixed left rail on desktop, bottom tab bar on phones. */
+/* The module sub navigation stays in document flow so it cannot collide with the global bar. */
 .rail {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 21;
-  display: flex;
-  height: calc(50px + env(safe-area-inset-bottom, 0px));
-  padding: 0 3px env(safe-area-inset-bottom, 0px);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: min(100%, 620px);
+  margin: 0 auto;
+  padding: 6px max(8px, env(safe-area-inset-right, 0px)) 7px max(8px, env(safe-area-inset-left, 0px));
   background: var(--district);
   color: var(--paper);
   border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
-.rail a { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 50px; color: var(--muted); font-size: 10px; font-weight: 700; text-decoration: none; }
+.rail a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 52px; color: var(--muted); font-size: 11px; font-weight: 800; text-decoration: none; }
 .rail a[aria-current='page'] { color: var(--paper); }
 .rail svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.rail a[aria-current='page'] svg { stroke: var(--rose); stroke-width: 2.4; filter: drop-shadow(0 0 5px #ff416860); }
-.rail .railBrand, .rail .desktopOnly { display: none; }
+.rail a[aria-current='page'] svg { stroke: var(--citron); stroke-width: 2.4; filter: drop-shadow(0 0 5px #d8fa8260); }
 .railLabel { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 
 .page { width: 100%; max-width: 1080px; min-width: 0; margin: 0 auto; padding: 12px 10px calc(84px + env(safe-area-inset-bottom, 0px)); }
@@ -139,18 +136,13 @@
 .short p { margin: 9px 12px; color: #ddd; font-size: 13px; }
 
 @media (min-width: 768px) {
-  .app { --rail: 244px; padding-left: var(--rail); }
-  .rail { top: 0; right: auto; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 8px; width: var(--rail); height: auto; padding: 80px 12px 14px; border-top: 0; border-right: 1px solid var(--line); overflow-y: auto; }
-  .rail a { flex: 0 0 52px; flex-direction: row; justify-content: flex-start; gap: 14px; max-width: none; padding: 0 12px; font-size: 14px; }
+  .rail { padding-top: 8px; padding-bottom: 8px; }
+  .rail a { min-height: 58px; }
   .rail a:hover { color: var(--paper); }
-  .rail .desktopOnly { display: flex; }
-  .rail .railBrand { position: absolute; top: 20px; left: 24px; display: block; flex: none; padding: 0; color: var(--paper); font-size: 25px; font-weight: 900; letter-spacing: -.06em; }
   .page { padding: 18px 25px 50px; }
 }
 @media (min-width: 768px) and (max-width: 1100px) {
-  .app { --rail: 72px; }
-  .rail a { justify-content: center; padding: 0; }
-  .rail .railBrand, .railLabel { display: none; }
+  .rail a { min-height: 54px; }
 }
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }

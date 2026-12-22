@@ -1,0 +1,102 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
+import { ANALYTICS_RANGES, buildAnalyticsReport, reportWindow, type AnalyticsRange, type BusinessAnalytics } from '@/lib/owner/analytics-report';
+import styles from './BusinessAnalyticsPanel.module.css';
+
+/** Sponsor, advertiser and investor totals. Loads once per period chosen; it never polls. */
+export default function BusinessAnalyticsPanel() {
+  const [range, setRange] = useState<AnalyticsRange>('30d');
+  const [data, setData] = useState<BusinessAnalytics | null>(null);
+  const [error, setError] = useState('');
+  const [preparing, setPreparing] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const request = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (next: AnalyticsRange) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
+    try {
+      const response = await fetch(`/api/owner/analytics?range=${next}`, { cache: 'no-store', credentials: 'include', signal: controller.signal });
+      if (!response.ok) throw new Error('Analytics could not be loaded.');
+      const body = await response.json() as BusinessAnalytics;
+      if (!controller.signal.aborted) setData(body);
+    } catch {
+      if (!controller.signal.aborted) setError('Analytics could not be loaded.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(range);
+    return () => request.current?.abort();
+  }, [load, range]);
+
+  // Numbers from the previous period are never shown, or exported, under the newly chosen one.
+  const current = data?.range === range ? data : null;
+  const sections = useMemo(() => current ? buildAnalyticsReport(current) : [], [current]);
+
+  const download = async () => {
+    if (!current) return;
+    setPreparing(true);
+    setPdfError('');
+    try {
+      const { createAnalyticsPdf } = await import('@/lib/owner/analytics-pdf');
+      const bytes = await createAnalyticsPdf(current);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `SIR-Network-Report-${current.range}-${new Date(current.to * 1000).toISOString().slice(0, 10)}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setPdfError('The PDF could not be created. Try again.');
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  return <section className={styles.panel} aria-labelledby="business-analytics-title">
+    <header className={styles.heading}>
+      <div>
+        <h2 id="business-analytics-title">Sponsor, Advertiser and Investor Analytics</h2>
+        <p role="status">{current ? reportWindow(current) : error ? '' : 'Loading…'}</p>
+      </div>
+      <div className={styles.controls}>
+        <div className={styles.ranges} role="group" aria-label="Reporting period">
+          {ANALYTICS_RANGES.map(item => <button key={item.key} type="button" aria-pressed={item.key === range} onClick={() => setRange(item.key)}>{item.label}</button>)}
+        </div>
+        <button className={styles.download} type="button" disabled={!current || preparing} onClick={() => void download()}>
+          <Download size={16} aria-hidden="true" />{preparing ? 'Preparing PDF…' : 'Download Letterhead PDF'}
+        </button>
+      </div>
+    </header>
+    {pdfError ? <p className={styles.error} role="alert">{pdfError}</p> : null}
+    {error && !current ? <p className={styles.error} role="alert">{error} <button type="button" onClick={() => void load(range)}>Try again</button></p> : null}
+    {sections.map(section => <section key={section.id} className={styles.section} aria-labelledby={`analytics-${section.id}`}>
+      <div className={styles.sectionHeading}><h3 id={`analytics-${section.id}`}>{section.title}</h3><p>{section.summary}</p></div>
+      <dl className={styles.metrics}>
+        {section.metrics.map(metric => <div key={metric.label} data-kind={metric.kind}>
+          <dt>{metric.label}</dt><dd className={styles.value}>{metric.value}</dd><dd className={styles.note}>{metric.note}</dd>
+        </div>)}
+      </dl>
+      <div className={styles.tables}>
+        {section.tables.map(table => <div key={table.title} className={styles.tableWrap}>
+          <table>
+            <caption>{table.title}</caption>
+            <thead><tr>{table.columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+            <tbody>
+              {table.rows.map(row => <tr key={row[0]}>{row.map((cell, index) => index === 0 ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>)}</tr>)}
+              {table.rows.length ? null : <tr><td className={styles.empty} colSpan={table.columns.length}>{table.empty}</td></tr>}
+            </tbody>
+          </table>
+        </div>)}
+      </div>
+      {section.notes.map(note => <p key={note} className={styles.footnote}>{note}</p>)}
+    </section>)}
+  </section>;
+}

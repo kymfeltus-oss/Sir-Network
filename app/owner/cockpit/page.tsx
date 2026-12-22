@@ -1,6 +1,7 @@
 import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
 import OwnerLiveOperations from "@/components/owner/OwnerLiveOperations";
 import LiveMonetizationPanel from "@/components/owner/LiveMonetizationPanel";
+import BusinessAnalyticsPanel from "@/components/owner/BusinessAnalyticsPanel";
 import AutomatedSocialCycle from "../AutomatedSocialCycle";
 import type { Metadata } from "next";
 
@@ -20,6 +21,9 @@ export default function CockpitPage() {
           <OwnerLiveOperations />
           <div className="mt-4">
             <LiveMonetizationPanel />
+          </div>
+          <div className="mt-4">
+            <BusinessAnalyticsPanel />
           </div>
           <div className="mt-4">
             <AutomatedSocialCycle />

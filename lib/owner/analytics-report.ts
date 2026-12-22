@@ -1,0 +1,161 @@
+/* The Sponsor, Advertiser and Investor report: its data shape, and the one place that turns the numbers into labelled
+   figures. The Production Cockpit and the letterhead PDF both render buildAnalyticsReport(), so they cannot disagree.
+   Client-safe: no database access here (that is lib/owner/analytics.ts). */
+
+export const ANALYTICS_RANGES = [
+  { key: '7d', label: '7 days', days: 7 },
+  { key: '30d', label: '30 days', days: 30 },
+  { key: '90d', label: '90 days', days: 90 },
+  { key: 'all', label: 'All time', days: null },
+] as const;
+export type AnalyticsRange = (typeof ANALYTICS_RANGES)[number]['key'];
+
+export function analyticsRange(value: unknown) {
+  return ANALYTICS_RANGES.find(range => range.key === value) ?? null;
+}
+
+export const SOCIETY_TIERS_REPORTED = [
+  { key: 'socialite', label: 'Socialite' },
+  { key: 'premier', label: 'Premier' },
+  { key: 'founder', label: 'Founding' },
+] as const;
+
+/** Totals only. Nothing here names or identifies a member. */
+export type BusinessAnalytics = {
+  range: AnalyticsRange;
+  /** Epoch seconds; `from` is null for all time. */
+  from: number | null;
+  to: number;
+  live: {
+    broadcasts: number;
+    airtimeMs: number;
+    visits: number;
+    activeMembers: number;
+    busiestFiveMinutes: number;
+    averageActiveSpanMs: number | null;
+    chats: number;
+    reactions: number;
+    gifts: number;
+  };
+  social: {
+    posts: number;
+    interactions: number;
+    storyViews: number;
+    replaysPublished: number;
+    categories: { category: string; posts: number; interactions: number }[];
+  };
+  growth: { members: number; signups: number; previousSignups: number | null; activeMembers: number; activeToday: number; activeMonth: number };
+  society: { tiers: { tier: string; members: number; mrrCents: number }[]; cancelling: number; collectedCents: number };
+  coins: { giftCoins: number; giftsSent: number; gifters: number; netCents: number; purchases: number; bundles: { name: string; purchases: number; coins: number; netCents: number }[] };
+  payers: number;
+};
+
+export type ReportMetric = { label: string; value: string; note: string; kind: 'measured' | 'minimum' | 'untracked' };
+export type ReportTable = { title: string; columns: string[]; rows: string[][]; empty: string };
+export type ReportSection = { id: string; title: string; summary: string; metrics: ReportMetric[]; tables: ReportTable[]; notes: string[] };
+
+const count = (value: number) => Math.round(value).toLocaleString('en-US');
+const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const percent = (ratio: number) => `${(ratio * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
+const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${Math.round(value) === 1 ? one : many}`;
+
+function duration(ms: number) {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${count(Math.floor(minutes / 60))}h ${minutes % 60}m`;
+}
+
+export function reportWindow(data: Pick<BusinessAnalytics, 'range' | 'from' | 'to'>) {
+  const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const label = analyticsRange(data.range)?.label ?? '';
+  return data.from == null ? `All time, through ${day(data.to)}` : `Last ${label}: ${day(data.from)} to ${day(data.to)}`;
+}
+
+export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
+  const { live, social, growth, society, coins } = data;
+  const actions = live.chats + live.reactions + live.gifts;
+  const mrr = society.tiers.reduce((sum, tier) => sum + tier.mrrCents, 0);
+  const paying = society.tiers.reduce((sum, tier) => sum + tier.members, 0);
+  const revenue = coins.netCents + society.collectedCents;
+  const previous = growth.previousSignups;
+  const change = previous ? (growth.signups - previous) / previous : null;
+
+  return [
+    {
+      id: 'sponsor',
+      title: 'Sponsor and Advertiser Reach',
+      summary: `${plural(live.broadcasts, 'live broadcast')}, ${duration(live.airtimeMs)} on air`,
+      metrics: [
+        { label: 'Total live viewers', value: live.visits ? `${count(live.visits)}+` : '0', note: 'Minimum. Viewer visits still on record; most visits are cleared when a viewer leaves.', kind: 'minimum' },
+        { label: 'Unique live viewers', value: live.activeMembers ? `${count(live.activeMembers)}+` : '0', note: 'Minimum. Signed-in members who chatted, reacted or gifted.', kind: 'minimum' },
+        { label: 'Live engagement rate', value: live.activeMembers ? (actions / live.activeMembers).toFixed(1) : '0', note: `Actions per participating viewer. ${plural(actions, 'action')} in total.`, kind: 'measured' },
+        { label: 'Peak concurrent viewers', value: 'Not tracked yet', note: `Closest figure: ${plural(live.busiestFiveMinutes, 'member')} participating in the busiest 5 minutes.`, kind: 'untracked' },
+        { label: 'Average watch duration', value: 'Not tracked yet', note: live.averageActiveSpanMs == null ? 'No closest figure in this period.' : `Closest figure: ${duration(live.averageActiveSpanMs)} from first to last action, for members with two or more.`, kind: 'untracked' },
+        { label: 'Social post impressions', value: 'Not tracked yet', note: `Closest figure: ${plural(social.interactions, 'post interaction')} and ${plural(social.storyViews, 'Story view')}.`, kind: 'untracked' },
+        { label: 'Replay views', value: 'Not tracked yet', note: `${plural(social.replaysPublished, 'replay')} available to watch now.`, kind: 'untracked' },
+      ],
+      tables: [
+        {
+          title: 'Live engagement',
+          columns: ['Action', 'Total', 'Per participant'],
+          rows: ([['Chat messages', live.chats], ['Reactions', live.reactions], ['Gifts', live.gifts]] as [string, number][])
+            .map(([name, total]) => [name, count(total), live.activeMembers ? (total / live.activeMembers).toFixed(1) : '0']),
+          empty: '',
+        },
+        {
+          title: 'Top performing content categories',
+          columns: ['Category', 'Published', 'Member interactions'],
+          rows: social.categories.slice(0, 6).map(row => [row.category, count(row.posts), count(row.interactions)]),
+          empty: 'No posts or interactions in this period.',
+        },
+      ],
+      notes: [
+        'Interactions are likes, saves, reposts, RSVPs and comments. Categories are ranked by interactions.',
+        'Automated accounts, hosts in their own broadcast, and authors on their own posts are left out of engagement.',
+      ],
+    },
+    {
+      id: 'investor',
+      title: 'Investor Growth and Unit Economics',
+      summary: `${plural(growth.members, 'member')}, ${money(mrr)} monthly recurring revenue`,
+      metrics: [
+        { label: 'DAU / MAU', value: growth.activeMonth ? percent(growth.activeToday / growth.activeMonth) : '0%', note: `As of today. ${count(growth.activeToday)} active in 24 hours, ${count(growth.activeMonth)} in 30 days.`, kind: 'measured' },
+        { label: 'Active members', value: count(growth.activeMembers), note: 'Signed-in members seen in this period.', kind: 'measured' },
+        { label: 'New signups', value: count(growth.signups), note: `${count(growth.members)} members in total.`, kind: 'measured' },
+        {
+          label: 'Signup growth rate',
+          value: change == null ? 'n/a' : `${change > 0 ? '+' : ''}${percent(change)}`,
+          note: previous == null ? 'All time has no earlier period to compare with.' : `${count(growth.signups)} against ${count(previous)} in the period before.`,
+          kind: 'measured',
+        },
+        { label: 'SIR Society MRR', value: money(mrr), note: `As of today. ${plural(paying, 'paying member')}, ${count(society.cancelling)} set to cancel.`, kind: 'measured' },
+        { label: 'ARPPU', value: money(data.payers ? revenue / data.payers : 0), note: `${money(revenue)} from ${plural(data.payers, 'paying user')} in this period.`, kind: 'measured' },
+        { label: 'Live gift volume', value: `${count(coins.giftCoins)} coins`, note: `${plural(coins.giftsSent, 'gift')} from ${plural(coins.gifters, 'member')}.`, kind: 'measured' },
+        { label: 'Coin bundle sales', value: money(coins.netCents), note: `${plural(coins.purchases, 'purchase')}, after refunds and chargebacks.`, kind: 'measured' },
+        { label: 'Society payments', value: money(society.collectedCents), note: 'Collected in this period, before any refunds.', kind: 'measured' },
+      ],
+      tables: [
+        {
+          title: 'SIR Society MRR by tier (as of today)',
+          columns: ['Tier', 'Paying members', 'MRR', 'Share of MRR'],
+          rows: [
+            ...society.tiers.map(row => [SOCIETY_TIERS_REPORTED.find(tier => tier.key === row.tier)?.label ?? row.tier, count(row.members), money(row.mrrCents), mrr ? percent(row.mrrCents / mrr) : '0%']),
+            ['Total', count(paying), money(mrr), mrr ? '100%' : '0%'],
+          ],
+          empty: '',
+        },
+        {
+          title: 'Coin bundle sales',
+          columns: ['Bundle', 'Purchases', 'Coins', 'Net sales'],
+          rows: coins.bundles.map(row => [row.name, count(row.purchases), count(row.coins), money(row.netCents)]),
+          empty: 'No coin bundles sold in this period.',
+        },
+      ],
+      notes: [
+        'MRR counts Stripe subscriptions that are active or being retried, at the checkout price or else the tier list price. Trials are left out, and annual plans count as one twelfth.',
+        'ARPPU is coin bundle sales plus Society payments, divided by the people who paid. Gifts are paid for with coins already sold, so they are not added again.',
+      ],
+    },
+  ];
+}

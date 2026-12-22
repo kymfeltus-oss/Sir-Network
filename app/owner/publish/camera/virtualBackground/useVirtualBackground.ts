@@ -5,6 +5,9 @@ import type { VirtualBackgroundEngine } from "./engine";
 import { DEFAULT_SETTINGS, loadCustomImage, loadSettings, prepareCustomImage, saveCustomImage, saveSettings, type VirtualBackgroundSettings } from "./settings";
 
 const START_TIMEOUT_MS = 25_000;
+/** Phones reset the graphics processor now and then. A running background restarts by itself, unless it stopped less
+    than this long after the last restart. */
+const RESTART_GAP_MS = 30_000;
 
 export type VirtualBackgroundState = "off" | "loading" | "on" | "failed";
 
@@ -29,6 +32,8 @@ export function useVirtualBackground(options: Options) {
   const restoredRef = useRef<Promise<void> | null>(null);
   const cameraOpenRef = useRef(false);
   const failedRef = useRef(false);
+  const restartedAtRef = useRef(-RESTART_GAP_MS);
+  const syncRef = useRef<() => Promise<void>>(async () => undefined);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const [settings, setSettings] = useState<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
   const [customImage, setCustomImage] = useState<Blob | null>(null);
@@ -72,8 +77,16 @@ export function useVirtualBackground(options: Options) {
       customImage: customImageRef.current,
       onFailure: (error) => {
         engineRef.current = null;
-        fail(error);
-        if (cameraOpenRef.current) void optionsRef.current.publishTrack(null);
+        const now = performance.now();
+        const restart = cameraOpenRef.current && now - restartedAtRef.current > RESTART_GAP_MS;
+        if (!restart) fail(error);
+        if (!cameraOpenRef.current) return;
+        const handedBack = optionsRef.current.publishTrack(null);
+        if (!restart) return;
+        restartedAtRef.current = now;
+        optionsRef.current.log("virtual-background-restart", { error: error.message });
+        const again = () => syncRef.current();
+        void handedBack.then(again, again);
       },
     });
     void creating.then((engine) => { if (expired) engine.destroy(); }, () => undefined);
@@ -130,6 +143,8 @@ export function useVirtualBackground(options: Options) {
     return queueRef.current;
   }, [fail, startEngine]);
 
+  useEffect(() => { syncRef.current = sync; }, [sync]);
+
   const { mirrorPreview } = options;
   useEffect(() => { engineRef.current?.update({ mirrorPreview }); }, [mirrorPreview]);
 
@@ -161,6 +176,12 @@ export function useVirtualBackground(options: Options) {
     }
   }, [update]);
 
+  /** Frames the camera once around where the streamer is now. It then stays put. */
+  const centerPerson = useCallback(() => {
+    const personX = engineRef.current?.findPerson();
+    if (typeof personX === "number") update({ personX });
+  }, [update]);
+
   const retry = useCallback(() => {
     failedRef.current = false;
     void sync();
@@ -184,5 +205,5 @@ export function useVirtualBackground(options: Options) {
 
   const isPublishing = useCallback(() => engineRef.current !== null, []);
 
-  return { settings, state, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
+  return { settings, state, notice, customImage, update, chooseImage, centerPerson, retry, open, close, isPublishing };
 }

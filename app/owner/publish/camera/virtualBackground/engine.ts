@@ -1,6 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop } from "./compositor";
-import { MAX_OFFSET, studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
+import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
    the compositor puts them over the chosen background, and the canvas becomes the video track that is published.
@@ -16,13 +16,12 @@ const FRAME_MS = 1000 / FPS;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
 const MASK_SIZE = 256;
 const CURRENT_MASK_WEIGHT = 0.75;
-/** How far auto-centring may zoom in to move the streamer to the middle, and how quickly it follows them. */
+/** A mask pixel that changes by more than this is movement, not flicker, and is taken as it is: averaging it with the
+    last frame would leave a trail of the real room behind the streamer. */
+const MOVEMENT = 0.25;
+/** How far "Center me" may zoom in to move the streamer to the middle. */
 const MAX_CENTER_ZOOM = 1.35;
-const CENTER_FOLLOW_MS = 700;
-/** Movement smaller than this share of the frame is ignored, so the picture is still while the streamer talks. */
-const CENTER_DEAD_ZONE = 0.02;
-/** How far off the chair the streamer may be, as a share of the frame, before the chair moves to them. */
-const CHAIR_TOLERANCE = 0.05;
+const IMAGE_RETRY_MS = 3_000;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
@@ -52,6 +51,16 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
   }
 }
 
+/** The fixed part of the camera that puts personX in the middle. It never leaves the camera frame, so moving over costs
+    some zoom. */
+function cameraCrop(personX: number): CameraCrop {
+  const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
+  const shift = Math.min(reach, Math.max(-reach, personX - 0.5));
+  const zoom = 1 / (1 - 2 * Math.abs(shift));
+  // Zoom from a little above the middle, about where a face is, so the head keeps its height.
+  return { centerX: 0.5 + shift, centerY: 0.4 + 0.1 / zoom, zoom };
+}
+
 export type VirtualBackgroundEngineOptions = {
   /** Plays the raw camera. The engine only reads it, so switching cameras needs nothing here. */
   video: HTMLVideoElement;
@@ -74,10 +83,6 @@ export class VirtualBackgroundEngine {
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
   private readonly smoothed = new Float32Array(MASK_SIZE * MASK_SIZE);
   private hasMask = false;
-  /** Where the streamer is across the camera frame, 0-1: the goal, and the smoothed value in use. */
-  private centerGoal = 0.5;
-  private center: number | null = null;
-  private centeredAt = 0;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
   private mirrorPreview: boolean;
@@ -222,48 +227,31 @@ export class VirtualBackgroundEngine {
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
     // Rotating a phone turns the camera frame; the studio picture follows.
     void this.loadBackground();
+    compositor.capture(video);
     this.updateMask();
 
+    // The picture's place depends only on the settings, never on where the streamer is.
     const useImage = usesPicture(settings.mode) && compositor.hasImage;
-    const crop = this.cameraCrop(useImage && settings.autoCenter);
-    // Someone sitting too far over to centre completely: the chair moves the rest of the way to them.
-    // A small remainder is left alone, because moving the picture also crops the signs at its edges.
-    const remainder = settings.autoCenter ? ((this.center ?? 0.5) - crop.centerX) * crop.zoom : 0;
-    const leftOver = Math.sign(remainder) * Math.max(0, Math.abs(remainder) - CHAIR_TOLERANCE);
-    const chairX = Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, settings.offsetX + (this.mirrorPreview ? -leftOver : leftOver)));
     const placement = (mirrored: boolean): BackgroundPlacement | null => useImage ? {
-      offsetX: mirrored ? -chairX : chairX,
+      offsetX: mirrored ? -settings.offsetX : settings.offsetX,
       offsetY: settings.offsetY,
       zoom: settings.zoom,
     } : null;
 
-    compositor.prepare(video, this.mask, MASK_SIZE, MASK_SIZE, !useImage);
+    compositor.prepare(this.mask, MASK_SIZE, MASK_SIZE, !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
     compositor.compose([
       { mirror: this.mirrorPreview, placement: placement(false) },
       { mirror: false, placement: placement(this.mirrorPreview) },
-    ], crop);
+    ], cameraCrop(useImage ? settings.personX : 0.5));
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }
 
-  /** Follows the streamer's head smoothly. The crop never leaves the camera frame, so moving over costs some zoom. */
-  private cameraCrop(enabled: boolean): CameraCrop {
-    const now = performance.now();
-    const goal = enabled ? this.centerGoal : 0.5;
-    if (this.center === null) this.center = goal;
-    else this.center += (goal - this.center) * (1 - Math.exp(-(now - this.centeredAt) / CENTER_FOLLOW_MS));
-    this.centeredAt = now;
-    const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
-    const shift = Math.min(reach, Math.max(-reach, this.center - 0.5));
-    const zoom = 1 / (1 - 2 * Math.abs(shift));
-    // Zoom from a little above the middle, about where a face is, so the head keeps its height.
-    return { centerX: 0.5 + shift, centerY: 0.4 + 0.1 / zoom, zoom };
-  }
-
-  /** Finds the middle of the head: the median column of the mask's top part, which a raised hand barely moves. */
-  private findCenter() {
+  /** Where the middle of the head is across the camera frame, 0-1, or null when nobody is in it. It is the median column of
+      the mask's top part, which a raised hand barely moves. */
+  findPerson(): number | null {
     const { mask } = this;
     let top = -1;
     for (let y = 0; y < MASK_SIZE && top < 0; y += 2) {
@@ -271,7 +259,7 @@ export class VirtualBackgroundEngine {
       for (let x = 0; x < MASK_SIZE; x += 2) if (mask[y * MASK_SIZE + x] > 127) count += 1;
       if (count >= MASK_SIZE * 0.03) top = y;
     }
-    if (top < 0) return;
+    if (top < 0) return null;
     const columns = new Uint32Array(MASK_SIZE);
     let total = 0;
     const bottom = Math.min(MASK_SIZE, top + Math.round(MASK_SIZE * 0.25));
@@ -286,11 +274,9 @@ export class VirtualBackgroundEngine {
     let seen = 0;
     for (let x = 0; x < MASK_SIZE; x += 2) {
       seen += columns[x];
-      if (seen * 2 < total) continue;
-      const found = (x + 1) / MASK_SIZE;
-      if (Math.abs(found - this.centerGoal) > CENTER_DEAD_ZONE) this.centerGoal = found;
-      return;
+      if (seen * 2 >= total) return (x + 1) / MASK_SIZE;
     }
+    return null;
   }
 
   private updateMask() {
@@ -302,16 +288,16 @@ export class VirtualBackgroundEngine {
       const current = result.confidenceMasks?.[0]?.getAsFloat32Array();
       if (!current || current.length !== this.smoothed.length) return;
       usable = true;
-      const weight = this.hasMask ? CURRENT_MASK_WEIGHT : 1;
       for (let i = 0; i < current.length; i += 1) {
-        const value = current[i] * weight + this.smoothed[i] * (1 - weight);
+        const previous = this.smoothed[i];
+        const steady = this.hasMask && Math.abs(current[i] - previous) < MOVEMENT;
+        const value = steady ? current[i] * CURRENT_MASK_WEIGHT + previous * (1 - CURRENT_MASK_WEIGHT) : current[i];
         this.smoothed[i] = value;
         this.mask[i] = value * 255;
       }
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
-    this.findCenter();
   }
 
   /** Loads the picture for the current mode and orientation, once; the previous one stays up until it is ready. */
@@ -326,7 +312,8 @@ export class VirtualBackgroundEngine {
     if (key instanceof Blob) image = await createImageBitmap(key).catch(() => null);
     else image = await fetchImage(key) ?? (portrait ? await fetchImage(pictures.landscape) : null);
     if (!image) {
-      console.warn("[owner-camera] virtual background picture could not be loaded; blurring the room instead");
+      console.warn("[owner-camera] virtual background picture could not be loaded; trying again shortly");
+      window.setTimeout(() => { if (this.imageKey === key) this.imageKey = null; }, IMAGE_RETRY_MS);
       return;
     }
     if (!this.destroyed && this.imageKey === key) this.compositor.setImage(image);

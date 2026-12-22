@@ -1053,6 +1053,7 @@ export default function OwnerCameraPublisher({
             onAir={broadcastIsLive}
             onChange={background.update}
             onChooseImage={background.chooseImage}
+            onCenter={background.centerPerson}
             onRetry={background.retry}
             onClose={() => setBackgroundPanelOpen(false)}
           />

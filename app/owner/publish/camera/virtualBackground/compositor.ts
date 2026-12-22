@@ -87,7 +87,7 @@ uniform bool uMirror;
 uniform vec2 uCenter;
 uniform vec2 uSize;
 uniform vec2 uFeather;
-/** Centre x, centre y and zoom of the camera crop that keeps the streamer in the middle. */
+/** Centre x, centre y and zoom of the camera crop set with "Center me". */
 uniform vec3 uCrop;
 in vec2 vUv;
 out vec4 outColor;
@@ -184,12 +184,19 @@ export class VirtualBackgroundCompositor {
 
   get hasImage() { return this.imageSize !== null; }
 
-  /** Loads one camera frame and its mask and runs the passes that both outputs share. */
-  prepare(video: HTMLVideoElement, mask: Uint8Array, maskWidth: number, maskHeight: number, blurMode: boolean) {
+  /** Takes the camera frame to draw. Call it before finding the streamer, which takes long enough for the video to
+      move on: a mask of one frame over the picture of the next lets the real room show beside a moving streamer. */
+  capture(video: HTMLVideoElement) {
     const gl = this.gl;
-    const width = video.videoWidth;
-    const height = video.videoHeight;
-    this.frame = { width, height };
+    this.frame = { width: video.videoWidth, height: video.videoHeight };
+    gl.bindTexture(gl.TEXTURE_2D, this.camera);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+  }
+
+  /** Loads the captured frame's mask and runs the passes that both outputs share. */
+  prepare(mask: Uint8Array, maskWidth: number, maskHeight: number, blurMode: boolean) {
+    const gl = this.gl;
+    const { width, height } = this.frame;
     // Two pictures: next to each other when upright, one above the other when wide, to stay within canvas size limits.
     const canvasWidth = height > width ? width * 2 : width;
     const canvasHeight = height > width ? height : height * 2;
@@ -197,8 +204,6 @@ export class VirtualBackgroundCompositor {
       this.canvas.width = canvasWidth;
       this.canvas.height = canvasHeight;
     }
-    gl.bindTexture(gl.TEXTURE_2D, this.camera);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskWidth, maskHeight, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
 

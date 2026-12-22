@@ -28,6 +28,7 @@ type Props = {
   onAir: boolean;
   onChange: (changes: Partial<VirtualBackgroundSettings>) => void;
   onChooseImage: (file: File) => Promise<void>;
+  onCenter: () => void;
   onRetry: () => void;
   /** Floats over the camera with a close button; without it the controls sit in the page. */
   onClose?: () => void;
@@ -35,10 +36,10 @@ type Props = {
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
 
-export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onRetry, onClose }: Props) {
+export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const hasPicture = usesPicture(settings.mode);
-  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1;
+  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1 && settings.personX === 0.5;
 
   return (
     <section id={id} className={`${styles.controls} ${onClose ? styles.panel : styles.inline}`} aria-label="Virtual background">
@@ -88,7 +89,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
         <div className={styles.alignment}>
           <div className={styles.alignmentHeader}>
             <h3>Chair alignment</h3>
-            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1 })}>Reset</button>
+            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5 })}>Reset</button>
           </div>
           <label className={styles.slider}>
             <span>Horizontal<output>{percent(settings.offsetX)}</output></span>
@@ -102,10 +103,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             <span>Zoom<output>{settings.zoom.toFixed(2)}×</output></span>
             <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={settings.zoom} onChange={(event) => onChange({ zoom: Number(event.target.value) })} />
           </label>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={settings.autoCenter} onChange={(event) => onChange({ autoCenter: event.target.checked })} />
-            Keep me centered
-          </label>
+          {state === "on" ? <button type="button" className={styles.textButton} onClick={onCenter}>Center me</button> : null}
           {onAir ? null : (
             <label className={styles.toggle}>
               <input type="checkbox" checked={settings.guide} onChange={(event) => onChange({ guide: event.target.checked })} />

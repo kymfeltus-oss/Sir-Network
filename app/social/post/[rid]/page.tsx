@@ -12,5 +12,5 @@ export default async function SocialPostPage({ params }: { params: Promise<{ rid
   const { rid } = await params;
   const postId = Number(rid);
   if (!/^\d+$/.test(rid) || !Number.isSafeInteger(postId) || postId <= 0) notFound();
-  return <Suspense fallback={<main style={{ padding: 32 }}>Loading post…</main>}><SocialWorkspace postId={postId} /></Suspense>;
+  return <Suspense fallback={<main style={{ padding: 32 }}>Loading post…</main>}><SocialWorkspace key={postId} postId={postId} /></Suspense>;
 }

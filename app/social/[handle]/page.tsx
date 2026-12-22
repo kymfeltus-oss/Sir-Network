@@ -12,5 +12,5 @@ export default async function SocialProfilePage({ params }: { params: Promise<{ 
   const reserved = (RESERVED_SOCIAL_SEGMENTS as readonly string[]).includes(handle.toLowerCase());
   if (reserved) redirect('/social?view=people');
   if (!handle) notFound();
-  return <Suspense fallback={<main style={{ padding: 32 }}>Loading profile…</main>}><SocialWorkspace profileHandle={handle} /></Suspense>;
+  return <Suspense fallback={<main style={{ padding: 32 }}>Loading profile…</main>}><SocialWorkspace key={handle} profileHandle={handle} /></Suspense>;
 }

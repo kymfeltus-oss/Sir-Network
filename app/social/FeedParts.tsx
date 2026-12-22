@@ -1,236 +1,16 @@
 'use client';
 
-import { type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FormEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Bookmark, ChevronLeft, ChevronRight, Film, Heart, ImagePlus, LayoutGrid, MessageCircle, MoreHorizontal, Plus, Send, Settings, X } from 'lucide-react';
-import CommunityPoll, { CommunityPollPrompt, communityPollCopy } from './CommunityPoll';
 import { impressionRef } from '@/lib/live/track-views';
+import { CommunityPollPrompt, communityPollCopy } from './CommunityPoll';
+import PostMedia from './PostMedia';
+import { CommentPanel } from './SocialComments';
+import { SocialIcon, type SocialIconName } from './SocialIcons';
+import { Avatar, FounderBadge, SafeImage, StoryMedia, fullDate, isFounder, longTime, mediaUrl, postHref, postMedia, profileHref, reducedMotion, relativeTime, useDialog, type FeedItem, type FeedProfile, type FeedUser, type PostAction, type ProfileDraft, type ProfileHighlight, type ProfileTab, type StoryGroup } from './SocialShared';
 import css from './Feed.module.css';
 
-export type FeedUser = { id: number; handle: string; name: string; avatar_url?: string };
-export type FeedPerson = { id: number; handle: string; name: string; avatar?: string; following?: boolean; private?: boolean; follow_request_pending?: boolean; bio?: string; is_me?: boolean };
-export type FeedProfile = FeedPerson & { website?: string; posts?: number; followers?: number; following_count?: number };
-export type ProfileDraft = { name: string; bio: string; website: string; private: boolean };
-export type FeedItem = {
-  id: number; owner: number; owner_name?: string; owner_handle?: string; owner_avatar?: string; comment_items?: Comment[];
-  title?: string; body?: string; extra?: Record<string, unknown>;
-  social?: { format?: string; media?: string; media_ids?: string[]; options?: string[]; votes?: number[]; my_vote?: number | null };
-  likes?: number; comments?: number; reposts?: number; liked?: boolean; saved?: boolean; reposted?: boolean; viewed?: boolean; created?: number;
-};
-export type StoryGroup = { owner: number; handle: string; name: string; avatar: string; stories: FeedItem[]; unseen: boolean; latest: number };
-export type ProfileTab = 'posts' | 'reels' | 'saved';
-export type ProfileHighlight = { id: number; title: string; items: FeedItem[] };
-type Comment = { id: number; body: string; author: { handle: string; name: string; avatar?: string } };
-
-/** Static segments under /social (post, profile) are sent to account discovery instead of a broken profile URL. */
-const RESERVED_SEGMENTS = new Set(['post', 'profile']);
-export function profileHref(handle: string) {
-  const clean = String(handle || '').replace(/^@/, '');
-  return !clean || RESERVED_SEGMENTS.has(clean.toLowerCase()) ? '/social?view=people' : `/social/${encodeURIComponent(clean)}`;
-}
-export function postHref(id: number) { return `/social/post/${id}`; }
-
-export function mediaUrl(id: unknown) {
-  const value = String(id || '').trim();
-  if (value.startsWith('data:image/')) return value;
-  if (/^https:\/\//i.test(value)) return value;
-  if (value.startsWith('/api/social/media/')) return value;
-  if (/^[a-zA-Z0-9_-]{20,80}$/.test(value)) return `/api/social/media/${encodeURIComponent(value)}`;
-  return '';
-}
-
-export function relativeTime(seconds?: number) {
-  if (!seconds) return '';
-  const diff = Math.max(0, Date.now() / 1000 - seconds);
-  if (diff < 60) return 'now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-  if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}d`;
-  return new Date(seconds * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function fullDate(seconds?: number) { return seconds ? new Date(seconds * 1000).toLocaleString() : ''; }
-
-function reducedMotion() {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function MediaFallback({ label = 'Media unavailable', className = '' }: { label?: string; className?: string }) {
-  return <span className={`${css.mediaFallback} ${className}`} role="img" aria-label={label}>{label}</span>;
-}
-
-function SafeImage({ src, alt, className, loading, draggable }: { src: string; alt: string; className?: string; loading?: 'lazy' | 'eager'; draggable?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <MediaFallback label="Media unavailable" className={className} />;
-  return <img className={className} src={src} alt={alt} loading={loading} draggable={draggable} onError={() => setFailed(true)} />;
-}
-
-function SafeVideo({ src, alt, className, muted = false, controls = false, autoPlay = false, playsInline = true, preload = 'metadata', loop = false }: { src: string; alt: string; className?: string; muted?: boolean; controls?: boolean; autoPlay?: boolean; playsInline?: boolean; preload?: 'none' | 'metadata' | 'auto'; loop?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <MediaFallback label="Media unavailable" className={className} />;
-  return <video className={className} src={src} muted={muted} controls={controls} autoPlay={autoPlay} playsInline={playsInline} preload={preload} loop={loop} aria-label={alt} onError={() => setFailed(true)} />;
-}
-
-function SafeAudio({ src, className }: { src: string; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <MediaFallback label="Audio unavailable" className={className} />;
-  return <audio className={className} src={src} controls preload="metadata" onError={() => setFailed(true)} />;
-}
-
-export function Avatar({ src, name, size = 36 }: { src?: string; name?: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  return <span className={css.avatar} style={{ '--size': `${size}px` } as CSSProperties}>
-    {src && !failed ? <img src={src} alt="" width={size} height={size} decoding="async" onError={() => setFailed(true)} /> : <span aria-hidden="true">{(name || '?').slice(0, 1).toUpperCase()}</span>}
-  </span>;
-}
-
-export function ProfileHeader({ account, own, editing, draft, tab, busy, highlights, hasStory, onStory, onEdit, onSettings, onSave, onCancel, onNewPost, onFollow, onMessage, onTabChange, onHighlightOpen, onFieldChange }: {
-  account: FeedProfile;
-  own: boolean;
-  editing: boolean;
-  draft: ProfileDraft;
-  tab: ProfileTab;
-  busy: boolean;
-  highlights: ProfileHighlight[];
-  hasStory: boolean;
-  onStory: () => void;
-  onEdit: () => void;
-  onSettings: () => void;
-  onSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
-  onCancel: () => void;
-  onNewPost: () => void;
-  onFollow: () => void;
-  onMessage: () => void;
-  onTabChange: (tab: ProfileTab) => void;
-  onHighlightOpen: (highlight: ProfileHighlight) => void;
-  onFieldChange: (field: keyof ProfileDraft, value: string | boolean) => void;
-}) {
-  const followLabel = account.following ? 'Following' : account.follow_request_pending ? 'Requested' : account.private ? 'Request to follow' : 'Follow';
-  return <>
-    <header className={css.profileHeader}>
-      <button type="button" className={css.profileAvatarButton} onClick={onStory} disabled={!hasStory} aria-label={hasStory ? `View @${account.handle}'s story` : `@${account.handle}'s profile photo`}>
-        <span className={`${css.profileAvatarRing} ${hasStory ? css.profileAvatarActive : ''}`}><Avatar src={account.avatar} name={account.name || account.handle} size={150} /></span>
-      </button>
-      <div className={css.profileDetails}>
-        <div className={css.profileTop}>
-          <div className={css.profileIdentity}>
-            <h1 className={css.profileName}>@{account.handle}</h1>
-          </div>
-          <div className={css.profileActions}>
-            {own ? <>
-              <button type="button" className={`${css.profileButton} ${css.profileButtonGhost}`} onClick={onEdit} aria-expanded={editing}>Edit profile</button>
-              <button type="button" className={`${css.profileButton} ${css.profileButtonLime}`} onClick={onNewPost}><Plus aria-hidden="true" /> New post</button>
-              <button type="button" className={css.profileIconButton} onClick={onSettings} aria-label="Profile settings"><Settings aria-hidden="true" /></button>
-            </> : <>
-              <button type="button" className={`${css.profileButton} ${account.following || account.follow_request_pending ? css.profileButtonGhost : css.profileButtonLime}`} onClick={onFollow} aria-pressed={Boolean(account.following || account.follow_request_pending)}>{followLabel}</button>
-              <button type="button" className={`${css.profileButton} ${css.profileButtonGhost}`} onClick={onMessage}><MessageCircle aria-hidden="true" /> Message</button>
-              <details className={css.profileMore}>
-                <summary className={css.profileIconButton} aria-label="More profile options"><MoreHorizontal aria-hidden="true" /></summary>
-                <div className={css.moreMenu}><button type="button">Report profile</button></div>
-              </details>
-            </>}
-          </div>
-        </div>
-        <div className={css.profileStats}>
-          <span><strong>{Number(account.posts || 0)}</strong> posts</span>
-          <span><strong>{Number(account.followers || 0)}</strong> followers</span>
-          <span><strong>{Number(account.following_count || 0)}</strong> following</span>
-        </div>
-        <div className={css.profileIdentity}><strong>{account.name}</strong></div>
-        {account.bio ? <p className={css.profileBio}>{account.bio}</p> : <p className={css.profileBioMuted}>No bio yet.</p>}
-        {account.website ? <a className={css.profileWebsite} href={account.website} target="_blank" rel="noreferrer">{account.website.replace(/^https?:\/\//, '')}</a> : null}
-      </div>
-    </header>
-    {editing && own ? <form className={css.profileEditForm} onSubmit={onSave}>
-      <div className={css.profileEditFields}>
-        <label>Name<input value={draft.name} onChange={event => onFieldChange('name', event.target.value)} maxLength={80} /></label>
-        <label>Bio<textarea value={draft.bio} onChange={event => onFieldChange('bio', event.target.value)} maxLength={500} /></label>
-        <label>Website<input value={draft.website} onChange={event => onFieldChange('website', event.target.value)} inputMode="url" maxLength={500} /></label>
-        <label className={css.profileCheck}><input type="checkbox" checked={draft.private} onChange={event => onFieldChange('private', event.target.checked)} /> Private account</label>
-      </div>
-      <div className={css.profileEditActions}>
-        <button type="submit" className={`${css.profileButton} ${css.profileButtonLime}`} disabled={busy}>Save profile</button>
-        <button type="button" className={`${css.profileButton} ${css.profileButtonGhost}`} onClick={onCancel} disabled={busy}>Cancel</button>
-      </div>
-    </form> : null}
-    {highlights.length ? <nav className={css.profileHighlights} aria-label="Story highlights">
-      {highlights.map(highlight => {
-        const first = highlight.items[0];
-        const media = first?.social?.media_ids?.[0] || first?.social?.media || first?.extra?.media;
-        return <button key={highlight.id} type="button" className={css.profileHighlight} onClick={() => onHighlightOpen(highlight)}>
-          <span className={css.profileHighlightCircle}>{media ? <SafeImage src={mediaUrl(media)} alt="" /> : <span>{highlight.title.slice(0, 1).toUpperCase()}</span>}</span>
-          <span>{highlight.title}</span>
-        </button>;
-      })}
-    </nav> : null}
-    <nav className={css.profileTabs} aria-label="Profile post view">
-      <button type="button" className={`${css.profileTab} ${tab === 'posts' ? css.profileTabActive : ''}`} onClick={() => onTabChange('posts')} aria-pressed={tab === 'posts'}><LayoutGrid aria-hidden="true" /> POSTS</button>
-      <button type="button" className={`${css.profileTab} ${tab === 'reels' ? css.profileTabActive : ''}`} onClick={() => onTabChange('reels')} aria-pressed={tab === 'reels'}><Film aria-hidden="true" /> REELS</button>
-      {own ? <button type="button" className={`${css.profileTab} ${tab === 'saved' ? css.profileTabActive : ''}`} onClick={() => onTabChange('saved')} aria-pressed={tab === 'saved'}><Bookmark aria-hidden="true" /> SAVED</button> : null}
-    </nav>
-  </>;
-}
-
-function profileGridMedia(item: FeedItem) {
-  const extra = item.extra || {};
-  const format = String(item.social?.format || extra.format || 'text');
-  const mediaIds = item.social?.media_ids?.length ? item.social.media_ids : (item.social?.media || extra.media ? [String(item.social?.media || extra.media)] : []);
-  const text = String(item.title || item.body || 'Post');
-  const isVideo = Boolean(mediaIds[0] && ['video', 'reel'].includes(format));
-  return <>
-    {mediaIds[0] && isVideo ? <SafeVideo src={mediaUrl(mediaIds[0])} alt={text} muted playsInline preload="metadata" /> : mediaIds[0] ? <SafeImage src={mediaUrl(mediaIds[0])} alt={text} loading="lazy" /> : <span className={`${css.profileGridText} ${format === 'poll' ? css.profileGridPoll : ''}`}>{text}</span>}
-    {mediaIds.length > 1 || format === 'reel' ? <span className={css.profileGridMediaBadge} aria-label={format === 'reel' ? 'Reel' : 'Carousel'}>{format === 'reel' ? <Film aria-hidden="true" /> : <LayoutGrid aria-hidden="true" />}</span> : null}
-    <span className={css.profileGridOverlay}>
-      <span><Heart aria-hidden="true" /> {Number(item.likes || 0)}</span>
-      <span><MessageCircle aria-hidden="true" /> {Number(item.comments || 0)}</span>
-    </span>
-  </>;
-}
-
-export function ProfileGrid({ items, reels = false, onOpen }: { items: FeedItem[]; reels?: boolean; onOpen?: (index: number) => void }) {
-  return <div className={css.profileGrid} aria-label="Post grid">
-    {items.map((item, index) => <Link key={item.id} className={`${css.profileGridItem} ${reels ? css.profileGridReel : ''}`} href={postHref(item.id)} onClick={event => { if (onOpen) { event.preventDefault(); onOpen(index); } }} aria-label={`Open post from @${item.owner_handle || 'member'}`}>
-      {profileGridMedia(item)}
-    </Link>)}
-  </div>;
-}
-
-export function PostLightbox({ items, index, me, signInHref, onClose, onPrevious, onNext, onFollow, followLabel = 'Follow', onAction, onVote, onShare }: { items: FeedItem[]; index: number; me: FeedUser | null; signInHref: string; onClose: () => void; onPrevious: () => void; onNext: () => void; onFollow?: () => void; followLabel?: string; onAction: (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void; onVote: (item: FeedItem, choice: number) => void; onShare: (item: FeedItem) => void }) {
-  const item = items[index];
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!item) return;
-    const previous = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); if (event.key === 'ArrowLeft') onPrevious(); if (event.key === 'ArrowRight') onNext(); };
-    window.addEventListener('keydown', onKeyDown);
-    dialog.current?.focus();
-    return () => { document.documentElement.style.overflow = previous; window.removeEventListener('keydown', onKeyDown); };
-  }, [item, onClose, onNext, onPrevious]);
-  if (!item) return null;
-  const handle = item.owner_handle || 'member';
-  return <div className={css.profileLightbox} role="dialog" aria-modal="true" aria-label={`Post from @${handle}`} tabIndex={-1} ref={dialog} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className={css.lightboxPanel}>
-      <button type="button" className={css.lightboxClose} onClick={onClose} aria-label="Close post"><X aria-hidden="true" /></button>
-      {index > 0 ? <button type="button" className={`${css.lightboxNav} ${css.lightboxPrevious}`} onClick={onPrevious} aria-label="Previous post"><ChevronLeft aria-hidden="true" /></button> : null}
-      {index + 1 < items.length ? <button type="button" className={`${css.lightboxNav} ${css.lightboxNext}`} onClick={onNext} aria-label="Next post"><ChevronRight aria-hidden="true" /></button> : null}
-      <div className={css.lightboxMedia}>{profileGridMedia(item)}</div>
-      <div className={css.lightboxDetails}>
-        <header className={css.lightboxHeader}>
-          <Link href={profileHref(handle)} className={css.avatarLink}><Avatar src={item.owner_avatar} name={item.owner_name || handle} size={36} /></Link>
-          <Link href={profileHref(handle)} className={css.handleLink}>@{handle}</Link>
-          {onFollow ? <button type="button" className={css.lightboxFollow} onClick={onFollow}>{followLabel}</button> : null}
-          <details className={css.profileMore}><summary className={css.profileIconButton} aria-label="More post options"><MoreHorizontal aria-hidden="true" /></summary><div className={css.moreMenu}><Link href={postHref(item.id)}>Open post</Link></div></details>
-        </header>
-        <PostCard item={item} me={me} signInHref={signInHref} detail hideHeader className={css.lightboxPost} onAction={onAction} onVote={onVote} onShare={onShare} />
-      </div>
-    </div>
-  </div>;
-}
+/* ---------- Stories ---------- */
 
 /** Group active Stories by account: unseen accounts first, then most recent. */
 export function groupStories(stories: FeedItem[]) {
@@ -250,32 +30,33 @@ export function StoriesTray({ me, mine, groups, ready, onOpen, onAdd }: { me: Fe
   return <nav className={css.tray} aria-label="Stories">
     {me ? <div className={css.bubble}>
       <button type="button" className={css.bubbleButton} onClick={event => mine ? onOpen(mine, event.currentTarget) : onAdd()} aria-label={mine ? 'View your story' : 'Add to your story'}>
-        <span className={`${css.ring} ${mine ? (mine.unseen ? '' : css.ringSeen) : css.ringNone}`}><span className={css.ringGap}><Avatar src={me.avatar_url} name={me.name} size={58} /></span></span>
+        <span className={`${css.ring} ${mine ? (mine.unseen ? '' : css.ringSeen) : css.ringNone}`}><span className={css.ringGap}><Avatar src={me.avatar_url} name={me.name} size={56} /></span></span>
         <span className={css.bubbleLabel}>Your story</span>
-        {mine ? null : <span className={css.plus} aria-hidden="true"><Plus /></span>}
       </button>
-      {mine ? <button type="button" className={css.plus} onClick={onAdd} aria-label="Add to your story"><Plus aria-hidden="true" /></button> : null}
+      <button type="button" className={css.plus} onClick={onAdd} aria-label="Add to your story"><SocialIcon name="plus" /></button>
     </div> : null}
     {groups.map(group => <div className={css.bubble} key={group.owner}>
       <button type="button" className={css.bubbleButton} onClick={event => onOpen(group, event.currentTarget)} aria-label={`${group.unseen ? 'New story' : 'Story'} from @${group.handle}`}>
-        <span className={`${css.ring} ${group.unseen ? '' : css.ringSeen}`}><span className={css.ringGap}><Avatar src={group.avatar} name={group.name} size={58} /></span></span>
+        <span className={`${css.ring} ${group.unseen ? '' : css.ringSeen}`}><span className={css.ringGap}><Avatar src={group.avatar} name={group.name} size={56} /></span></span>
+        <span className={`${css.bubbleLabel} ${group.unseen ? css.bubbleLabelNew : ''}`}>{group.handle}</span>
       </button>
-      <Link className={`${css.bubbleLabel} ${css.bubbleLink} ${group.unseen ? css.bubbleLabelNew : ''}`} href={profileHref(group.handle)}>{group.handle}</Link>
     </div>)}
-    {!ready && Array.from({ length: me ? 5 : 6 }, (_, index) => <div className={css.bubble} key={`placeholder-${index}`} aria-hidden="true"><span className={css.bubbleSkeleton} /><span className={css.labelSkeleton} /></div>)}
+    {!ready && Array.from({ length: 6 }, (_, index) => <div className={css.bubble} key={`placeholder-${index}`} aria-hidden="true"><span className={css.bubbleSkeleton} /><span className={css.labelSkeleton} /></div>)}
     {ready && !groups.length && !me ? <p className={css.trayEmpty}>No Stories right now.</p> : null}
   </nav>;
 }
 
-export function StoryViewer({ groups, start, opener, me, onClose, onSeen, onReply }: { groups: StoryGroup[]; start: number; opener?: HTMLElement | null; me: FeedUser | null; onClose: () => void; onSeen: (story: FeedItem) => void; onReply: (story: FeedItem, body: string) => Promise<void> }) {
+export function StoryViewer({ groups, start, me, onClose, onSeen, onReply }: { groups: StoryGroup[]; start: number; me: FeedUser | null; onClose: () => void; onSeen: (story: FeedItem) => void; onReply: (story: FeedItem, body: string) => Promise<void> }) {
   const [position, setPosition] = useState({ group: start, story: 0, direction: 0 });
   const [reply, setReply] = useState('');
+  const [replyFocus, setReplyFocus] = useState(false);
+  const [held, setHeld] = useState(false);
   const [replyState, setReplyState] = useState('');
   const dialog = useRef<HTMLDivElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const pointer = useRef({ x: 0, y: 0, swiped: false });
+  const pointer = useRef({ x: 0, y: 0, time: 0, handled: false });
   const group = groups[position.group];
   const story = group?.stories[position.story];
+  useDialog(dialog, onClose);
 
   const showGroup = (index: number, direction: number) => {
     if (index < 0) return;
@@ -288,17 +69,13 @@ export function StoryViewer({ groups, start, opener, me, onClose, onSeen, onRepl
 
   useEffect(() => { if (story) onSeen(story); }, [story?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    const returnFocus = opener || document.activeElement as HTMLElement | null;
-    const root = document.documentElement;
-    const overflow = root.style.overflow;
-    root.style.overflow = 'hidden';
-    closeButton.current?.focus();
-    return () => { root.style.overflow = overflow; returnFocus?.focus?.(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Escape and the arrow keys work wherever focus is while the viewer is open.
+  // The arrow keys work wherever focus is while the viewer is open (Escape and Tab: useDialog).
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  keys.current = event => {
+    if (event.target instanceof HTMLElement && event.target.closest('input, textarea')) return;
+    if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); }
+  };
   useEffect(() => {
     const listener = (event: KeyboardEvent) => keys.current(event);
     window.addEventListener('keydown', listener);
@@ -306,275 +83,269 @@ export function StoryViewer({ groups, start, opener, me, onClose, onSeen, onRepl
   }, []);
 
   if (!group || !story) return null;
-  const media = String(story.social?.media || story.extra?.media || '');
-  const format = String(story.social?.format || story.extra?.format || 'story');
-  const video = media && ['video', 'reel'].includes(format);
+  const media = postMedia(story).ids[0] || '';
   const canReply = Boolean(me && me.id !== story.owner);
+  // Stories move on by themselves, but never under a finger, while replying, or against reduced motion.
+  const autoplay = !reducedMotion();
+  const paused = held || replyFocus || Boolean(reply) || Boolean(replyState);
 
-  keys.current = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
-    const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea');
-    if (!typing && event.key === 'ArrowRight') { event.preventDefault(); next(); }
-    if (!typing && event.key === 'ArrowLeft') { event.preventDefault(); previous(); }
-  };
-  // Keep Tab inside the dialog.
-  const onKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key === 'Tab' && dialog.current) {
-      const focusable = [...dialog.current.querySelectorAll<HTMLElement>('button:not([disabled]), input, a[href]')].filter(element => element.offsetParent !== null);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    }
-  };
-  const onPointerDown = (event: ReactPointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY, swiped: false }; };
+  const onPointerDown = (event: ReactPointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY, time: event.timeStamp, handled: false }; setHeld(true); };
   const onPointerUp = (event: ReactPointerEvent) => {
+    setHeld(false);
     const dx = event.clientX - pointer.current.x;
     const dy = event.clientY - pointer.current.y;
-    // A horizontal swipe moves between accounts; taps are left to the previous/next zones.
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      pointer.current.swiped = true;
-      showGroup(position.group + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
-    }
+    // A horizontal swipe moves between accounts, a downward one closes; a long press only pauses.
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) { pointer.current.handled = true; showGroup(position.group + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); }
+    else if (event.timeStamp - pointer.current.time > 400) pointer.current.handled = true;
   };
-  const tap = (step: () => void) => () => { if (pointer.current.swiped) { pointer.current.swiped = false; return; } step(); };
+  const tap = (step: () => void) => () => { if (pointer.current.handled) { pointer.current.handled = false; return; } step(); };
   const sendReply = async (event: FormEvent) => {
     event.preventDefault();
     if (!reply.trim()) return;
     setReplyState('Sending…');
-    try { await onReply(story, reply.trim()); setReply(''); setReplyState('Reply sent.'); } catch (cause) { setReplyState(cause instanceof Error ? cause.message : 'Reply failed.'); }
+    try { await onReply(story, reply.trim()); setReply(''); setReplyState('Reply sent.'); window.setTimeout(() => setReplyState(''), 1500); } catch (cause) { setReplyState(cause instanceof Error ? cause.message : 'Reply failed.'); }
   };
 
-  return <div className={css.viewer} role="dialog" aria-modal="true" aria-label={`Stories from @${group.handle}`} ref={dialog} onKeyDown={onKeyDown} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className={css.viewer} role="dialog" aria-modal="true" aria-label={`Stories from @${group.handle}`} tabIndex={-1} ref={dialog} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className={css.viewerRow}>
-      <button type="button" className={css.groupNav} onClick={() => showGroup(position.group - 1, -1)} disabled={position.group === 0} aria-label="Previous account"><ChevronLeft aria-hidden="true" /></button>
-      <div className={css.viewerFrame} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+      <button type="button" className={css.groupNav} onClick={() => showGroup(position.group - 1, -1)} disabled={position.group === 0} aria-label="Previous account"><SocialIcon name="left" /></button>
+      <div className={css.viewerFrame} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => setHeld(false)}>
         <div className={`${css.viewerMedia} ${position.direction > 0 ? css.slideFromRight : position.direction < 0 ? css.slideFromLeft : ''}`} key={group.owner}>
-          {video ? <SafeVideo key={story.id} src={mediaUrl(media)} alt={story.body || story.title || `Story from @${group.handle}`} autoPlay={!reducedMotion()} controls={reducedMotion()} muted playsInline loop /> : media ? <SafeImage key={story.id} src={mediaUrl(media)} alt={story.body || story.title || `Story from @${group.handle}`} /> : <div className={css.viewerText}>{story.body || story.title || 'Story'}</div>}
+          {media ? <StoryMedia key={story.id} src={mediaUrl(media)} alt={story.body || story.title || `Story from @${group.handle}`} /> : <div className={css.viewerText}>{story.body || story.title || 'Story'}</div>}
         </div>
         <button type="button" className={css.tapPrevious} onClick={tap(previous)} aria-label="Previous story" />
         <button type="button" className={css.tapNext} onClick={tap(next)} aria-label="Next story" />
         <div className={css.viewerTop}>
           <div className={css.segments} aria-label={`Story ${position.story + 1} of ${group.stories.length}`} role="img">
-            {group.stories.map((item, index) => <span key={item.id} className={`${css.segment} ${index < position.story ? css.segmentDone : index === position.story ? css.segmentCurrent : ''}`} />)}
+            {group.stories.map((item, index) => <span key={item.id} className={`${css.segment} ${index < position.story ? css.segmentDone : ''}`}>
+              {index === position.story ? <i key={story.id} className={autoplay ? css.segmentRun : css.segmentFull} style={{ animationPlayState: paused ? 'paused' : 'running' }} onAnimationEnd={next} /> : null}
+            </span>)}
           </div>
           <div className={css.viewerHead}>
             <Avatar src={group.avatar} name={group.name} size={32} />
-            <Link className={css.viewerHandle} href={profileHref(group.handle)}>@{group.handle}</Link>
+            <Link className={css.handleLink} href={profileHref(group.handle)}>{group.handle}</Link>
+            {isFounder(group.handle) ? <FounderBadge /> : null}
             <time className={css.viewerTime} dateTime={story.created ? new Date(story.created * 1000).toISOString() : undefined} title={fullDate(story.created)}>{relativeTime(story.created)}</time>
-            <button type="button" ref={closeButton} className={css.viewerClose} onClick={onClose} aria-label="Close Stories"><X aria-hidden="true" /></button>
+            <button type="button" className={`${css.iconButton} ${css.pushRight}`} onClick={onClose} aria-label="Close Stories"><SocialIcon name="close" /></button>
           </div>
         </div>
-        <div className={css.viewerBottom}>
+        <div className={css.viewerBottom} onPointerDown={event => event.stopPropagation()}>
           {media && story.body ? <p className={css.storyCaption}>{story.body}</p> : null}
           {canReply ? <form className={css.replyForm} onSubmit={sendReply}>
-            <input value={reply} onChange={event => setReply(event.target.value)} maxLength={5000} placeholder={`Reply to @${group.handle}…`} aria-label={`Reply to @${group.handle}`} />
-            <button type="submit" disabled={!reply.trim()} aria-label="Send reply"><Send aria-hidden="true" /></button>
+            <input value={reply} onChange={event => setReply(event.target.value)} onFocus={() => setReplyFocus(true)} onBlur={() => setReplyFocus(false)} maxLength={5000} placeholder={`Reply to ${group.handle}…`} aria-label={`Reply to @${group.handle}`} />
+            <button type="submit" className={css.iconButton} disabled={!reply.trim()} aria-label="Send reply"><SocialIcon name="share" /></button>
           </form> : null}
           <p className={css.replyState} role="status">{replyState}</p>
         </div>
       </div>
-      <button type="button" className={css.groupNav} onClick={() => showGroup(position.group + 1, 1)} aria-label={position.group + 1 < groups.length ? 'Next account' : 'Close Stories'}><ChevronRight aria-hidden="true" /></button>
+      <button type="button" className={css.groupNav} onClick={() => showGroup(position.group + 1, 1)} aria-label={position.group + 1 < groups.length ? 'Next account' : 'Close Stories'}><SocialIcon name="right" /></button>
     </div>
   </div>;
 }
 
-/** Fires on a second tap within 320ms near the first; drags (carousel swipes) are ignored. */
-function useDoubleTap(onDoubleTap: () => void) {
-  const down = useRef({ x: 0, y: 0 });
-  const last = useRef({ time: 0, x: 0, y: 0 });
-  return {
-    onPointerDown: (event: ReactPointerEvent) => { down.current = { x: event.clientX, y: event.clientY }; },
-    onPointerUp: (event: ReactPointerEvent) => {
-      if (event.pointerType === 'mouse' && event.button !== 0) return;
-      if (Math.hypot(event.clientX - down.current.x, event.clientY - down.current.y) > 10) return;
-      const close = Math.hypot(event.clientX - last.current.x, event.clientY - last.current.y) < 40;
-      if (event.timeStamp - last.current.time < 320 && close) { last.current.time = 0; onDoubleTap(); }
-      else last.current = { time: event.timeStamp, x: event.clientX, y: event.clientY };
-    }
-  };
+/* ---------- Posts ---------- */
+
+const CAPTION_LIMIT = 125;
+
+function Caption({ item, full }: { item: FeedItem; full: boolean }) {
+  const [open, setOpen] = useState(full);
+  const handle = item.owner_handle || 'member';
+  const body = String(item.body || '');
+  const firstLines = body.split('\n').slice(0, 2).join('\n');
+  const short = firstLines.length > CAPTION_LIMIT ? firstLines.slice(0, CAPTION_LIMIT).trimEnd() : firstLines;
+  const cut = !open && short.length < body.length;
+  return <p className={css.caption}>
+    <Link href={profileHref(handle)} className={css.handleLink}>{handle}</Link>
+    {item.title ? <span className={css.captionTitle}>{item.title}</span> : null}
+    {cut ? <>{short}… <button type="button" className={css.moreButton} onClick={() => setOpen(true)} aria-label="Show the full caption">more</button></> : body}
+  </p>;
 }
 
-function quoteSize(text: string) { return text.length <= 70 ? css.quoteXL : text.length <= 160 ? css.quoteL : css.quoteM; }
-
-export function PostCard({ item, me, onAction, onVote, onShare, signInHref, detail = false, hideHeader = false, className = '' }: { item: FeedItem; me: FeedUser | null; onAction: (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; signInHref: string; detail?: boolean; hideHeader?: boolean; className?: string }) {
-  const extra = item.extra || {};
-  const format = String(item.social?.format || extra.format || 'text');
-  const mediaIds = item.social?.media_ids?.length ? item.social.media_ids : (item.social?.media || extra.media ? [String(item.social?.media || extra.media)] : []);
-  const options = item.social?.options || (Array.isArray(extra.options) ? extra.options as string[] : []);
-  const handle = item.owner_handle || 'member';
-  const title = String(item.title || '');
-  const body = String(item.body || '');
-  const textOnly = !mediaIds.length || format === 'audio';
-  const truncated = body.length > 280;
-  // A Discover poll (lib/discover-poll.ts) shows its branded voting body in place of the quote card.
-  const pollCopy = format === 'poll' && options.length ? communityPollCopy(extra) : null;
-  const [burst, setBurst] = useState(0);
-  const [slide, setSlide] = useState(0);
-  const [comments, setComments] = useState<Comment[] | null>(item.comment_items || null);
-  // The post page (detail) shows the whole thread; feed cards link to it instead.
-  const [showComments, setShowComments] = useState(detail);
-  const [commentCount, setCommentCount] = useState(Number(item.comments || 0));
-  const [draft, setDraft] = useState('');
-  const [commentState, setCommentState] = useState('');
-  const commentInput = useRef<HTMLInputElement>(null);
-  const moreMenu = useRef<HTMLDetailsElement>(null);
-
-  useEffect(() => { setCommentCount(Number(item.comments || 0)); }, [item.comments]);
+function PostMenu({ item, me, signInHref, onAction, onShare }: { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onShare: (item: FeedItem) => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [copied, setCopied] = useState(false);
+  const close = () => { menu.current?.removeAttribute('open'); setCopied(false); };
   useEffect(() => {
-    if (!burst) return;
-    const timer = window.setTimeout(() => setBurst(0), 850);
-    return () => window.clearTimeout(timer);
-  }, [burst]);
+    const outside = (event: Event) => { if (menu.current?.open && !menu.current.contains(event.target as Node)) close(); };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+  const copy = async () => { try { await navigator.clipboard.writeText(new URL(postHref(item.id), window.location.origin).href); setCopied(true); window.setTimeout(close, 900); } catch { close(); } };
+  return <details className={css.more} ref={menu}>
+    <summary className={css.iconButton} aria-label="More options"><SocialIcon name="more" /></summary>
+    <div className={css.moreMenu}>
+      <button type="button" onClick={() => { close(); if (me) onAction(item, 'repost'); else window.location.href = signInHref; }}>{item.reposted ? 'Undo repost' : 'Repost'}{Number(item.reposts || 0) ? ` (${Number(item.reposts)})` : ''}</button>
+      <button type="button" onClick={() => { close(); onShare(item); }}>Send in a message</button>
+      <Link href={postHref(item.id)}>Go to post</Link>
+      <button type="button" onClick={() => void copy()}>{copied ? 'Link copied' : 'Copy link'}</button>
+    </div>
+  </details>;
+}
 
-  // Double-tap only ever likes (never unlikes); signed-out readers get no burst rather than a surprise redirect.
-  const like = () => { if (!me) return; setBurst(value => value + 1); onAction(item, 'like', true); };
-  const doubleTap = useDoubleTap(like);
+export function PostHeader({ item, menu }: { item: FeedItem; menu?: ReactNode }) {
+  const handle = item.owner_handle || 'member';
+  // A Discover poll names its author in full: display name, then @handle.
+  const named = Boolean(communityPollCopy(item.extra) && item.owner_name);
+  return <header className={css.postHead}>
+    <Link href={profileHref(handle)} className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={item.owner_avatar} name={item.owner_name || handle} size={36} /></Link>
+    <div className={css.postWho}>
+      <Link href={profileHref(handle)} className={css.handleLink}>{named ? item.owner_name : handle}</Link>
+      {named || isFounder(handle) ? <span className={css.postSub}>{named ? <span>@{handle}</span> : null}{isFounder(handle) ? <FounderBadge /> : null}</span> : null}
+    </div>
+    {menu}
+  </header>;
+}
 
-  const loadComments = async () => {
-    setCommentState('Loading comments…');
-    try {
-      const response = await fetch(`/api/social/comments/${item.id}/page`, { credentials: 'include' });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Comments are unavailable.');
-      setComments(payload.items || []);
-      setCommentState('');
-    } catch (cause) { setCommentState(cause instanceof Error ? cause.message : 'Comments are unavailable.'); }
-  };
-  useEffect(() => { if (detail && !comments && Number(item.comments || 0)) void loadComments(); }, [detail, item.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const focusComment = async () => {
-    if (!showComments) { setShowComments(true); if (!comments && commentCount) void loadComments(); }
-    if (me) commentInput.current?.focus(); else window.location.href = signInHref;
-  };
-  const postComment = async (event: FormEvent) => {
-    event.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    setCommentState('Posting…');
-    try {
-      const response = await fetch(`/api/records/${item.id}/comments`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: text }) });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || payload.detail || 'Comment failed.');
-      setDraft('');
-      setCommentCount(count => count + 1);
-      setComments(list => [...(list || []), payload]);
-      setShowComments(true);
-      setCommentState('');
-    } catch (cause) { setCommentState(cause instanceof Error ? cause.message : 'Comment failed.'); }
-  };
-  const closeMenu = () => moreMenu.current?.removeAttribute('open');
+type PostCardProps = { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; onComments: (item: FeedItem) => void; onPosted: (item: FeedItem) => void };
 
-  const quoteText = truncated ? `${body.slice(0, 240).trimEnd()}…` : body;
-  const variant = [css.quoteCitron, css.quoteRose, css.quoteGold][item.id % 3];
-  let frame: ReactNode;
-  if (pollCopy) {
-    frame = <CommunityPoll postId={item.id} copy={pollCopy} question={title} body={body} options={options} votes={options.map((_, index) => Number(item.social?.votes?.[index] || 0))} myVote={item.social?.my_vote ?? null} signedIn={Boolean(me)} signInHref={signInHref} onVote={choice => onVote(item, choice)} />;
-  } else if (!textOnly && (format === 'video' || format === 'reel')) {
-    frame = <div className={css.frame}><SafeVideo src={mediaUrl(mediaIds[0])} controls playsInline preload="metadata" alt={title || `Video from @${handle}`} /></div>;
-  } else if (!textOnly) {
-    frame = <div className={css.frame} {...doubleTap}>
-      {mediaIds.length > 1 ? <>
-        <div className={css.carousel} onScroll={event => setSlide(Math.round(event.currentTarget.scrollLeft / Math.max(1, event.currentTarget.clientWidth)))} tabIndex={0} aria-label={`${mediaIds.length} images. Scroll for more.`}>
-          {mediaIds.map((media, index) => <SafeImage key={media} className={css.slide} src={mediaUrl(media)} alt={`${title || `Post from @${handle}`} (${index + 1} of ${mediaIds.length})`} loading={index ? 'lazy' : undefined} draggable={false} />)}
-        </div>
-        <span className={css.slideCount} aria-hidden="true">{slide + 1}/{mediaIds.length}</span>
-      </> : <SafeImage src={mediaUrl(mediaIds[0])} alt={title || body.slice(0, 120) || `Post from @${handle}`} draggable={false} />}
-      {burst ? <span className={css.burst} key={burst} aria-hidden="true"><Heart /></span> : null}
-    </div>;
-  } else {
-    frame = <div className={`${css.frame} ${css.frameSquare} ${css.quote} ${variant}`} {...doubleTap}>
-      <span className={css.quoteMark} aria-hidden="true">“</span>
-      {title ? <span className={css.quoteTitle}>{title}</span> : null}
-      {quoteText ? <p className={`${css.quoteBody} ${quoteSize(`${title} ${quoteText}`)}`}>{quoteText}</p> : null}
-      <span className={css.quoteHandle}>@{handle}</span>
-      {format === 'audio' && mediaIds[0] ? <SafeAudio className={css.quoteAudio} src={mediaUrl(mediaIds[0])} /> : null}
-      {burst ? <span className={css.burst} key={burst} aria-hidden="true"><Heart /></span> : null}
-    </div>;
-  }
-
+export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onComments, onPosted, detail = false, hideMedia = false, eager = false }: PostCardProps & { detail?: boolean; hideMedia?: boolean; eager?: boolean }) {
+  const { format, ids } = postMedia(item);
+  const options = item.social?.options || [];
+  const handle = item.owner_handle || 'member';
+  const body = String(item.body || '');
+  const textOnly = !ids.length || format === 'audio';
+  const pollCopy = format === 'poll' && options.length ? communityPollCopy(item.extra) : null;
   const likes = Number(item.likes || 0);
-  return <article ref={me?.id === item.owner ? undefined : impressionRef(item.id)} className={`${css.post} ${className}`} aria-label={`Post from @${handle}`}>
-    {!hideHeader && <header className={css.postHead}>
-      <Link href={profileHref(handle)} className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={item.owner_avatar} name={item.owner_name || handle} size={36} /></Link>
-      <div className={css.postWho}>
-        <span className={css.handleRow}>{pollCopy && item.owner_name
-          // A Discover poll names its author in full: display name, then @handle.
-          ? <><Link href={profileHref(handle)} className={`${css.handle} ${css.handleLink}`}>{item.owner_name}</Link><span className={css.time}>@{handle}</span></>
-          : <Link href={profileHref(handle)} className={`${css.handle} ${css.handleLink}`}>@{handle}</Link>}</span>
-        <Link href={postHref(item.id)} className={css.timeLink} aria-label={`Open post from ${fullDate(item.created)}`}><time className={css.time} dateTime={item.created ? new Date(item.created * 1000).toISOString() : undefined} title={fullDate(item.created)}>{relativeTime(item.created)}</time></Link>
-      </div>
-      <details className={css.more} ref={moreMenu}>
-        <summary className={css.iconButton} aria-label="More options"><MoreHorizontal aria-hidden="true" /></summary>
-        <div className={css.moreMenu}>
-          <button type="button" onClick={() => { closeMenu(); if (me) onAction(item, 'repost'); else window.location.href = signInHref; }}>{item.reposted ? 'Undo repost' : 'Repost'}{Number(item.reposts || 0) ? ` (${Number(item.reposts)})` : ''}</button>
-          <button type="button" onClick={() => { closeMenu(); onShare(item); }}>Send in a message</button>
-        </div>
-      </details>
-    </header>}
-    {frame}
+  const comments = Number(item.comments || 0);
+  const signIn = () => { window.location.href = signInHref; };
+  const openComments = (event: MouseEvent<HTMLElement>) => { if (detail) event.currentTarget.closest('article')?.querySelector<HTMLElement>('input[aria-label="Add a comment"]')?.focus(); else onComments(item); };
+  const action = (icon: SocialIconName, label: string, onClick: (event: MouseEvent<HTMLElement>) => void, state = '', pressed?: boolean) => <button type="button" className={`${css.iconButton} ${state}`} aria-label={label} aria-pressed={pressed} onClick={onClick}><SocialIcon name={icon} /></button>;
+
+  return <article ref={me?.id === item.owner ? undefined : impressionRef(item.id)} className={css.post} aria-label={`Post from @${handle}`}>
+    <PostHeader item={item} menu={<PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} />} />
+    {hideMedia ? null : <PostMedia item={item} me={me} signInHref={signInHref} eager={eager} onLike={() => onAction(item, 'like', true)} onVote={choice => onVote(item, choice)} />}
     <div className={css.actions}>
-      <button type="button" className={`${css.iconButton} ${item.liked ? css.liked : ''}`} aria-pressed={Boolean(item.liked)} aria-label={item.liked ? 'Unlike' : 'Like'} onClick={event => { event.stopPropagation(); if (!me) { window.location.href = signInHref; return; } onAction(item, 'like'); }}><Heart aria-hidden="true" /></button>
-      {detail
-        ? <button type="button" className={css.iconButton} aria-label="Comment" onClick={event => { event.stopPropagation(); void focusComment(); }}><MessageCircle aria-hidden="true" /></button>
-        : <Link className={css.iconButton} href={postHref(item.id)} aria-label={commentCount ? `View ${commentCount} comments` : 'Comment'}><MessageCircle aria-hidden="true" /></Link>}
-      <button type="button" className={css.iconButton} aria-label="Share post" onClick={event => { event.stopPropagation(); onShare(item); }}><Send aria-hidden="true" /></button>
-      <button type="button" className={`${css.iconButton} ${css.bookmark} ${item.saved ? css.saved : ''}`} aria-pressed={Boolean(item.saved)} aria-label={item.saved ? 'Remove from saved' : 'Save'} onClick={event => { event.stopPropagation(); if (!me) { window.location.href = signInHref; return; } onAction(item, 'save'); }}><Bookmark aria-hidden="true" /></button>
+      {action('heart', item.liked ? 'Unlike' : 'Like', () => me ? onAction(item, 'like') : signIn(), item.liked ? css.liked : '', Boolean(item.liked))}
+      {action('comment', 'Comment', openComments)}
+      {action('share', 'Send in a message', () => onShare(item))}
+      {action('bookmark', item.saved ? 'Remove from saved' : 'Save', () => me ? onAction(item, 'save') : signIn(), `${css.pushRight} ${item.saved ? css.saved : ''}`, Boolean(item.saved))}
     </div>
     <div className={css.footer}>
       {format === 'poll' && options.length && !pollCopy ? <div className={css.poll}>{options.map((option, index) => {
         const votes = Number(item.social?.votes?.[index] || 0);
         const total = (item.social?.votes || []).reduce((sum, value) => sum + Number(value || 0), 0);
-        return <button type="button" key={option} className={`${css.pollOption} ${item.social?.my_vote === index ? css.pollMine : ''}`} style={{ '--share': `${total ? Math.round(votes / total * 100) : 0}%` } as CSSProperties} onClick={() => { if (me) onVote(item, index); else window.location.href = signInHref; }} aria-pressed={item.social?.my_vote === index}><span>{option}</span><span>{votes}</span></button>;
+        const mine = item.social?.my_vote === index;
+        return <button type="button" key={option} className={`${css.pollOption} ${mine ? css.pollMine : ''}`} style={{ '--share': `${total ? Math.round(votes / total * 100) : 0}%` } as CSSProperties} onClick={() => { if (me) void onVote(item, index); else signIn(); }} aria-pressed={mine}><span>{option}</span><span>{votes}</span></button>;
       })}</div> : null}
       <p className={css.likes}>{likes ? `${likes.toLocaleString()} ${likes === 1 ? 'like' : 'likes'}` : 'Be the first to like this'}</p>
       {pollCopy ? <CommunityPollPrompt copy={pollCopy} /> : null}
-      {!pollCopy && (!textOnly || truncated || detail) ? <p className={css.caption}><Link href={profileHref(handle)} className={css.handleLink}>@{handle}</Link>{title ? <span className={css.captionTitle}>{title}</span> : null}{body ? (detail ? <span className={css.captionBody}>{body}</span> : <Link href={postHref(item.id)} className={css.captionBody}>{body}</Link>) : null}</p> : null}
-      {commentCount > 0 && !detail ? <Link className={css.viewComments} href={postHref(item.id)}>{commentCount === 1 ? 'View 1 comment' : `View all ${commentCount} comments`}</Link> : null}
-      {showComments && comments?.length ? <ul className={css.commentList}>{comments.map(comment => <li key={comment.id}><Link href={profileHref(comment.author?.handle || '')} className={css.handleLink}>@{comment.author?.handle || 'member'}</Link> {comment.body}</li>)}</ul> : null}
-      {me ? <form className={css.addComment} onSubmit={postComment}>
-        <input ref={commentInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={5000} placeholder={pollCopy ? 'Tell us why…' : 'Add a comment…'} aria-label={`Add a comment to the post from @${handle}`} />
-        <button type="submit" disabled={!draft.trim()}>Post</button>
-      </form> : <a className={css.signInComment} href={signInHref}>Sign in to comment</a>}
-      {commentState ? <p className={css.commentState} role="status">{commentState}</p> : null}
+      {!pollCopy && (!textOnly || body.length > 280 || detail) && (body || item.title) ? <Caption key={item.id} item={item} full={detail} /> : null}
+      {comments && !detail ? <button type="button" className={css.viewComments} onClick={openComments}>{comments === 1 ? 'View 1 comment' : `View all ${comments.toLocaleString()} comments`}</button> : null}
+      <Link href={postHref(item.id)} className={css.timestamp} title={fullDate(item.created)}><time dateTime={item.created ? new Date(item.created * 1000).toISOString() : undefined}>{longTime(item.created)}</time></Link>
     </div>
+    {detail ? <CommentPanel key={item.id} item={item} me={me} signInHref={signInHref} placeholder={pollCopy ? 'Tell us why…' : undefined} onPosted={onPosted} /> : null}
   </article>;
 }
 
 export function PostSkeleton() {
   return <div className={css.post} aria-hidden="true">
-    <div className={css.postHead}><span className={css.bubbleSkeleton} style={{ width: 36, height: 36 }} /><span className={css.labelSkeleton} style={{ width: 120 }} /></div>
+    <div className={css.postHead}><span className={css.avatarSkeleton} /><span className={css.labelSkeleton} style={{ width: 120 }} /></div>
     <div className={`${css.frame} ${css.frameSkeleton}`} />
     <div className={css.footer}><span className={css.labelSkeleton} style={{ width: 90, margin: '14px 0' }} /></div>
   </div>;
 }
 
-export function ComposerBar({ me, open, signInHref, onOpen }: { me: FeedUser | null; open: boolean; signInHref: string; onOpen: (format?: string) => void }) {
-  return <div className={css.composerBar}>
-    <Avatar src={me?.avatar_url} name={me?.name || 'S'} size={36} />
-    {me ? <>
-      <button type="button" className={css.startPost} aria-expanded={open} aria-controls="feed-composer" onClick={() => onOpen()}>Start a post…</button>
-      <button type="button" className={css.iconButton} aria-label="Start a photo post" onClick={() => onOpen('photo')}><ImagePlus aria-hidden="true" /></button>
-    </> : <a className={css.startPost} href={signInHref}>Sign in to start a post…</a>}
-  </div>;
+/* ---------- Grids, profile and lightbox ---------- */
+
+export function MediaGrid({ items, label, onOpen }: { items: FeedItem[]; label: string; onOpen: (item: FeedItem) => void }) {
+  return <div className={css.mediaGrid} role="group" aria-label={label}>{items.map(item => {
+    const { format, ids } = postMedia(item);
+    const text = String(item.title || item.body || 'Post');
+    const video = format === 'video' || format === 'reel';
+    return <Link key={item.id} className={css.gridItem} href={postHref(item.id)} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(item); }} aria-label={`${video ? 'Video' : 'Post'} from @${item.owner_handle || 'member'}: ${text.slice(0, 80)}`}>
+      {ids[0] && video ? <video src={mediaUrl(ids[0])} muted playsInline preload="metadata" tabIndex={-1} /> : ids[0] && format !== 'audio' ? <SafeImage src={mediaUrl(ids[0])} alt="" loading="lazy" /> : <span className={`${css.gridText} ${format === 'poll' ? css.gridPoll : ''}`}><span>{text}</span></span>}
+      {video || ids.length > 1 ? <span className={css.gridBadge}><SocialIcon name={video ? 'reels' : 'layers'} /></span> : null}
+      <span className={css.gridOverlay} aria-hidden="true"><span><SocialIcon name="heart" />{Number(item.likes || 0)}</span><span><SocialIcon name="comment" />{Number(item.comments || 0)}</span></span>
+    </Link>;
+  })}</div>;
 }
 
-export function FeedRail({ me, suggestions, onFollow, signInHref }: { me: FeedUser | null; suggestions: FeedPerson[]; onFollow: (person: FeedPerson) => void; signInHref: string }) {
-  return <aside className={css.rail} aria-label="Account and suggestions">
-    {me ? <div className={css.railMe}>
-      <Link href="/social/profile" className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={me.avatar_url} name={me.name} size={48} /></Link>
-      <div className={css.railWho}><Link href="/social/profile" className={css.handleLink}>@{me.handle}</Link><span>{me.name}</span></div>
-    </div> : <div className={css.railMe}>
-      <div className={css.railWho}><strong>Join the conversation</strong><span>Read freely. Sign in to post, follow and comment.</span></div>
-      <a className={css.railLink} href={signInHref}>Sign in</a>
-    </div>}
-    {me && suggestions.length ? <section className={css.suggested} aria-labelledby="suggested-title">
-      <h2 id="suggested-title" className={css.railTitle}>Suggested for you</h2>
-      <ul>{suggestions.map(person => <li key={person.id}>
-        <Link href={profileHref(person.handle)} className={css.avatarLink} tabIndex={-1} aria-hidden="true"><Avatar src={person.avatar} name={person.name} size={36} /></Link>
-        <div className={css.railWho}><span className={css.handleRow}><Link href={profileHref(person.handle)} className={css.handleLink}>@{person.handle}</Link></span><span>{person.bio ? person.bio : person.name}</span></div>
-        <button type="button" className={`${css.followButton} ${person.following || person.follow_request_pending ? css.following : ''}`} onClick={event => { event.stopPropagation(); onFollow(person); }} aria-pressed={Boolean(person.following || person.follow_request_pending)} aria-label={`${person.following ? 'Following' : person.follow_request_pending ? 'Requested' : 'Follow'} @${person.handle}`}>{person.following ? 'Following' : person.follow_request_pending ? 'Requested' : 'Follow'}</button>
-      </li>)}</ul>
-    </section> : null}
-  </aside>;
+export function GridSkeleton() {
+  return <div className={css.mediaGrid} aria-hidden="true">{Array.from({ length: 9 }, (_, index) => <span key={index} className={`${css.gridItem} ${css.frameSkeleton}`} />)}</div>;
+}
+
+const profileTabs: Array<{ key: ProfileTab; label: string; icon: SocialIconName }> = [
+  { key: 'posts', label: 'Posts', icon: 'grid' }, { key: 'reels', label: 'Reels', icon: 'reels' }, { key: 'saved', label: 'Saved', icon: 'bookmark' }
+];
+
+export function ProfileHeader({ account, own, editing, draft, tab, busy, highlights, hasStory, unseenStory, onStory, onEdit, onSave, onCancel, onFollow, onMessage, onTabChange, onHighlightOpen, onFieldChange }: {
+  account: FeedProfile; own: boolean; editing: boolean; draft: ProfileDraft; tab: ProfileTab; busy: boolean; highlights: ProfileHighlight[]; hasStory: boolean; unseenStory: boolean;
+  onStory: () => void; onEdit: () => void; onSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>; onCancel: () => void; onFollow: () => void; onMessage: () => void;
+  onTabChange: (tab: ProfileTab) => void; onHighlightOpen: (highlight: ProfileHighlight) => void; onFieldChange: (field: keyof ProfileDraft, value: string | boolean) => void;
+}) {
+  const followed = Boolean(account.following || account.follow_request_pending);
+  const stats: Array<[string, number | undefined]> = [['Posts', account.posts], ['Followers', account.followers], ['Following', account.following_count]];
+  return <>
+    <header className={css.profileHeader}>
+      <h1 className={css.profileHandle}>{account.handle}{isFounder(account.handle) ? <FounderBadge /> : null}</h1>
+      <div className={css.profileTop}>
+        <button type="button" className={css.profileAvatar} onClick={onStory} disabled={!hasStory} aria-label={hasStory ? `View @${account.handle}'s story` : `@${account.handle}'s profile photo`}>
+          <span className={`${css.ring} ${hasStory ? (unseenStory ? '' : css.ringSeen) : css.ringNone}`}><span className={css.ringGap}><Avatar src={account.avatar} name={account.name || account.handle} size={84} /></span></span>
+        </button>
+        <dl className={css.profileStats}>{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{Number(value || 0).toLocaleString()}</dd></div>)}</dl>
+      </div>
+      <div className={css.profileBio}>
+        <strong>{account.name}</strong>
+        {account.bio ? <p>{account.bio}</p> : null}
+        {account.website && /^https?:\/\//i.test(account.website) ? <a href={account.website} target="_blank" rel="noreferrer">{account.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a> : null}
+      </div>
+      <div className={css.profileActions}>
+        {own ? <button type="button" className={css.profileButton} onClick={onEdit} aria-expanded={editing}>Edit Profile</button> : <>
+          <button type="button" className={`${css.profileButton} ${followed ? '' : css.profileButtonPrimary}`} onClick={onFollow} disabled={busy} aria-pressed={followed}>{account.following ? 'Following' : account.follow_request_pending ? 'Requested' : account.private ? 'Request to follow' : 'Follow'}</button>
+          <button type="button" className={css.profileButton} onClick={onMessage}>Message</button>
+        </>}
+      </div>
+    </header>
+    {editing && own ? <form className={css.profileEdit} onSubmit={onSave}>
+      <label>Name<input value={draft.name} onChange={event => onFieldChange('name', event.target.value)} maxLength={80} required /></label>
+      <label>Bio<textarea value={draft.bio} onChange={event => onFieldChange('bio', event.target.value)} maxLength={500} /></label>
+      <label>Website<input value={draft.website} onChange={event => onFieldChange('website', event.target.value)} inputMode="url" maxLength={500} /></label>
+      <label className={css.profileCheck}><input type="checkbox" checked={draft.private} onChange={event => onFieldChange('private', event.target.checked)} /> Private account</label>
+      <div className={css.profileActions}>
+        <button type="submit" className={`${css.profileButton} ${css.profileButtonPrimary}`} disabled={busy}>Save profile</button>
+        <button type="button" className={css.profileButton} onClick={onCancel} disabled={busy}>Cancel</button>
+      </div>
+    </form> : null}
+    {highlights.length || own ? <nav className={css.highlights} aria-label="Story highlights">
+      {own ? <Link className={css.highlight} href="/social?view=highlights"><span className={css.highlightCircle}><SocialIcon name="plus" /></span><span>New</span></Link> : null}
+      {highlights.map(highlight => {
+        const media = highlight.items[0] ? postMedia(highlight.items[0]).ids[0] : '';
+        return <button key={highlight.id} type="button" className={css.highlight} onClick={() => onHighlightOpen(highlight)} disabled={!highlight.items.length}>
+          <span className={css.highlightCircle}>{media ? <StoryMedia src={mediaUrl(media)} alt="" still /> : highlight.title.slice(0, 1).toUpperCase()}</span>
+          <span>{highlight.title}</span>
+        </button>;
+      })}
+    </nav> : null}
+    <nav className={css.profileTabs} aria-label="Profile content">
+      {profileTabs.filter(entry => own || entry.key !== 'saved').map(entry => <button type="button" key={entry.key} className={tab === entry.key ? css.profileTabActive : ''} onClick={() => onTabChange(entry.key)} aria-pressed={tab === entry.key} aria-label={entry.label} title={entry.label}><SocialIcon name={entry.icon} /></button>)}
+    </nav>
+  </>;
+}
+
+export function PostLightbox({ items, openId, onOpen, onClose, ...card }: Omit<PostCardProps, 'item' | 'onComments'> & { items: FeedItem[]; openId: number; onOpen: (id: number) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialog(dialog, onClose);
+  const index = items.findIndex(entry => entry.id === openId);
+  const item = items[index];
+  const go = (step: number) => { const target = items[index + step]; if (target) onOpen(target.id); };
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [tabindex="0"]')) return;
+      if (event.key === 'ArrowLeft') goRef.current(-1);
+      if (event.key === 'ArrowRight') goRef.current(1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  return <div className={css.lightbox} role="dialog" aria-modal="true" aria-label={item ? `Post from @${item.owner_handle || 'member'}` : 'Post'} tabIndex={-1} ref={dialog} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <button type="button" className={`${css.iconButton} ${css.lightboxClose}`} onClick={onClose} aria-label="Close post"><SocialIcon name="close" /></button>
+    {index > 0 ? <button type="button" className={`${css.lightboxNav} ${css.lightboxPrevious}`} onClick={() => go(-1)} aria-label="Previous post"><SocialIcon name="left" /></button> : null}
+    {index + 1 < items.length ? <button type="button" className={`${css.lightboxNav} ${css.lightboxNext}`} onClick={() => go(1)} aria-label="Next post"><SocialIcon name="right" /></button> : null}
+    {item ? <div className={css.lightboxPanel} key={item.id}>
+      <div className={css.lightboxMedia}><PostMedia item={item} me={card.me} signInHref={card.signInHref} eager onLike={() => card.onAction(item, 'like', true)} onVote={choice => card.onVote(item, choice)} /></div>
+      <PostCard {...card} item={item} detail hideMedia onComments={() => undefined} />
+    </div> : null}
+  </div>;
 }

@@ -27,6 +27,13 @@ const TARGET_BRIGHTNESS = 95;
 const MAX_GAIN = 3;
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
+/** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
+    of its fixed input for the width, which is what separates a raised arm from a face. Below 0.85 it starts to lose
+    hands, as it has less of the body to go by. */
+const REACHES = [0.85, 1];
+/** Room kept above the streamer, and how long they must stay lower before the model looks closer again. */
+const HEADROOM = 0.12;
+const CLOSER_AFTER_MS = 1_000;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
@@ -67,11 +74,11 @@ function cameraCrop(personX: number, personTop: number): CameraCrop {
 }
 
 /** The camera frame inside the model's square input, undistorted: squashed people lose parts of themselves. It stands
-    on the bottom edge, as the streamer does in the picture. */
-function maskBox(video: HTMLVideoElement): MaskBox {
-  const longest = Math.max(video.videoWidth, video.videoHeight);
-  const width = video.videoWidth / longest;
-  const height = video.videoHeight / longest;
+    on the bottom edge, as the streamer does in the picture. A reach below 1 leaves out the top of an upright frame. */
+function maskBox(video: HTMLVideoElement, reach: number): MaskBox {
+  const side = Math.max(video.videoWidth, video.videoHeight * reach);
+  const width = video.videoWidth / side;
+  const height = video.videoHeight / side;
   return { left: (1 - width) / 2, top: 1 - height, width, height };
 }
 
@@ -98,7 +105,10 @@ export class VirtualBackgroundEngine {
   private readonly smoothed = new Float32Array(MASK_SIZE * MASK_SIZE);
   private hasMask = false;
   private readonly light: CanvasRenderingContext2D;
-  private gain = 1;
+  /** 0 until the first look at the light. */
+  private gain = 0;
+  private reach = 1;
+  private lowSince: number | null = null;
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
@@ -260,7 +270,7 @@ export class VirtualBackgroundEngine {
       zoom: settings.zoom,
     } : null;
 
-    compositor.prepare(this.mask, MASK_SIZE, maskBox(video), !useImage);
+    compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
     compositor.compose([
@@ -297,7 +307,7 @@ export class VirtualBackgroundEngine {
     for (let x = 0; x < MASK_SIZE; x += 2) {
       seen += columns[x];
       if (seen * 2 < total) continue;
-      const box = maskBox(this.video);
+      const box = maskBox(this.video, this.reach);
       const inFrame = (value: number) => Math.min(1, Math.max(0, value));
       return { x: inFrame(((x + 1) / MASK_SIZE - box.left) / box.width), top: inFrame((top / MASK_SIZE - box.top) / box.height) };
     }
@@ -314,12 +324,12 @@ export class VirtualBackgroundEngine {
     let sum = 0;
     for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
     const goal = Math.min(MAX_GAIN, Math.max(1, TARGET_BRIGHTNESS / Math.max(1, sum / (data.length * 0.75))));
-    this.gain = this.hasMask ? this.gain + (goal - this.gain) * 0.3 : goal;
+    this.gain = this.gain === 0 ? goal : this.gain + (goal - this.gain) * 0.3;
   }
 
   private drawSample() {
     const { sampler, video } = this;
-    const box = maskBox(video);
+    const box = maskBox(video, this.reach);
     const draw = () => sampler.drawImage(video, box.left * MASK_SIZE, box.top * MASK_SIZE, box.width * MASK_SIZE, box.height * MASK_SIZE);
     sampler.fillStyle = "#000";
     sampler.fillRect(0, 0, MASK_SIZE, MASK_SIZE);
@@ -334,7 +344,34 @@ export class VirtualBackgroundEngine {
     sampler.globalCompositeOperation = "source-over";
   }
 
+  /** Decides how much of an upright frame the next mask covers. Reaching higher happens at once, so a hand going up is
+      never cut off; looking closer waits until the streamer has stayed low. */
+  private updateReach() {
+    let reach = 1;
+    if (this.video.videoHeight > this.video.videoWidth) {
+      const top = this.findPerson()?.top;
+      const covered = 1 - this.reach;
+      // Someone at the very top of what the model sees may continue above it.
+      if (top !== undefined && (this.reach === 1 || top > covered + 0.02)) {
+        reach = REACHES.find((option) => option >= 1 - top + HEADROOM) ?? 1;
+      }
+    }
+    if (reach >= this.reach) {
+      this.lowSince = null;
+    } else {
+      const now = performance.now();
+      this.lowSince ??= now;
+      if (now - this.lowSince < CLOSER_AFTER_MS) return;
+      this.lowSince = null;
+    }
+    if (reach === this.reach) return;
+    this.reach = reach;
+    // The last mask covers another part of the frame and cannot be blended with the next one.
+    this.hasMask = false;
+  }
+
   private updateMask() {
+    if (this.hasMask) this.updateReach();
     this.updateGain();
     this.drawSample();
     // VIDEO mode needs strictly increasing timestamps.

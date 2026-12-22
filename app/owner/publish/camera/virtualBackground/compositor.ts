@@ -46,7 +46,8 @@ void main() {
       vec3 d = texture(uCamera, uv).rgb - here;
       float w = exp(-dot(o, o) / 4.5) * (exp(-dot(d, d) / 0.02) + 0.02);
       // Kept off the box edges, where the empty border around it would thin out shoulders that leave the frame.
-      sum += texture(uMask, uMaskBox.xy + clamp(uv, uMaskInset, 1.0 - uMaskInset) * uMaskBox.zw).r * w;
+      vec2 at = uMaskBox.xy + clamp(uv, uMaskInset, 1.0 - uMaskInset) * uMaskBox.zw;
+      sum += texture(uMask, at).r * step(0.0, at.y) * w;
       total += w;
     }
   }
@@ -165,7 +166,8 @@ type Program = { program: WebGLProgram; uniform: (name: string) => WebGLUniformL
 /** The part of the camera to show: its centre in 0-1 camera coordinates, and the zoom. */
 export type CameraCrop = { centerX: number; centerY: number; zoom: number };
 
-/** Where the camera frame lies inside the square mask, 0-1 from the top left. */
+/** Where the camera frame lies inside the square mask, 0-1 from the top left. The top is negative when the mask covers
+    only the lower part of the frame; above it there is nobody. */
 export type MaskBox = { left: number; top: number; width: number; height: number };
 
 export type Picture = { mirror: boolean; placement: BackgroundPlacement | null };

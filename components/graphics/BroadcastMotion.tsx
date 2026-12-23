@@ -3,10 +3,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MessageCircleQuestion, PartyPopper, Sparkles } from "lucide-react";
 import {
-  CAPTION_WORD_MS, captionEndsAt, formatTimer, loopTurn, MOMENT_FRESH_MS, REACTION_MS, STINGER_MS, timerRemaining,
+  captionEndsAt, formatTimer, isSpeaking, loopTurn, MOMENT_FRESH_MS, REACTION_MS, STINGER_MS, timerRemaining, wordsReached,
   type BroadcastMotion as Motion, type MotionCaption, type MotionCohost, type MotionReaction, type MotionStinger, type MotionTimer,
 } from "@/lib/owner/broadcast-motion";
 import type { GraphicsRenderModel } from "@/lib/owner/graphics-data-plane";
+import CohostSound from "./CohostSound";
 import styles from "./BroadcastMotion.module.css";
 
 const TICK_MS = 250;
@@ -89,29 +90,62 @@ const REACTION_ICONS = { thinking: MessageCircleQuestion, answering: Sparkles, c
 
 function Caption({ caption, now }: { caption: MotionCaption; now: number }) {
   if (now < caption.startsAt || now >= captionEndsAt(caption)) return null;
-  const spoken = Math.floor((now - caption.startsAt) / CAPTION_WORD_MS);
-  return <p className={styles.caption}>{caption.text.split(" ").map((word, index) => <i key={index} data-said={index <= spoken}>{word} </i>)}</p>;
+  const reached = wordsReached(caption, now);
+  return <p className={styles.caption}>{caption.text.split(" ").map((word, index) => <i key={index} data-said={index < reached}>{word} </i>)}</p>;
 }
 
-function Cohost({ cohost, caption, reaction, now }: { cohost: MotionCohost; caption: MotionCaption | null; reaction: MotionReaction | null; now: number }) {
+/** The talking picture or video, over the idle one. A video starts with the voice, so a lip-synced clip lines up with it. */
+function Talking({ url, speaking, intoMs }: { url: string; speaking: boolean; intoMs: number }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const into = useRef(intoMs);
+  useEffect(() => { into.current = intoMs; }, [intoMs]);
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    if (speaking) {
+      const late = into.current / 1000;
+      element.currentTime = late > 0.6 && Number.isFinite(element.duration) ? late % element.duration : 0;
+      void element.play().catch(() => undefined);
+      return;
+    }
+    // Keeps moving until it has faded out.
+    const timer = window.setTimeout(() => element.pause(), 400);
+    return () => window.clearTimeout(timer);
+  }, [speaking]);
+  return isVideo(url)
+    ? <video ref={video} className={styles.talking} src={url} muted loop playsInline preload="auto" aria-hidden="true" />
+    // eslint-disable-next-line @next/next/no-img-element
+    : <img className={styles.talking} src={url} alt="" draggable={false} />;
+}
+
+function Cohost({ cohost, caption, reaction, now, soundOn }: { cohost: MotionCohost; caption: MotionCaption | null; reaction: MotionReaction | null; now: number; soundOn?: boolean }) {
   const Icon = reaction ? REACTION_ICONS[reaction.kind] : null;
+  const speaking = isSpeaking(caption, now);
+  const voiced = Boolean(caption?.audioUrl);
+  // The sound controls come with the first spoken line and stay, so a co-host without a voice never shows them.
+  const [heard, setHeard] = useState(false);
+  if (voiced && !heard) setHeard(true);
   return (
-    <div className={styles.cohost} data-layout={cohost.layout} data-reaction={reaction?.kind}>
+    <div className={styles.cohost} data-layout={cohost.layout} data-reaction={reaction?.kind} data-speaking={speaking}>
       <div className={styles.frame}>
         {cohost.mediaUrl && isVideo(cohost.mediaUrl)
           ? <video src={cohost.mediaUrl} autoPlay muted loop playsInline aria-hidden="true" />
           // eslint-disable-next-line @next/next/no-img-element
           : <img src={cohost.mediaUrl ?? CROWN} alt="" data-crown={!cohost.mediaUrl} draggable={false} />}
+        {cohost.speakingUrl ? <Talking key={cohost.speakingUrl} url={cohost.speakingUrl} speaking={speaking} intoMs={caption ? now - caption.startsAt : 0} /> : null}
         {Icon && reaction ? <div className={styles.reaction} key={reaction.id}><Icon aria-hidden="true" /></div> : null}
         <p className={styles.name}><b>{cohost.name}</b> AI co-host</p>
+        {speaking ? <div className={styles.bars} aria-hidden="true"><i /><i /><i /></div> : null}
       </div>
+      {soundOn !== undefined && heard ? <CohostSound name={cohost.name} caption={caption} now={now} soundOn={soundOn} /> : null}
       {caption ? <Caption caption={caption} now={now} /> : null}
     </div>
   );
 }
 
-/** Drawn inside GraphicsRenderer, over the picture. `renderGraphic` draws a saved graphic the usual way. */
-export default function BroadcastMotion({ motion, active, phone, renderGraphic }: { motion: Motion; phone: boolean; active: GraphicsRenderModel[]; renderGraphic: (graphic: GraphicsRenderModel) => ReactNode }) {
+/** Drawn inside GraphicsRenderer, over the picture. `renderGraphic` draws a saved graphic the usual way. The co-host is
+    heard only where `soundOn` is given: viewers' screens, never the studio or the host's monitor. */
+export default function BroadcastMotion({ motion, active, phone, soundOn, renderGraphic }: { motion: Motion; phone: boolean; soundOn?: boolean; active: GraphicsRenderModel[]; renderGraphic: (graphic: GraphicsRenderModel) => ReactNode }) {
   const now = useServerNow(motion.now);
   const stinger = useMoment(motion.stinger, motion.now, (moment) => STINGER_MS[moment.kind]);
   const reaction = useMoment(motion.reaction, motion.now, () => REACTION_MS);
@@ -136,7 +170,7 @@ export default function BroadcastMotion({ motion, active, phone, renderGraphic }
       {rotation}
       {cohost || timer || stinger ? (
         <div className={`${styles.stage} ${phone ? styles.phone : ""}`}>
-          {cohost ? <Cohost cohost={cohost} caption={caption} reaction={reaction} now={now} /> : null}
+          {cohost ? <Cohost cohost={cohost} caption={caption} reaction={reaction} now={now} soundOn={soundOn} /> : null}
           {timer ? <TimerRing timer={timer} now={now} /> : null}
           {stinger ? <Stinger key={stinger.id} stinger={stinger} /> : null}
         </div>

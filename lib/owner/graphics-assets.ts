@@ -6,6 +6,10 @@ type AssetExtension = keyof typeof ASSET_TYPES;
 export const ASSET_MAX_BYTES = 50 * 1024 * 1024;
 const NAME = /^[a-z0-9-]{1,40}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(png|jpg|webp|mp4|webm)$/;
 
+const VOICE_NAME = /^cohost-voice-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.mp3$/;
+
+/** A co-host voice clip. The server makes these; a browser cannot upload one. */
+export const isVoiceName = (name: string) => VOICE_NAME.test(name);
 /** The type a stored file must have, or null for a name this studio never makes. */
 export const assetType = (name: string) => ASSET_TYPES[NAME.exec(name)?.[1] as AssetExtension] ?? null;
 export const assetPathname = (name: string) => `graphics/${name}`;

@@ -1016,7 +1016,7 @@ export const SOCIETY_BENEFITS = [
   { rank: 3, items: ['Everything in Premier', 'Founding Socialite badge', 'Private Q&A and the Founder Room', 'Founding Socialite Welcome Pack'] }
 ] as const;
 
-function tierBenefits(row:DbRow){
+export function tierBenefits(row:DbRow){
   try { const list=cleanBenefits(JSON.parse(String(row.benefits||'null'))); if(list) return list; } catch { /* stored text that is not a list */ }
   return [...(SOCIETY_BENEFITS.find(b=>b.rank===Number(row.tier_rank))?.items||[])];
 }

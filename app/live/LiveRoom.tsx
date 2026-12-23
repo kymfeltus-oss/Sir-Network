@@ -20,6 +20,7 @@ import StreamerPov from "./StreamerPov";
 import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
 import OfflineWelcome from "./OfflineWelcome";
 import { StreamBackdrop, useStreamOrientation } from "./streamStage";
+import { unlockCohostAudio } from "../../components/graphics/cohostAudio";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
 import { hasMotion, type BroadcastMotion } from "../../lib/owner/broadcast-motion";
 import { DEFAULT_PHONE_VIEW, isPhoneView, type PhoneView } from "../../lib/live/phone-view";
@@ -302,12 +303,13 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   // Inside the tap, which is what lets the browser play sound on every video.
   const turnSoundOn = () => {
     stageRef.current?.querySelectorAll("video").forEach((video) => { if (video.srcObject) { video.muted = false; void video.play().catch(() => undefined); } });
+    unlockCohostAudio();
     setSoundOn(true);
   };
   // Live players fill the video's frame edge to edge (immersive); the badges are a sibling layer, not a child of the player.
   const hostPlayer = live && cameraChannel
     ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onChannelUnavailable={load} onHealthChange={setHostHealth} soundOn={soundOn} onSoundOn={turnSoundOn} />
-    : live && playbackUrl ? <HlsViewer url={playbackUrl} framed={false} immersive onHealthChange={setHostHealth} /> : null;
+    : live && playbackUrl ? <HlsViewer url={playbackUrl} framed={false} immersive onHealthChange={setHostHealth} onSoundOn={turnSoundOn} /> : null;
   // Only a mounted host player reports health; with no player there is nothing to be reconnecting.
   const reconnecting = Boolean(hostPlayer) && hostHealth === "reconnecting";
   const graphicsNotice = graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null;
@@ -330,7 +332,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
       </div>
-      {graphics.length || hasMotion(motion) ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} motion={motion} phoneCompact className={split ? `${styles.hostGraphics} ${guests.length === 2 ? styles.twoGuests : ""}` : orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
+      {graphics.length || hasMotion(motion) ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} motion={motion} soundOn={soundOn} phoneCompact className={split ? `${styles.hostGraphics} ${guests.length === 2 ? styles.twoGuests : ""}` : orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
     </>;
     return <div className={styles.liveRoom}>

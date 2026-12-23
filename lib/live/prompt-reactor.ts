@@ -81,6 +81,34 @@ async function limitDollars() {
   return REACTOR_LIMITS.includes(value) ? value : DEFAULT_LIMIT;
 }
 
+/** Runs one paid AI request inside the show's limit, and counts what it cost. The co-host shares this limit. */
+export async function withinAiLimit<T extends { costMicros: number | null }>(maxCostMicros: number, overLimit: string, run: () => Promise<T>): Promise<T> {
+  await ensureReactorTables();
+  const key = await showKey();
+  const limit = await limitDollars() * 1_000_000;
+  // The most this request could cost is taken first, so requests made together cannot pass the limit between them.
+  await dbRun("INSERT INTO prompt_reactor_spend(show_key) VALUES(?) ON CONFLICT(show_key) DO NOTHING", [key]);
+  const held = await dbGet<{ micros: number }>("UPDATE prompt_reactor_spend SET micros=micros+?,requests=requests+1 WHERE show_key=? AND micros+?<=? RETURNING micros", [maxCostMicros, key, maxCostMicros, limit]);
+  if (!held) throw new PromptWriterError(overLimit, 0);
+  const settle = (cost: number | null) => cost == null ? Promise.resolve() : dbRun("UPDATE prompt_reactor_spend SET micros=micros+? WHERE show_key=?", [cost - maxCostMicros, key]);
+  try {
+    const result = await run();
+    await settle(result.costMicros);
+    return result;
+  } catch (error) {
+    await settle(error instanceof PromptWriterError ? error.costMicros : null);
+    throw error;
+  }
+}
+
+/** What this show has used of its AI limit. */
+export async function readAiSpend() {
+  await ensureReactorTables();
+  const [key, limit] = await Promise.all([showKey(), limitDollars()]);
+  const spend = await dbGet<{ micros: number | string }>("SELECT micros FROM prompt_reactor_spend WHERE show_key=?", [key]);
+  return { live: !key.startsWith("prep-"), spentDollars: Number(spend?.micros ?? 0) / 1_000_000, limitDollars: limit };
+}
+
 export async function readReactor(): Promise<ReactorState> {
   await ensureReactorTables();
   const [chat, rows, history, key, limit] = await Promise.all([
@@ -163,22 +191,9 @@ export async function draftReactorItem(id: unknown, actor: string) {
     ? dbRun("UPDATE prompt_reactor_items SET draft=?,draft_error=NULL,draft_started=NULL WHERE id=?", [JSON.stringify(draft), item.id])
     : dbRun("UPDATE prompt_reactor_items SET draft_error=?,draft_started=NULL WHERE id=?", [error, item.id]);
   try {
-    const key = await showKey();
-    const limit = await limitDollars() * 1_000_000;
-    // The most this request could cost is taken first, so requests made together cannot pass the limit between them.
-    await dbRun("INSERT INTO prompt_reactor_spend(show_key) VALUES(?) ON CONFLICT(show_key) DO NOTHING", [key]);
-    const held = await dbGet<{ micros: number }>("UPDATE prompt_reactor_spend SET micros=micros+?,requests=requests+1 WHERE show_key=? AND micros+?<=? RETURNING micros", [writer.maxCostMicros, key, writer.maxCostMicros, limit]);
-    if (!held) throw new PromptWriterError("This show's AI limit is reached. Raise it, or write your own answer.", 0);
-    const settle = (cost: number | null) => cost == null ? Promise.resolve() : dbRun("UPDATE prompt_reactor_spend SET micros=micros+? WHERE show_key=?", [cost - writer.maxCostMicros, key]);
-    try {
-      const { draft, costMicros } = await writer.write(item.question);
-      await settle(costMicros);
-      await finish(draft, null);
-      await log(item, "drafted", actor);
-    } catch (error) {
-      await settle(error instanceof PromptWriterError ? error.costMicros : null);
-      throw error;
-    }
+    const { draft } = await withinAiLimit(writer.maxCostMicros, "This show's AI limit is reached. Raise it, or write your own answer.", () => writer.write(item.question));
+    await finish(draft, null);
+    await log(item, "drafted", actor);
   } catch (error) {
     // Shown on the question, next to the box where the owner can write an answer instead.
     if (!(error instanceof PromptWriterError)) console.error("Prompt Reactor draft failed:", error);

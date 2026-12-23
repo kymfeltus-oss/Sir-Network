@@ -1,0 +1,14 @@
+.brain { display: grid; gap: 14px; margin-top: 14px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.badge { padding: 4px 11px; border: 1px solid #c9a24a; border-radius: 6px; color: #f3dfa9; font-size: 14px; font-weight: 700; }
+.badge[data-on="true"] { border-color: #d6e24a; background: #1c1e0b; color: #d6e24a; }
+.speed input { padding: 0; accent-color: #d6e24a; }
+.ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+.ideas button { justify-content: flex-start; padding: 6px 12px; text-align: left; }
+.ideas small { display: block; color: #b5ad9b; font-size: 13px; font-weight: 400; }
+.brain .chat { max-height: 260px; }
+.lines { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items: start; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (max-width: 520px) { .lines button:not([aria-label]) { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

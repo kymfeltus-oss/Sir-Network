@@ -39,9 +39,11 @@ export const COHOST_LAYOUTS = ["corner", "split"] as const;
 export type CohostLayout = (typeof COHOST_LAYOUTS)[number];
 export const COHOST_NAME_MAX = 28;
 export const CAPTION_MAX = 160;
-export type MotionCohost = { visible: boolean; name: string; mediaUrl: string | null; layout: CohostLayout };
+/** `mediaUrl` shows while it listens and `speakingUrl`, when there is one, while its voice is playing. */
+export type MotionCohost = { visible: boolean; name: string; mediaUrl: string | null; speakingUrl?: string | null; layout: CohostLayout };
 /** Starts a little after it is sent, so every viewer has it by then and reads the same word at the same time. */
-export type MotionCaption = { id: string; text: string; startsAt: number };
+/** With `audioUrl` it is spoken: the clip starts at `startsAt` and lasts `durationMs`. */
+export type MotionCaption = { id: string; text: string; startsAt: number; audioUrl?: string; durationMs?: number };
 export const CAPTION_LEAD_MS = 6_000;
 export const CAPTION_WORD_MS = 380;
 export type ReactionKind = "thinking" | "answering" | "celebrating";
@@ -50,7 +52,7 @@ export type MotionReaction = { id: string; kind: ReactionKind; at: number };
 
 export type MotionAuto = { milestone: boolean; reactor: boolean; cohost: boolean };
 export const DEFAULT_AUTO: MotionAuto = { milestone: true, reactor: true, cohost: true };
-export const DEFAULT_COHOST: MotionCohost = { visible: false, name: "SIR. AI", mediaUrl: null, layout: "corner" };
+export const DEFAULT_COHOST: MotionCohost = { visible: false, name: "SIR. AI", mediaUrl: null, speakingUrl: null, layout: "corner" };
 
 /** What viewers get. `now` is the server's clock when it was read. */
 export type BroadcastMotion = {
@@ -83,7 +85,24 @@ export function loopTurn(loop: Pick<LoopSettings, "intervalSeconds" | "startedAt
   return { turn: Math.floor(elapsed / length), intoMs: elapsed % length };
 }
 
+/** Whether the co-host's voice is playing now. */
+export function isSpeaking(caption: MotionCaption | null, now: number) {
+  return Boolean(caption?.durationMs && now >= caption.startsAt && now < caption.startsAt + caption.durationMs);
+}
+
+/** How many of a caption's words have been reached. A spoken line's words share its clip by length, with a breath after punctuation. */
+export function wordsReached(caption: MotionCaption, now: number) {
+  const elapsed = now - caption.startsAt, words = caption.text.split(" ");
+  if (elapsed < 0) return 0;
+  if (!caption.durationMs) return Math.min(words.length, Math.floor(elapsed / CAPTION_WORD_MS) + 1);
+  const sizes = words.map((word) => word.length + 2 + (/[.!?]$/.test(word) ? 6 : /[,;:]$/.test(word) ? 3 : 0));
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  let begins = 0;
+  return sizes.filter((size) => { const reached = begins / total * caption.durationMs! <= elapsed; begins += size; return reached; }).length;
+}
+
 export function captionEndsAt(caption: MotionCaption) {
+  if (caption.durationMs) return caption.startsAt + caption.durationMs + 1_500;
   return caption.startsAt + Math.max(4_000, caption.text.split(" ").length * CAPTION_WORD_MS + 2_500);
 }
 

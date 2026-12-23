@@ -80,39 +80,49 @@ function parseDraft(text: string): PromptDraft | null {
   return { flag, note: tidy(value.note, 300), answers };
 }
 
-function claudeWriter(apiKey: string): PromptWriter {
+/** The most askClaude is expected to cost, in millionths of a dollar. */
+export const CLAUDE_MAX_COST_MICROS = MAX_TOKENS * OUTPUT_MICROS + 2_500 * INPUT_MICROS;
+
+/** One request to Claude for JSON. `own` is what the owner can write instead when it fails: "answer" or "line". */
+export async function askClaude({ apiKey, system, schema, content, own }: { apiKey: string; system: string; schema: Record<string, unknown>; content: string; own: string }): Promise<{ text: string | null; costMicros: number }> {
   // One retry of up to 25 seconds each stays inside the route's 60 seconds.
   const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1 });
+  const instead = `Write your own ${own}`;
+  let response: Anthropic.Beta.BetaMessage;
+  try {
+    response = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: MAX_TOKENS,
+      // If Claude's safety check declines a message, Anthropic retries it on another Claude model in the same request.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system,
+      output_config: { effort: "low", format: { type: "json_schema", schema } },
+      messages: [{ role: "user", content }],
+    });
+  } catch (error) {
+    console.error("Claude request failed:", error instanceof Error ? error.name : "unknown error");
+    if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) throw new PromptWriterError(`The AI key was not accepted. Check it in Vercel, or write your own ${own}.`, 0);
+    if (error instanceof Anthropic.RateLimitError) throw new PromptWriterError(`The AI is busy, or your monthly AI limit is reached. ${instead} or try again.`, 0);
+    if (error instanceof Anthropic.APIConnectionTimeoutError) throw new PromptWriterError(`The AI took too long. ${instead} or try again.`, null);
+    if (error instanceof Anthropic.APIConnectionError) throw new PromptWriterError(`The AI could not be reached. ${instead} or try again.`, null);
+    if (error instanceof Anthropic.APIError && error.status) throw new PromptWriterError(`The AI is unavailable right now. ${instead} or try again.`, 0);
+    throw new PromptWriterError(`The AI is unavailable right now. ${instead} or try again.`, null);
+  }
+  // Each attempt is listed when a fallback ran; the top-level numbers then cover only the last one.
+  const attempts = response.usage.iterations?.length ? response.usage.iterations : [response.usage];
+  const costMicros = attempts.reduce((sum, attempt) => sum + attempt.input_tokens * INPUT_MICROS + attempt.output_tokens * OUTPUT_MICROS, 0);
+  if (response.stop_reason === "refusal") throw new PromptWriterError("The AI declined this message. Look at it closely before you use it.", costMicros);
+  const text = response.content.filter((block) => block.type === "text").at(-1)?.text ?? "";
+  return { text: response.stop_reason === "end_turn" ? text : null, costMicros };
+}
+
+function claudeWriter(apiKey: string): PromptWriter {
   return {
-    maxCostMicros: MAX_TOKENS * OUTPUT_MICROS + 2_500 * INPUT_MICROS,
+    maxCostMicros: CLAUDE_MAX_COST_MICROS,
     async write(question) {
-      let response: Anthropic.Beta.BetaMessage;
-      try {
-        response = await client.beta.messages.create({
-          model: MODEL,
-          max_tokens: MAX_TOKENS,
-          // If Claude's safety check declines a message, Anthropic retries it on another Claude model in the same request.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: SYSTEM,
-          output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-          messages: [{ role: "user", content: `The viewer's chat message, as a JSON string:\n${JSON.stringify(question)}` }],
-        });
-      } catch (error) {
-        console.error("Prompt Reactor AI request failed:", error instanceof Error ? error.name : "unknown error");
-        if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) throw new PromptWriterError("The AI key was not accepted. Check it in Vercel, or write your own answer.", 0);
-        if (error instanceof Anthropic.RateLimitError) throw new PromptWriterError("The AI is busy, or your monthly AI limit is reached. Write your own answer or try again.", 0);
-        if (error instanceof Anthropic.APIConnectionTimeoutError) throw new PromptWriterError("The AI took too long. Write your own answer or try again.", null);
-        if (error instanceof Anthropic.APIConnectionError) throw new PromptWriterError("The AI could not be reached. Write your own answer or try again.", null);
-        if (error instanceof Anthropic.APIError && error.status) throw new PromptWriterError("The AI is unavailable right now. Write your own answer or try again.", 0);
-        throw new PromptWriterError("The AI is unavailable right now. Write your own answer or try again.", null);
-      }
-      // Each attempt is listed when a fallback ran; the top-level numbers then cover only the last one.
-      const attempts = response.usage.iterations?.length ? response.usage.iterations : [response.usage];
-      const costMicros = attempts.reduce((sum, attempt) => sum + attempt.input_tokens * INPUT_MICROS + attempt.output_tokens * OUTPUT_MICROS, 0);
-      if (response.stop_reason === "refusal") throw new PromptWriterError("The AI declined this message. Look at it closely before you use it.", costMicros);
-      const text = response.content.filter((block) => block.type === "text").at(-1)?.text ?? "";
-      const draft = response.stop_reason === "end_turn" ? parseDraft(text) : null;
+      const { text, costMicros } = await askClaude({ apiKey, system: SYSTEM, schema: SCHEMA, own: "answer", content: `The viewer's chat message, as a JSON string:\n${JSON.stringify(question)}` });
+      const draft = text ? parseDraft(text) : null;
       if (!draft) throw new PromptWriterError("The AI answer did not come through. Try again or write your own.", costMicros);
       return { draft, costMicros };
     },

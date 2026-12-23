@@ -23,6 +23,8 @@ type GraphicsRendererProps = {
   /** Live viewers: on a phone, lower thirds, tickers and corner bugs become small tags instead of the sizes set for a wide
       picture. The screen places them with --graphics-bottom and --graphics-left. */
   phoneCompact?: boolean;
+  /** Live viewers only: whether they turned the sound on. Without it the co-host's voice is never played. */
+  soundOn?: boolean;
   onGraphicPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
   onGraphicPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
   onGraphicPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
@@ -166,6 +168,7 @@ export default function GraphicsRenderer({
   showInactive = false,
   mediaControls = false,
   phoneCompact = false,
+  soundOn,
   onGraphicPointerDown,
   onGraphicPointerMove,
   onGraphicPointerUp,
@@ -193,7 +196,7 @@ export default function GraphicsRenderer({
           onPointerCancel={onGraphicPointerCancel}
         />
       ))}
-      {motion ? <BroadcastMotion motion={motion} active={visibleGraphics} phone={phoneCompact} renderGraphic={(graphic) => <AnyGraphic phone={phoneCompact} graphic={graphic} theme={normalizedTheme} mediaControls={false} interactive={false} />} /> : null}
+      {motion ? <BroadcastMotion motion={motion} active={visibleGraphics} phone={phoneCompact} soundOn={soundOn} renderGraphic={(graphic) => <AnyGraphic phone={phoneCompact} graphic={graphic} theme={normalizedTheme} mediaControls={false} interactive={false} />} /> : null}
     </div>
   );
 }

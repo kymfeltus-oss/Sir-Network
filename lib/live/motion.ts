@@ -133,6 +133,23 @@ function oneOf<T>(options: readonly T[], value: unknown, fallback: T): T {
   return options.includes(value as T) ? value as T : fallback;
 }
 
+export async function readCohost(): Promise<MotionCohost> {
+  return (await readSlots()).cohost ?? DEFAULT_COHOST;
+}
+
+/** Refuses a spoken line when the co-host is off screen or already speaking, before a voice is paid for. */
+export async function checkCohostFree() {
+  const { cohost, caption } = await readSlots();
+  if (!cohost?.visible) throw new MotionError("Put the co-host on screen first.");
+  if (caption && Date.now() < captionEndsAt(caption)) throw new MotionError("The co-host is still talking. Wait for it to finish, or stop it first.");
+}
+
+/** The one way a line reaches viewers. The owner's Put On Air button calls it with the words they approved. */
+export async function sayOnAir(text: string, clip: { url: string; ms: number } | null, by: string) {
+  await checkCohostFree();
+  await writeSlot("caption", { id: randomUUID(), text, startsAt: Date.now() + CAPTION_LEAD_MS, ...(clip ? { audioUrl: clip.url, durationMs: clip.ms } : {}) }, by);
+}
+
 /** The owner's controls. */
 export async function changeMotion(input: Record<string, unknown>, graphics: GraphicsRenderModel[], by: string) {
   const slots = await readSlots();
@@ -179,8 +196,10 @@ export async function changeMotion(input: Record<string, unknown>, graphics: Gra
     case "cohost.save": {
       const mediaUrl = cleanGraphicsMediaUrl(input.mediaUrl);
       if (typeof input.mediaUrl === "string" && input.mediaUrl.trim() && !mediaUrl) throw new MotionError("That picture or video link can't be used.");
+      const speakingUrl = cleanGraphicsMediaUrl(input.speakingUrl);
+      if (typeof input.speakingUrl === "string" && input.speakingUrl.trim() && !speakingUrl) throw new MotionError("That talking picture or video link can't be used.");
       const visible = input.visible === true;
-      await writeSlot("cohost", { visible, name: cleanGraphicsText(input.name, COHOST_NAME_MAX) || DEFAULT_COHOST.name, mediaUrl, layout: oneOf(COHOST_LAYOUTS, input.layout, "corner") }, by);
+      await writeSlot("cohost", { visible, name: cleanGraphicsText(input.name, COHOST_NAME_MAX) || DEFAULT_COHOST.name, mediaUrl, speakingUrl, layout: oneOf(COHOST_LAYOUTS, input.layout, "corner") }, by);
       return visible ? undefined : clearSlots("caption", "reaction");
     }
     case "cohost.caption": {

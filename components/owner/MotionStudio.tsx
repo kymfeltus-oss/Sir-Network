@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Upload } from "lucide-react";
 import {
   CAPTION_LEAD_MS, CAPTION_MAX, COHOST_NAME_MAX, formatTimer, LOOP_INTERVALS, loopTurn, STINGER_DETAIL_MAX, STINGER_HEADLINE_MAX, STINGER_MS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, timerRemaining,
+  captionEndsAt, isSpeaking,
   type AlertFont, type BroadcastMotion, type CohostLayout, type MotionCaption, type MotionStinger, type MotionStudioState, type ReactionKind, type StingerKind, type TimerPosition,
 } from "@/lib/owner/broadcast-motion";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "@/lib/owner/graphics-data-plane";
 import { uploadGraphicsAsset } from "@/lib/owner/graphics-assets";
+import CohostBrain from "./CohostBrain";
 import ScaledGraphics from "./ScaledGraphics";
 import base from "./PromptReactor.module.css";
 import styles from "./MotionStudio.module.css";
@@ -166,39 +168,48 @@ function StingerSection({ state, busy, send, preview }: SectionProps) {
   );
 }
 
-function CohostSection({ state, now, busy, send, preview }: SectionProps) {
-  const saved = state.cohostSettings;
-  const [name, setName] = useState(saved.name);
-  const [mediaUrl, setMediaUrl] = useState(saved.mediaUrl ?? "");
-  const [layout, setLayout] = useState<CohostLayout>(saved.layout);
-  const [caption, setCaption] = useState("");
+function MediaField({ label, value, onChange, onProblem }: { label: string; value: string; onChange: (url: string) => void; onProblem: (problem: string) => void }) {
   const [uploading, setUploading] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [trial, setTrial] = useState<{ caption?: MotionCaption; reaction?: { id: string; kind: ReactionKind; at: number } }>({});
-  const visible = saved.visible;
-  const changed = name.trim() !== saved.name || (mediaUrl.trim() || null) !== saved.mediaUrl || layout !== saved.layout;
-  const save = (show: boolean) => void send({ action: "cohost.save", visible: show, name, mediaUrl, layout });
-  const wait = state.caption ? state.caption.startsAt - now : 0;
-
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setUploading(true);
-    setProblem("");
+    onProblem("");
     try {
-      setMediaUrl(await uploadGraphicsAsset(file, file.type.startsWith("video/") ? "roll-in-video" : "custom-graphic"));
+      onChange(await uploadGraphicsAsset(file, file.type.startsWith("video/") ? "roll-in-video" : "custom-graphic"));
     } catch (error) {
-      setProblem(error instanceof Error && error.message ? error.message : "That file did not upload.");
+      onProblem(error instanceof Error && error.message ? error.message : "That file did not upload.");
     } finally {
       setUploading(false);
     }
   };
+  return <>
+    <Field label={label}><input value={value} onChange={(event) => onChange(event.target.value)} placeholder="https://…" /></Field>
+    <label className={`${base.secondary} ${styles.upload}`} aria-disabled={uploading}><Upload aria-hidden="true" />{uploading ? "Uploading…" : "Upload Picture or Video"}<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled={uploading} aria-label={`Upload: ${label}`} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
+  </>;
+}
 
-  return (
+function CohostSection({ state, now, busy, send, preview, active, refresh }: SectionProps & { active: boolean; refresh: () => Promise<void> }) {
+  const saved = state.cohostSettings;
+  const [name, setName] = useState(saved.name);
+  const [mediaUrl, setMediaUrl] = useState(saved.mediaUrl ?? "");
+  const [layout, setLayout] = useState<CohostLayout>(saved.layout);
+  const [quick, setQuick] = useState("");
+  const [speakingUrl, setSpeakingUrl] = useState(saved.speakingUrl ?? "");
+  const [problem, setProblem] = useState("");
+  const [trial, setTrial] = useState<{ caption?: MotionCaption; reaction?: { id: string; kind: ReactionKind; at: number } }>({});
+  const visible = saved.visible;
+  const changed = name.trim() !== saved.name || (mediaUrl.trim() || null) !== saved.mediaUrl || (speakingUrl.trim() || null) !== (saved.speakingUrl ?? null) || layout !== saved.layout;
+  const save = (show: boolean) => void send({ action: "cohost.save", visible: show, name, mediaUrl, speakingUrl, layout });
+  const caption = state.caption && now < captionEndsAt(state.caption) ? state.caption : null;
+  const wait = caption ? caption.startsAt - now : 0;
+  const showLine = useCallback((line: MotionCaption | null) => setTrial((current) => ({ ...current, caption: line ?? undefined })), []);
+
+  return <>
     <div className={styles.columns}>
       <div className={base.panel}>
         <Field label="Name"><input value={name} maxLength={COHOST_NAME_MAX} onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="Picture or looping video link (the crown shows if empty)"><input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} placeholder="https://…" /></Field>
-        <label className={`${base.secondary} ${styles.upload}`} aria-disabled={uploading}><Upload aria-hidden="true" />{uploading ? "Uploading…" : "Upload Picture or Video"}<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled={uploading} onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
+        <MediaField label="While listening: picture or silent looping video (the crown shows if empty)" value={mediaUrl} onChange={setMediaUrl} onProblem={setProblem} />
+        <MediaField label="While talking: looping or lip-synced video (optional)" value={speakingUrl} onChange={setSpeakingUrl} onProblem={setProblem} />
         {problem ? <p className={base.problem} role="alert">{problem}</p> : null}
         <Choice label="Framing" value={layout} onChange={setLayout} options={[{ value: "corner", label: "Corner" }, { value: "split", label: "Split screen" }]} />
         <Check checked={state.auto.cohost} disabled={busy} onChange={(cohost) => void send({ action: "auto", ...state.auto, cohost })}>React to questions you add or answer in the Prompt Reactor, and to gift milestones</Check>
@@ -209,22 +220,23 @@ function CohostSection({ state, now, busy, send, preview }: SectionProps) {
         </div>
       </div>
       <div className={styles.side}>
-        {visible ? <OnScreen text={`${saved.name} is on screen`} detail={state.caption ? wait > 0 ? `Caption starts in ${Math.ceil(wait / 1000)}` : state.caption.text : undefined}>
-          {state.caption ? <button type="button" disabled={busy} onClick={() => void send({ action: "cohost.quiet" })}>Stop Caption</button> : null}
+        {visible ? <OnScreen text={`${saved.name} is on screen`} detail={caption ? wait > 0 ? `${caption.audioUrl ? "Starts talking" : "Caption starts"} in ${Math.ceil(wait / 1000)}` : `${isSpeaking(caption, now) ? "Talking now: " : ""}${caption.text}` : undefined}>
+          {caption ? <button type="button" disabled={busy} onClick={() => void send({ action: "cohost.quiet" })}>{caption.audioUrl ? "Stop Talking" : "Stop Caption"}</button> : null}
         </OnScreen> : null}
-        {preview({ cohost: { visible: true, name: name || "SIR. AI", mediaUrl: mediaUrl.trim() || null, layout }, caption: trial.caption ?? null, reaction: trial.reaction ?? null })}
+        {preview({ cohost: { visible: true, name: name || "SIR. AI", mediaUrl: mediaUrl.trim() || null, speakingUrl: speakingUrl.trim() || null, layout }, caption: trial.caption ?? null, reaction: trial.reaction ?? null })}
         <div className={styles.buttons}>
           {(["thinking", "answering", "celebrating"] as const).map((kind) => <button key={kind} type="button" className={base.secondary} onClick={() => setTrial((current) => ({ ...current, reaction: { id: crypto.randomUUID(), kind, at: Date.now() } }))}>{kind === "thinking" ? "Preview Question" : kind === "answering" ? "Preview Answer" : "Preview Cheer"}</button>)}
         </div>
-        <Field label={`Caption (${caption.length}/${CAPTION_MAX})`}><textarea rows={2} value={caption} maxLength={CAPTION_MAX} onChange={(event) => setCaption(event.target.value)} placeholder="What your co-host says" /></Field>
+        <Field label={`Quick caption, no voice (${quick.length}/${CAPTION_MAX})`}><textarea rows={2} value={quick} maxLength={CAPTION_MAX} onChange={(event) => setQuick(event.target.value)} placeholder="Words on screen only" /></Field>
         <div className={styles.buttons}>
-          <button type="button" className={base.secondary} disabled={!caption.trim()} onClick={() => setTrial((current) => ({ ...current, caption: { id: crypto.randomUUID(), text: caption.trim().replace(/\s+/g, " "), startsAt: Date.now() } }))}>Preview Caption</button>
-          <button type="button" className={base.primary} disabled={busy || !visible || !caption.trim()} onClick={() => void send({ action: "cohost.caption", text: caption }).then((ok) => { if (ok) setCaption(""); })}>Send Caption</button>
+          <button type="button" className={base.secondary} disabled={!quick.trim()} onClick={() => setTrial((current) => ({ ...current, caption: { id: crypto.randomUUID(), text: quick.trim().replace(/\s+/g, " "), startsAt: Date.now() } }))}>Preview Caption</button>
+          <button type="button" className={base.primary} disabled={busy || !visible || !quick.trim()} onClick={() => void send({ action: "cohost.caption", text: quick }).then((ok) => { if (ok) setQuick(""); })}>Send Caption</button>
         </div>
-        <p className={styles.note}>Captions start {CAPTION_LEAD_MS / 1000} seconds after you send them, so every viewer reads along together. The co-host shows words only; it has no voice.</p>
+        <p className={styles.note}>Captions and spoken lines start {CAPTION_LEAD_MS / 1000} seconds after you send them, so every viewer gets them together.</p>
       </div>
     </div>
-  );
+    <CohostBrain active={active} visible={visible} talking={Boolean(caption)} onPreview={showLine} onAired={() => void refresh()} />
+  </>;
 }
 
 export default function MotionStudio({ active }: { active: boolean }) {
@@ -312,7 +324,7 @@ export default function MotionStudio({ active }: { active: boolean }) {
       <div hidden={section !== "timer"}><TimerSection {...props} /></div>
       <div hidden={section !== "loop"}><LoopSection {...props} loopable={loopable} /></div>
       <div hidden={section !== "stinger"}><StingerSection {...props} /></div>
-      <div hidden={section !== "cohost"}><CohostSection {...props} /></div>
+      <div hidden={section !== "cohost"}><CohostSection {...props} active={active && section === "cohost"} refresh={refresh} /></div>
     </section>
   );
 }

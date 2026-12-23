@@ -314,7 +314,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
       </div>
-      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact /> : null}
+      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact className={!split && orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
     </>;
     return <div className={styles.liveRoom}>

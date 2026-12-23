@@ -82,6 +82,14 @@
 /* The narrowest phones: Unmute goes below the viewer and like counts. */
 @media (max-width: 374px) { .liveVideo { --unmute-top: calc(env(safe-area-inset-top, 0px) + 92px); } }
 
+/* Computers and tablets: graphics are placed on the 16:9 picture, as in the owner's preview, not on the wider stage around
+   it, and their text is sized to it. */
+@media (min-width: 701px) and (min-height: 521px) {
+  .liveRoom .pictureGraphics { right: max(0px, calc(50% - var(--stage-h) * 8 / 9)); left: max(0px, calc(50% - var(--stage-h) * 8 / 9)); container-type: inline-size; }
+  .liveRoom .pictureGraphics strong { font-size: clamp(14px, 3.2cqw, 44px); }
+  .liveRoom .pictureGraphics span { font-size: clamp(9px, 1.5cqw, 18px); }
+}
+
 /* Off air: how a coin checkout started in the room went (the live HUD shows it in its status line). */
 .checkoutNotice { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--citron); border-radius: 10px; background: rgb(216 250 130 / 9%); color: var(--paper); font-size: 13px; line-height: 1.45; }
 .checkoutError { border-left-color: var(--rose); background: rgb(255 65 104 / 10%); color: #ffd1dc; }

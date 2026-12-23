@@ -14,7 +14,7 @@ type LiveCreatorBadgeProps = {
   onOpenProfile: () => void;
 };
 
-/* Who is on air, at the bottom left of the video (top left on phones): the host's avatar (or initial) and name, with a Follow toggle. */
+/* Who is on air, at the top left of the video, clear of the lower thirds: the host's avatar (or initial) and name, with a Follow toggle. */
 export default function LiveCreatorBadge({ handle, fallbackName, profile: state, reconnecting, onOpenProfile }: LiveCreatorBadgeProps) {
   const { profile, busy, toggleFollow } = state;
   const name = profile?.name || profile?.handle || handle || fallbackName;

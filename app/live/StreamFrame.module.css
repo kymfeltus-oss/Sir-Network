@@ -70,18 +70,16 @@
   }
 }
 
-/* Phones. The video is taken out of the player's own grid, which otherwise grows it past the screen, and the player's black
-   is cleared so the blurred copy shows around the picture. */
-@media (max-width: 700px), (max-height: 520px) {
-  .canvas[data-orientation='landscape'] .video > :has(video) {
-    background: transparent;
-  }
+/* The video is taken out of the player's own grid, which otherwise grows it past the stage and trims it, and the player's
+   black is cleared so the blurred copy shows around the picture. */
+.canvas[data-orientation='landscape'] .video > :has(video) {
+  background: transparent;
+}
 
-  .canvas[data-orientation='landscape'] .video video {
-    position: absolute;
-    inset: 0;
-    background: transparent;
-  }
+.canvas[data-orientation='landscape'] .video video {
+  position: absolute;
+  inset: 0;
+  background: transparent;
 }
 
 /* An upright phone. A wide picture is whole, edge to edge, between the host's name and the broadcast graphics: the video's

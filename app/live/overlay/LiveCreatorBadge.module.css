@@ -1,6 +1,6 @@
 .pill {
   position: absolute;
-  bottom: 10px;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
   left: 10px;
   z-index: 6;
   display: flex;
@@ -35,7 +35,7 @@
   .names strong { max-width: 96px; }
 }
 
-/* Phones: the video fills the screen and the host is named at its top. */
+/* Phones: clear of the close button only; Unmute is on the next row. */
 @media (max-width: 700px), (max-height: 520px) {
-  .pill { top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; max-width: calc(100% - 70px); }
+  .pill { max-width: calc(100% - 70px); }
 }

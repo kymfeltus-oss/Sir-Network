@@ -31,14 +31,14 @@
 
 /* Phones only, where the site header and menu are hidden. */
 .closeRoom { display: none; }
-.badges { position: absolute; top: 10px; left: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.badges { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .liveNow, .badge { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; line-height: 1; white-space: nowrap; }
 .liveNow { background: var(--lime); color: #000; letter-spacing: .02em; }
 .badge { background: rgb(0 0 0 / 62%); font-weight: 700; }
 .badge em { font-style: normal; font-weight: 500; }
 .likeCombo { position: absolute; right: 12px; bottom: 14px; z-index: 6; color: #fff; font-size: 19px; font-weight: 800; text-shadow: 0 2px 8px #000, 0 0 2px #000; animation: combo-pop .22s ease-out both; }
-/* In the video's short frame the gift line sits just above the creator pill. */
-.root .giftBanner { top: auto; bottom: 54px; left: 10px; }
+/* The gift line sits under the counts, clear of the lower thirds. */
+.root .giftBanner { top: calc(env(safe-area-inset-top, 0px) + 98px); left: 10px; }
 .citronHeart { display: block; color: var(--lime); fill: var(--lime); }
 .goldHeart { color: var(--brushed); fill: var(--brushed); }
 
@@ -241,8 +241,6 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   .stage { border: 1px solid rgb(212 175 55 / 55%); border-radius: 12px; }
   .liveNow, .badge { min-height: 34px; padding-inline: 14px; font-size: 14px; }
   .likeCombo { font-size: 25px; }
-  /* Above the milestone toast, which sits over the video at this width. */
-  .root .giftBanner { bottom: 136px; left: 14px; }
   .chat { padding-inline: 4px; }
   .room .drawer { right: 4px; }
 }
@@ -253,11 +251,9 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   .stage { --graphics-bottom: calc(var(--below-h) + 10px); position: absolute; inset: 0; z-index: 0; height: auto; border: 0; border-radius: 0; }
   .below { position: absolute; right: 0; bottom: 0; left: 0; z-index: 6; justify-content: flex-end; height: var(--below-h); padding-bottom: env(safe-area-inset-bottom, 0px); overflow: visible; background: linear-gradient(transparent, rgb(0 0 0 / 62%)); pointer-events: none; }
   .root { --reaction-origin-right: 32px; --reaction-origin-bottom: 200px; }
-  .badges { top: calc(env(safe-area-inset-top, 0px) + 56px); }
   .liveNow, .badge { min-height: 24px; padding: 2px 9px; font-size: 12px; }
   .closeRoom { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 6px); right: 6px; z-index: 6; display: grid; place-items: center; width: 44px; height: 44px; color: #fff; filter: drop-shadow(0 1px 4px #000); pointer-events: auto; }
   .likeCombo { right: 14px; bottom: calc(var(--below-h) + 10px); }
-  .root .giftBanner { top: calc(env(safe-area-inset-top, 0px) + 92px); bottom: auto; left: 10px; }
   .room .chat { min-height: 0; padding: 0 10px 10px; pointer-events: none; }
   .room .chat > * { pointer-events: auto; }
   /* The share and host tools: a column on the right, above the message bar. */

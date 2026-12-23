@@ -34,3 +34,11 @@
 .row > span { display: grid; flex: 1 1 200px; min-width: 0; font-size: 14px; }
 .row small { color: #c8c8ce; font-size: 13px; }
 .saved li .form { margin-top: 12px; }
+
+.teaserEntry { margin-top: 16px; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / 16%); }
+.dialog .teaserEntry p { margin-top: 8px; color: #c8c8ce; font-size: 13px; }
+.teaser h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.dialog .teaser .warning { color: #ffd27a; }
+.dialog .teaser .error { color: #ff9c9c; }
+.vertical { display: block; width: auto; max-width: 100%; height: min(360px, 48dvh); aspect-ratio: 9 / 16; margin: 0 auto; border-radius: 12px; background: #000; }
+.form .field input[type="range"] { width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; accent-color: #d9ff5a; }

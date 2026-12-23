@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StageRecorder, recorderType, type StageSource } from "./StageRecorder";
+import { Moments, type Activity } from "./moments";
 import type { SavedLive } from "./store";
 
 const LOW_SPACE_BYTES = 3e9;
@@ -10,8 +11,9 @@ const GATE_CHECK_MS = 60_000;
 const OFF_AIR_MS = 9_000;
 
 /* Saves every live on this device by itself: starts when the broadcast is on air, finishes when it ends or the camera
-   stops, then hands over the finished live (`ended`) so the page can ask whether to publish it. */
-export function useLiveRecording(onAir: boolean, source: StageSource) {
+   stops, then hands over the finished live (`ended`) so the page can ask whether to publish it.
+   `activity` is what the audience is doing now (null until known); its busiest stretch is noted with the live. */
+export function useLiveRecording(onAir: boolean, source: StageSource, activity: Activity[] | null) {
   const recorderRef = useRef<StageRecorder | null>(null);
   const offAirTimer = useRef<number | undefined>(undefined);
   const [run, setRun] = useState(false);
@@ -72,6 +74,25 @@ export function useLiveRecording(onAir: boolean, source: StageSource) {
     const gateTimer = window.setInterval(readGate, GATE_CHECK_MS);
     return () => { window.clearInterval(gateTimer); void stop(); };
   }, [run, stop]);
+
+  const seen = useRef<Set<string> | null>(null);
+  const moments = useRef<{ recorder: StageRecorder; found: Moments } | null>(null);
+  useEffect(() => {
+    if (!activity) { seen.current = null; return; }
+    const known = seen.current;
+    const fresh = known ? activity.filter((item) => !known.has(item.id)) : [];
+    seen.current = known ?? new Set();
+    for (const item of activity) seen.current.add(item.id);
+    // What was there on arrival, or came before the recording, has no place in it.
+    const recorder = recorderRef.current;
+    if (!recorder || !fresh.length) return;
+    if (moments.current?.recorder !== recorder) moments.current = { recorder, found: new Moments() };
+    const { found } = moments.current;
+    const now = recorder.elapsed();
+    const newest = Math.max(...fresh.map((item) => item.at));
+    for (const item of fresh) found.add(now - (newest - item.at), item.weight);
+    recorder.live.peakMs = found.peak();
+  }, [activity]);
 
   const dismiss = useCallback(() => setEnded(null), []);
   return { saving, problem, ended, stop, dismiss };

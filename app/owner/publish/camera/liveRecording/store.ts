@@ -18,6 +18,10 @@ export type SavedLive = {
   /** Set once the whole file is in online storage, so a retry does not upload it again. */
   uploaded: boolean;
   publishedAt: number | null;
+  /** Where the busiest stretch begins; null or missing when there was none. For the teaser. */
+  peakMs?: number | null;
+  /** How many guests were on stage from each moment on. Missing on lives saved before this was noted. */
+  stage?: { at: number; guests: number }[];
 };
 
 type Piece = { id: string; seq: number; blob: Blob };

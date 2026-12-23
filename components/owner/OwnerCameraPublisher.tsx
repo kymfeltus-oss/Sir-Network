@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Gift, Radio, SlidersHorizontal, Users, Wallpaper, X } from "lucide-react";
 import {
@@ -33,6 +33,7 @@ import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
 import PublishLiveDialog from "./PublishLive";
+import { WEIGHTS, type Activity } from "@/app/owner/publish/camera/liveRecording/moments";
 import { useLiveRecording } from "@/app/owner/publish/camera/liveRecording/useLiveRecording";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
@@ -195,13 +196,28 @@ export default function OwnerCameraPublisher({
   const broadcastLive = useBroadcastLive(signalingActive, broadcastRefresh);
   const localRecording = useLocalRecording();
   const guestStageRef = useRef<HTMLElement | null>(null);
+  // The streamer's own messages say nothing about how the audience feels.
+  const [ownName, setOwnName] = useState("");
+  useEffect(() => {
+    if (!signalingActive) return;
+    let cancelled = false;
+    void fetch("/api/me", { credentials: "include", cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body: { user?: { handle?: string; name?: string } } | null) => { if (!cancelled) setOwnName(body?.user?.handle || body?.user?.name || ""); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [signalingActive]);
+  const activity = useMemo<Activity[] | null>(() => hostFeed.available ? [
+    ...hostFeed.items.flatMap((item) => item.kind === "event" || item.author === ownName ? [] : [{ id: item.id, weight: WEIGHTS[item.kind], at: item.at }]),
+    ...hostFeed.reactions.map((item) => ({ id: `reaction-${item.id}`, weight: WEIGHTS.reaction, at: item.at })),
+  ] : null, [hostFeed.available, hostFeed.items, hostFeed.reactions, ownName]);
   const liveRecording = useLiveRecording(status === "live" && broadcastLive, {
     host: () => streamRef.current,
     guests: () => Array.from(guestStageRef.current?.querySelectorAll<HTMLElement>('[role="group"]') ?? []).flatMap((tile) => {
       const video = tile.querySelector("video");
       return video ? [{ name: tile.getAttribute("aria-label") ?? "Guest", video }] : [];
     }),
-  });
+  }, activity);
   const quality = useSendQuality(getPeerConnections, signalingActive);
 
   // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes

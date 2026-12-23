@@ -64,7 +64,7 @@ export class StageRecorder {
     if (!context || !type) throw new Error("This browser cannot record video.");
     this.context = context;
     const now = Date.now();
-    this.live = { id: crypto.randomUUID(), ...live, mime: type.split(";", 1)[0], startedAt: now, updatedAt: now, durationMs: 0, bytes: 0, status: "recording", thumbnail: null, uploaded: false, publishedAt: null };
+    this.live = { id: crypto.randomUUID(), ...live, mime: type.split(";", 1)[0], startedAt: now, updatedAt: now, durationMs: 0, bytes: 0, status: "recording", thumbnail: null, uploaded: false, publishedAt: null, peakMs: null, stage: [] };
     this.hostVideo.muted = true;
     this.hostVideo.playsInline = true;
     const settings = source.host()?.getVideoTracks()[0]?.getSettings();
@@ -113,6 +113,11 @@ export class StageRecorder {
     this.recorder.resume();
   }
 
+  /** How far into the recording this moment is, time off air left out. */
+  elapsed() {
+    return this.startedMs ? (this.pausedAt || performance.now()) - this.startedMs : 0;
+  }
+
   private tick() {
     if (this.stopping || this.pausedAt) return;
     this.draw();
@@ -130,6 +135,8 @@ export class StageRecorder {
       void hostVideo.play().catch(() => undefined);
     }
     const guests = this.source.guests();
+    const stage = this.live.stage ??= [];
+    if (stage.at(-1)?.guests !== guests.length) stage.push({ at: this.elapsed(), guests: guests.length });
     const boxes = stageBoxes(canvas.width, canvas.height, guests.length);
     if (hostVideo.readyState >= 2) this.place(hostVideo, boxes[0], guests.length > 0);
     guests.forEach((guest, index) => {
@@ -185,7 +192,7 @@ export class StageRecorder {
   private save(blob: Blob) {
     const seq = this.seq++;
     this.live.bytes += blob.size;
-    this.live.durationMs = (this.pausedAt || performance.now()) - this.startedMs;
+    this.live.durationMs = this.elapsed();
     this.live.updatedAt = Date.now();
     const entry = { ...this.live };
     this.writes = this.writes.then(() => this.failed ? undefined : putPiece(entry, seq, blob)).catch((error: unknown) => {

@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { clock, downloadLive, megabytes } from "@/app/owner/publish/camera/liveRecording/publish";
 import { deleteLive, listLives, type SavedLive } from "@/app/owner/publish/camera/liveRecording/store";
 import { PublishForm } from "./PublishLive";
+import TeaserMaker from "./TeaserMaker";
 import styles from "./PublishLive.module.css";
 
 /* Lives kept on this device, in the admin hub: publish one later, save a copy, or free the space. Hidden when there are none. */
 export default function SavedLives({ onPublished }: { onPublished: () => void }) {
   const [lives, setLives] = useState<SavedLive[]>([]);
   const [openId, setOpenId] = useState("");
+  const [teaserId, setTeaserId] = useState("");
   const [confirmId, setConfirmId] = useState("");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
@@ -39,10 +41,12 @@ export default function SavedLives({ onPublished }: { onPublished: () => void })
         </> : openId === live.id ? null : <>
           {live.publishedAt ? null : <button className={styles.primary} type="button" disabled={Boolean(busyId || openId)} onClick={() => setOpenId(live.id)}>Publish</button>}
           <button className={styles.secondary} type="button" disabled={Boolean(busyId)} onClick={() => void act(live, () => downloadLive(live), "The file could not be saved.")}>{busyId === live.id ? "Preparing…" : "Save a copy"}</button>
-          <button className={styles.secondary} type="button" disabled={Boolean(busyId)} onClick={() => setConfirmId(live.id)}>Delete</button>
+          {teaserId === live.id ? null : <button className={styles.secondary} type="button" disabled={Boolean(busyId || teaserId)} onClick={() => setTeaserId(live.id)}>Create a social teaser</button>}
+          <button className={styles.secondary} type="button" disabled={Boolean(busyId) || teaserId === live.id} onClick={() => setConfirmId(live.id)}>Delete</button>
         </>}
       </div>
       {openId === live.id ? <PublishForm live={live} laterLabel="Cancel" onLater={() => setOpenId("")} onPublished={() => { setOpenId(""); void load(); onPublished(); }} /> : null}
+      {teaserId === live.id ? <TeaserMaker live={live} onClose={() => setTeaserId("")} /> : null}
     </li>)}</ul>
   </section>;
 }

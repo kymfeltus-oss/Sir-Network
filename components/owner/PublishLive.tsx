@@ -1,9 +1,10 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Clapperboard, Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { clock, downloadLive, megabytes, publishLive, type PublishStep } from "@/app/owner/publish/camera/liveRecording/publish";
 import type { SavedLive } from "@/app/owner/publish/camera/liveRecording/store";
+import TeaserMaker from "./TeaserMaker";
 import styles from "./PublishLive.module.css";
 
 const STAGES: Record<PublishStep["stage"], string> = { preparing: "Getting the video ready", uploading: "Uploading", publishing: "Adding it to your library" };
@@ -81,6 +82,7 @@ export default function PublishLiveDialog({ live, onClose }: { live: SavedLive; 
   const [published, setPublished] = useState(false);
   const [picture, setPicture] = useState("");
   const [download, setDownload] = useState<"preparing" | "done" | "failed">("preparing");
+  const [teaserOpen, setTeaserOpen] = useState(false);
   const downloadStarted = useRef(false);
   useEffect(() => {
     if (downloadStarted.current) return;
@@ -113,5 +115,12 @@ export default function PublishLiveDialog({ live, onClose }: { live: SavedLive; 
       <p className={styles.download} role="status">{download === "preparing" ? "Getting your download ready…" : download === "done" ? "Your copy is going to your Downloads folder. If your browser asks, choose Allow." : "The automatic download did not work. Use Download again below."}</p>
       <PublishForm live={live} downloaded laterLabel="Not now" onLater={onClose} onPublished={() => setPublished(true)} />
     </>}
+    <div className={styles.teaserEntry}>
+      {teaserOpen ? <TeaserMaker live={live} onClose={() => setTeaserOpen(false)} /> : <>
+        {/* One heavy job at a time: phones struggle to prepare the download and a teaser together. */}
+        <button className={styles.secondary} type="button" disabled={download === "preparing"} onClick={() => setTeaserOpen(true)}><Clapperboard size={16} aria-hidden="true" />Create a social teaser</button>
+        <p>{download === "preparing" ? "Ready as soon as your download is." : "A short vertical clip for Reels, TikTok, Facebook and Shorts."}</p>
+      </>}
+    </div>
   </dialog>;
 }

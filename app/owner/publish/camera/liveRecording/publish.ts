@@ -130,7 +130,7 @@ export async function publishLive(live: SavedLive, details: { title: string; min
   return { live: published, item };
 }
 
-function saveFile(file: Blob, name: string, discard: () => Promise<unknown>) {
+export function saveFile(file: Blob, name: string, discard: () => Promise<unknown> = async () => undefined) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;

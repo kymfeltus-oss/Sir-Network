@@ -12,11 +12,11 @@
 
 /** How far edge colours are taken from inside the streamer, so none of the real room's colour outlines them. For a
     1080-line picture; scales with the real one. */
-const EDGE_COLOR_PX = 3;
+const EDGE_COLOR_PX = 1;
 /** Evens out single stray pixels along the outline before it is cut. Same scale. */
-const EDGE_SMOOTH_PX = 2;
+const EDGE_SMOOTH_PX = 1;
 /** Taken off all round the outline, where bright things right behind the streamer stick to it. Same scale. */
-const EDGE_TRIM_PX = 1.5;
+const EDGE_TRIM_PX = 1;
 const REFERENCE_LINES = 1080;
 
 const VERTEX = `#version 300 es
@@ -47,7 +47,7 @@ void main() {
       vec2 o = vec2(float(x), float(y));
       vec2 uv = vUv + o * uStep;
       vec3 d = texture(uCamera, uv).rgb - here;
-      float w = exp(-dot(o, o) / 4.5) * (exp(-dot(d, d) / 0.02) + 0.02);
+      float w = exp(-dot(o, o) / 4.5) * (exp(-dot(d, d) / 0.04) + 0.02);
       // Kept off the box edges, where the empty border around it would thin out shoulders that leave the frame.
       vec2 at = uMaskBox.xy + clamp(uv, uMaskInset, 1.0 - uMaskInset) * uMaskBox.zw;
       sum += texture(uMask, at).r * step(0.0, at.y) * w;
@@ -258,7 +258,7 @@ export class VirtualBackgroundCompositor {
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskSize, maskSize, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
 
-    // Keep the refined mask at target resolution. The streamer pass's 1.5px trim then erodes the
+    // Keep the refined mask at target resolution. The streamer pass's trim then erodes the
     // already-upscaled mask in camera pixels instead of eroding a 256px model mask.
     this.alpha = this.ensureTarget(this.alpha, width, height);
     this.use(this.programs.refine, this.alpha);

@@ -25,10 +25,10 @@ const FPS = 30;
 const FRAME_MS = 1000 / FPS;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
 const MASK_SIZE = 256;
-const CURRENT_MASK_WEIGHT = 0.75;
+const CURRENT_MASK_WEIGHT = 0.85;
 /** A mask pixel that changes by more than this is movement, not flicker, and is taken as it is: averaging it with the
     last frame would leave a trail of the real room behind the streamer. */
-const MOVEMENT = 0.25;
+const MOVEMENT = 0.18;
 const IMAGE_RETRY_MS = 3_000;
 /** The model loses hands, dark hair and clothes in a dim room, so it is shown a brighter copy. Viewers never see it. */
 const TARGET_BRIGHTNESS = 95;
@@ -338,7 +338,7 @@ export class VirtualBackgroundEngine {
     ] as const;
     this.updateMask();
 
-    // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the 1.5px
+    // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
     compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
     compositor.compose(pictures);

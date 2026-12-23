@@ -250,11 +250,17 @@ async function canSeeMedia(id: string, viewer: UserRow | null) {
   return false;
 }
 
+/** Whether the file is its uploader's current profile picture or cover, which everyone sees. Someone else's profile naming the file does not count. */
+async function isProfilePicture(id: string, owner: number) {
+  const url = `/api/social/media/${id}`;
+  return Boolean(await dbGet('SELECT 1 AS ok FROM users WHERE id=? AND avatar_url=? UNION ALL SELECT 1 AS ok FROM social_profiles p JOIN identity_users i ON i.id=p.user_id WHERE i.legacy_user_id=? AND (p.avatar_url=? OR p.cover_url=?) LIMIT 1', [owner, url, owner, url, url]));
+}
+
 /** One file, for a viewer who may see it: a link into the Blob store, or the bytes of older media kept in the database. */
 export async function mediaForUser(id: string, viewer: UserRow | null) {
   const stored = await storedMedia(id);
   const owner = stored ? stored.owner : (await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]))?.owner;
-  if (owner == null || ((!viewer || Number(owner) !== Number(viewer.id)) && !await canSeeMedia(id, viewer))) throw new ApiError('Media unavailable.', 404);
+  if (owner == null || ((!viewer || Number(owner) !== Number(viewer.id)) && !await canSeeMedia(id, viewer) && !await isProfilePicture(id, Number(owner)))) throw new ApiError('Media unavailable.', 404);
   if (stored) return { link: await storedMediaLink(stored) };
   const row = await dbGet<CatalogMediaRow>('SELECT id,mime,bytes,data FROM social_media WHERE id=?', [id]);
   if (!row) throw new ApiError('Media unavailable.', 404);

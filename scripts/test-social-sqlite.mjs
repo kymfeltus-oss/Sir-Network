@@ -187,6 +187,29 @@ try {
   assert.equal(mediaResponse.status, 200, 'media retrieval');
   assert.equal((await mediaResponse.arrayBuffer()).byteLength, 8, 'media bytes persisted');
 
+  const seenBy = async (url, cookie = '') => (await fetch(`${baseUrl}${url}`, { headers: { cookie } })).status;
+  const picture = async kind => {
+    const form = new FormData();
+    form.set('file', new File([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])], 'me.png', { type: 'image/png' }));
+    form.set('kind', kind);
+    const response = await fetch(`${baseUrl}/api/users/me/avatar`, { method: 'POST', headers: { cookie: owner.cookie }, body: form });
+    assert.equal(response.status, 200, `${kind} upload`);
+    return (await response.json())[`${kind}_url`];
+  };
+  const firstPicture = await picture('avatar');
+  const cover = await picture('cover');
+  for (const url of [firstPicture, cover]) {
+    assert.equal(await seenBy(url, viewer.cookie), 200, 'another member sees a profile picture and cover');
+    assert.equal(await seenBy(url), 200, 'a signed-out visitor sees a profile picture and cover');
+  }
+  const secondPicture = await picture('avatar');
+  assert.equal(await seenBy(secondPicture, viewer.cookie), 200, 'another member sees the new profile picture');
+  assert.equal(await seenBy(firstPicture, viewer.cookie), 404, 'a replaced profile picture is private again');
+  const unposted = await multipart('/api/social/media', owner.cookie, new File([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])], 'private.png', { type: 'image/png' }));
+  assert.equal(await seenBy(unposted.json.url, viewer.cookie), 404, 'an unposted file stays private');
+  await request('/api/social/profile', { method: 'PUT', cookie: viewer.cookie, body: { name: 'Social viewer', bio: 'Private', website: '', private: true, avatar: unposted.json.url } });
+  assert.equal(await seenBy(unposted.json.url, viewer.cookie), 404, "naming another member's file as a profile picture does not open it");
+
   const story = await request('/api/social/stories', { method: 'POST', cookie: owner.cookie, body: { title: 'Story', body: 'A real story.', media: [uploaded.json.id] } });
   assertStatus(story, 201, 'Story create');
   const stories = await request('/api/social/stories', { cookie: viewer.cookie });
@@ -224,7 +247,7 @@ try {
   const blockedPeople = await request(`/api/social/accounts?q=${encodeURIComponent(viewer.user.handle)}`, { cookie: owner.cookie });
   assert.equal(blockedPeople.json.items.length, 0, 'blocked account hidden from search');
   assertStatus(await request(`/api/social/accounts/${viewer.user.id}/block`, { method: 'POST', cookie: owner.cookie, body: { active: false } }), 200, 'account unblock');
-  console.log(JSON.stringify({ status: 'PASS', mode: 'sqlite', checks: ['real_account_search', 'private_follow_requests', 'privacy_visibility', 'messages_read_report', 'dm_post_sharing', 'activity', 'polls', 'circles', 'circle_leave', 'binary_media', 'stories', 'story_replies', 'highlights', 'server_drafts', 'scheduling', 'creator_analytics', 'blocking'], simulation: false, demoData: false, browserOnlyPersistence: false }));
+  console.log(JSON.stringify({ status: 'PASS', mode: 'sqlite', checks: ['real_account_search', 'private_follow_requests', 'privacy_visibility', 'messages_read_report', 'dm_post_sharing', 'activity', 'polls', 'circles', 'circle_leave', 'binary_media', 'profile_pictures', 'stories', 'story_replies', 'highlights', 'server_drafts', 'scheduling', 'creator_analytics', 'blocking'], simulation: false, demoData: false, browserOnlyPersistence: false }));
 } finally {
   await stopLocalServer();
   if (temporaryDb) await fsp.rm(dbPath, { force: true }).catch(() => {});

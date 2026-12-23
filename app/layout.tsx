@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { editorialFont } from './editorialFont';
 import './sir-design.css';
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={editorialFont.variable}>
       <body>{children}</body>
     </html>
   );

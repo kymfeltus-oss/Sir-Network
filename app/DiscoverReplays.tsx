@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ArrowRight, ChevronRight, Play } from 'lucide-react';
 import styles from './DiscoverReplays.module.css';
 
 /** A published row of the Live Hub replay library (GET /api/live/catalog, managed in /admin). */
@@ -57,28 +58,23 @@ function Thumbnail({ replay, priority = false }: { replay: Replay; priority?: bo
   const [attempt, setAttempt] = useState(0);
   useEffect(() => setAttempt(0), [replay.thumbnailUrl]);
   const src = candidates[attempt];
-  const when = whenLabel(replay.publishedAt);
   return <span className={styles.thumb}>
     {src
       ? <img src={src} alt="" loading={priority ? undefined : 'lazy'} decoding="async" onError={() => setAttempt(current => current + 1)}
         // A missing YouTube size comes back as a 120×90 grey placeholder (not an error): treat it as missing too.
         onLoad={event => { if (/ytimg\.com|youtube\.com/.test(src) && event.currentTarget.naturalWidth <= 120) setAttempt(current => current + 1); }} />
       : <span className={styles.thumbMark} aria-hidden="true"><img src={CROWN} alt="" /></span>}
-    <span className={`${styles.badge} ${replay.featured ? styles.badgeFeatured : ''}`}><i aria-hidden="true" />{replay.featured ? 'Featured' : 'Replay'}</span>
-    {when ? <span className={styles.stamp}>{when}</span> : null}
-    {replay.durationLabel ? <span className={`${styles.stamp} ${styles.stampEnd}`}>{replay.durationLabel}</span> : null}
+    {replay.featured ? <span className={styles.badge}>Featured</span> : null}
+    <span className={styles.play} aria-hidden="true"><Play fill="currentColor" /></span>
+    {replay.durationLabel ? <span className={styles.stamp}>{replay.durationLabel}</span> : null}
   </span>;
-}
-
-function Channel() {
-  return <span className={styles.avatar} aria-hidden="true"><img src={CROWN} alt="" /></span>;
 }
 
 /**
  * Past streams on Discover: the newest replay large, then a shelf of the next ones (a swipeable row on phones).
  * Each opens the replay in the live room. The section is left out when the library is empty or unavailable.
  */
-export default function DiscoverReplays() {
+export default function DiscoverReplays({ className = '' }: { className?: string }) {
   const [replays, setReplays] = useState<Replay[] | null>(null);
 
   useEffect(() => {
@@ -101,36 +97,33 @@ export default function DiscoverReplays() {
   const [hero, ...rest] = replays || [];
   const shelf = rest.slice(0, SHELF_SIZE);
 
-  return <section className={styles.section} aria-labelledby="replays-title">
+  return <section className={`${styles.section} ${className}`} aria-labelledby="replays-title">
     <div className={styles.head}>
-      <div><h2 id="replays-title">Past streams<span className="sir-dot">.</span></h2><p className={styles.dek}>Catch up on what you missed in the live room.</p></div>
-      <Link href="/live/hub">All replays</Link>
+      <div><h2 id="replays-title"><span className={styles.wideTitle}>Past streams.</span><Link className={styles.phoneTitle} href="/live/hub">Watch the Replay<ChevronRight aria-hidden="true" /></Link></h2><p className={styles.dek}>Catch up on previous live shows and conversations.</p></div>
+      <Link className={styles.all} href="/live/hub">All replays<ArrowRight aria-hidden="true" /></Link>
     </div>
     {!hero ? <p className="sir-muted" role="status">Loading past streams…</p> : <>
       <Link className={styles.hero} href={watchHref(hero)} aria-label={watchLabel(hero)}>
         <Thumbnail replay={hero} priority />
         <span className={styles.heroText}>
-          <span className={styles.heroKicker}>Latest replay{hero.category ? ` · ${hero.category}` : ''}</span>
+          <span className={styles.heroKicker}>Latest replay{hero.category ? ` / ${hero.category}` : ''}</span>
           <strong className={styles.heroTitle}>{hero.title}</strong>
-          <span className={styles.byline}><Channel /><span><b>{CHANNEL}</b><small>Replay library</small></span></span>
-          <span className={`sir-btn sir-btn-rose ${styles.watch}`}>Watch replay</span>
+          <span className={styles.heroChannel}><img src={CROWN} alt="" /><span><b>{CHANNEL}</b>{[whenLabel(hero.publishedAt), hero.durationLabel].filter(Boolean).join(' · ')}</span></span>
+          <span className="sir-pill"><Play fill="currentColor" aria-hidden="true" />Watch replay</span>
         </span>
       </Link>
-      {shelf.length ? <ul className={styles.shelf} aria-label="More past streams">
-        {shelf.map(replay => <li key={replay.id}>
+      {/* On phones the newest replay leads the shelf instead of having its own showcase. */}
+      <ul className={styles.shelf} aria-label="More past streams">
+        {[hero, ...shelf].map(replay => <li key={replay.id} className={replay === hero ? styles.phoneOnly : undefined}>
           <Link className={styles.card} href={watchHref(replay)} aria-label={watchLabel(replay)}>
             <Thumbnail replay={replay} />
-            <span className={styles.cardBody}>
-              <Channel />
-              <span className={styles.cardText}>
-                <strong>{replay.title}</strong>
-                <span className={styles.channel}>{CHANNEL}</span>
-                {replay.category ? <span className={styles.tag}>{replay.category}</span> : null}
-              </span>
+            <span className={styles.cardText}>
+              <strong>{replay.title}</strong>
+              <span className={styles.channel}>{[CHANNEL, whenLabel(replay.publishedAt)].filter(Boolean).join(' · ')}</span>
             </span>
           </Link>
         </li>)}
-      </ul> : null}
+      </ul>
     </>}
   </section>;
 }

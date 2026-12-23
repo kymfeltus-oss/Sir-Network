@@ -22,6 +22,13 @@
   --district: #101011;
   --line: #39393b;
   --muted: #b6b6b9;
+  /* Editorial pages (Discover, Live Hub, SIR Society, Wallet): one black canvas, hairlines, serif display type. */
+  --obsidian: #09090b;
+  --hair: rgb(255 255 255 / 8%);
+  --hair-strong: rgb(255 255 255 / 18%);
+  --brushed: #d4af37;
+  --lime: #c6f832;
+  --serif: var(--font-editorial), Georgia, 'Times New Roman', serif;
   color-scheme: dark;
 }
 
@@ -95,6 +102,29 @@ img, video, svg { max-width: 100%; }
   text-decoration: none;
 }
 .sir-chip-active { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+
+/* Pill actions of the editorial pages: citron leads, gold rim for the rest. */
+.sir-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 11px 26px;
+  border: 1px solid var(--lime);
+  border-radius: 999px;
+  background: var(--lime);
+  color: #000;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+  transition: background .18s ease, border-color .18s ease;
+}
+.sir-pill:hover:not(:disabled) { border-color: #d7ff5c; background: #d7ff5c; }
+.sir-pill-gold { border-color: rgb(212 175 55 / 60%); background: #14120b; color: #f3e3b0; }
+.sir-pill-gold:hover:not(:disabled) { border-color: var(--brushed); background: #1f1a0d; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

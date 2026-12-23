@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { ArrowRight, ChevronRight, Crown, Eye, Play, Radio, Send, UsersRound, Video } from 'lucide-react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from './_sir/SiteShell';
 import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
@@ -11,7 +12,7 @@ import DiscoverPollCard, { ProfileByline, type DiscoverPoll, type ProfileSummary
 import DiscoverReplays from './DiscoverReplays';
 import styles from './EntryShell.module.css';
 
-type FeedItem = { id: number; owner_name?: string; owner_handle?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number };
+type FeedItem = { id: number; owner_name?: string; owner_handle?: string; owner_avatar?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number; likes?: number; comments?: number };
 type Channel = { id: number; name: string; handle: string; bio?: string; category?: string; followers?: number };
 type Spotlight = { mode?: string; title?: string; owner_name?: string; error?: string; playback_url?: string; poster_url?: string; source_type?: string; locked?: boolean; minTierRank?: number };
 
@@ -64,7 +65,20 @@ function routeFor(item: FeedItem) {
   const format = formatOf(item);
   return format === 'poll' ? '/social?view=polls' : ['reel', 'video'].includes(format) ? '/social?view=reels' : '/social?view=feed';
 }
-function metaFor(item: FeedItem) { return `${formatLabel(item)} · ${item.owner_name || item.owner_handle || 'SIR. NETWORK'}`; }
+function authorOf(item: FeedItem) { return item.owner_name || item.owner_handle || 'SIR. NETWORK'; }
+function metaFor(item: FeedItem) { return `${formatLabel(item)} / ${authorOf(item)}`; }
+/** "Just now", "12m ago", "4h ago", "3d ago", then a short date. */
+function agoOf(seconds: number | undefined) {
+  if (!seconds) return '';
+  const minutes = Math.floor((Date.now() / 1000 - seconds) / 60);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 10080) return `${Math.floor(minutes / 1440)}d ago`;
+  return new Date(seconds * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+/** What a post with no words is called. */
+function untitled(item: FeedItem) { return `New ${formatLabel(item)} from ${authorOf(item)}`; }
 function initialsOf(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'SN'; }
 function imageOf(item: FeedItem) {
   if (formatOf(item) !== 'photo') return '';
@@ -84,6 +98,10 @@ const discoverMenuItems: SiteMenuItem[] = [
 ];
 const discoverBrandLogo: SiteBrandLogo = { src: '/assets/sir-network-gold-crown-logo.webp', width: 1536, height: 1024 };
 
+/** The studio set, shown when the live room has no picture of its own to show. */
+const STUDIO_POSTER = '/assets/sirstudiodesktop.webp';
+const SHOW_TITLE = 'Sunday Night Live';
+
 const fallbackTicker: Array<[string, string]> = [['/live', 'Explore the live room'], ['/social?view=feed', 'Join the conversation'], ['/social?view=people', 'Find your people']];
 
 export default function CityHome() {
@@ -96,6 +114,9 @@ export default function CityHome() {
   // The founder's existing profile (GET /api/discovery `founder`), linked from the welcome section.
   const [founder, setFounder] = useState<ProfileSummary | null>(null);
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [viewers, setViewers] = useState<number | null>(null);
   const [brokenMedia, setBrokenMedia] = useState<ReadonlySet<number>>(() => new Set());
 
   useEffect(() => { const target = legacyRoute(window.location.hash); if (target) router.replace(target); }, [router]);
@@ -147,8 +168,24 @@ export default function CityHome() {
 
   const onAir = spotlight?.mode === 'live';
   const liveLocked = Boolean(spotlight?.locked && onAir);
+  const watchable = onAir && !liveLocked;
+  // The real viewer count, only while a broadcast this visitor can watch is on.
+  useEffect(() => {
+    if (!watchable) { setViewers(null); return; }
+    let cancelled = false;
+    const load = () => fetch('/api/live/presence', { cache: 'no-store' })
+      .then(async response => response.ok ? response.json() as Promise<{ viewers?: unknown }> : null)
+      .then(body => { if (!cancelled && typeof body?.viewers === 'number') setViewers(body.viewers); })
+      .catch(() => { /* Keep the last known count. */ });
+    void load();
+    const id = window.setInterval(() => void load(), 30000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, [watchable]);
+  useEffect(() => { setPlaying(false); }, [spotlight?.playback_url]);
+  useEffect(() => { setPosterFailed(false); }, [spotlight?.poster_url]);
+
   const featuredVideo = spotlight?.mode === 'catalog' && Boolean(spotlight.playback_url);
-  const liveStatus = !spotlight ? 'CHECKING LIVE STATUS' : liveLocked ? 'SOCIETY LIVE / MEMBERS ONLY' : onAir ? 'ON AIR' : featuredVideo ? 'FEATURED VIDEO' : spotlight.mode === 'unavailable' ? 'UNAVAILABLE' : 'STANDBY';
+  const liveStatus = !spotlight ? 'Checking live status' : liveLocked ? 'Society live, members only' : onAir ? 'On air' : featuredVideo ? 'Featured video' : spotlight.mode === 'unavailable' ? 'Unavailable' : 'Standing by';
   const liveCopy = !spotlight ? 'Checking the live room…' : liveLocked ? societyLiveLabel(spotlight.minTierRank) : onAir ? 'The live broadcast is on now. Enter the live room to watch.' : featuredVideo ? 'The live room is standing by. Playing a featured video.' : spotlight.mode === 'unavailable' ? 'Live state is unavailable right now.' : 'No active Live Hub video is configured.';
   const tickerItems = latest && latest.length ? latest.slice(0, 8).map(item => [routeFor(item), excerpt(item.title || item.body, 70) || 'New on SIR. NETWORK'] as [string, string]) : fallbackTicker;
   const renderTickerTrack = (hidden = false) => <div className={styles.tickerTrack} aria-hidden={hidden || undefined}>{tickerItems.map(([href, label], index) => <Link key={`${hidden ? 'loop-' : ''}${href}-${index}`} href={href} tabIndex={hidden ? -1 : undefined}>{label}</Link>)}</div>;
@@ -160,16 +197,20 @@ export default function CityHome() {
   const lead = poll ? undefined : posts.slice(0, 5).find(item => imageFor(item)) || posts[0];
   const leadImage = lead ? imageFor(lead) : '';
   const headlines = poll ? posts.slice(0, 4) : posts.filter(item => item !== lead).slice(0, 3);
+  // Trending: the posts already loaded for the ticker, most liked and discussed first. Nothing with no response is "trending".
+  const heat = (item: FeedItem) => Number(item.likes || 0) + Number(item.comments || 0);
+  const trending = (latest || []).filter(item => heat(item) > 0).sort((left, right) => heat(right) - heat(left)).slice(0, 8);
   const latestLoading = latest === null || channels === null;
   const voices = (channels || []).slice(0, 4);
 
+  const spotlightTitle = spotlight?.title || SHOW_TITLE;
+  const poster = <img className={styles.poster} src={!posterFailed && spotlight?.poster_url ? spotlight.poster_url : STUDIO_POSTER} alt="" onError={() => setPosterFailed(true)} />;
+
   return (
-    <>
+    <div className={styles.page}>
       <SiteHeader session={session} menuItems={discoverMenuItems} brandLogo={discoverBrandLogo} accountInMenu />
       <main className={styles.wrap} id="main" tabIndex={-1}>
         <div className={styles.shell}>
-          <div className={styles.kicker}><span><i className={styles.pulse} aria-hidden="true" />CULTURE IN MOTION</span><span>THE CITY OF CULTURE / 01</span></div>
-
           <div className={styles.ticker}>
             <div className={styles.tickerLabel}>{latest && latest.length ? 'LATEST' : 'EXPLORE'}</div>
             <div className={styles.tickerWindow} tabIndex={0} aria-label={latest && latest.length ? 'Latest published content' : 'Network destinations'}>
@@ -177,87 +218,99 @@ export default function CityHome() {
             </div>
           </div>
 
+          {/* Phones open on the spotlight (this heading and the live card below) instead of the hero banner. */}
+          <header className={styles.spotHead}>
+            <h1>Culture in Motion</h1>
+          </header>
+
           <section className={styles.stage} aria-label="Founding personality">
-            {/* The photo and its tag. On wider screens this wrapper has no box of its own (display: contents); on phones
-                it is the photo band, so the tag can sit in the band's corner instead of over someone's head. */}
-            <div className={styles.stageMedia}>
-              {/* sizes is the width the whole picture is drawn at (see .stageImage): the stage's width as a band on
-                  phones and tablets; on wider screens the full-size file, so the photo is never drawn from a smaller copy. */}
-              <img
-                className={styles.stageImage}
-                src="/assets/city-stage-wide-1449.webp"
-                srcSet="/assets/city-stage-wide-725.webp 725w, /assets/city-stage-wide-1087.webp 1087w, /assets/city-stage-wide-1449.webp 1449w"
-                sizes="(max-width: 700px) calc(100vw - 26px), (max-width: 1023px) calc(100vw - 48px), 1449px"
-                alt="Sir William G. McCray III, founding personality"
-                width={1449}
-                height={631}
-                fetchPriority="high"
-              />
-              <span className={styles.index}>01 / SPOTLIGHT</span>
-            </div>
+            {/* sizes is the width the whole picture is drawn at (see .stageImage). */}
+            <img
+              className={styles.stageImage}
+              src="/assets/city-stage-wide-1449.webp"
+              srcSet="/assets/city-stage-wide-725.webp 725w, /assets/city-stage-wide-1087.webp 1087w, /assets/city-stage-wide-1449.webp 1449w"
+              sizes="(max-width: 1023px) 100vw, 1449px"
+              alt="Sir William G. McCray III, founding personality"
+              width={1449}
+              height={631}
+              fetchPriority="high"
+            />
             <div className={styles.stageCopy}>
-              <div className={styles.edition}>THE SIR NETWORK / FOUNDER</div>
-              <h1>Culture.<br /><em>Unfiltered<span className="sir-dot">.</span></em></h1>
+              <span className={styles.meta}>The SIR Network / Founder</span>
+              <h1>Culture.<br /><em>Unfiltered.</em></h1>
               <p>Independent voices. One network. Live, publish, connect, earn.</p>
-              <div className={styles.row}>
-                <Link className={`sir-btn sir-btn-rose ${styles.heroJoin}`} href="/live/join"><span className={styles.heroJoinDot} aria-hidden="true" />JOIN LIVE</Link>
-              </div>
+              <Link className={`sir-pill ${styles.heroJoin}`} href="/live/join"><Radio aria-hidden="true" />JOIN LIVE</Link>
             </div>
           </section>
 
           <section className={styles.launch} aria-labelledby="live-room-title">
             <div className={styles.launchCopy}>
-              <span className="sir-micro">SIR. NETWORK / THE LIVE ROOM</span>
               <h2 id="live-room-title">Welcome to SIR. NETWORK.</h2>
-              {founder
-                ? <ProfileByline profile={founder} role="Founding personality" />
-                : <p><strong>Sir William G. McCray III</strong> / Founding personality</p>}
-              <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about, with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
-              <div className={styles.row}>
-                <Link className="sir-btn sir-btn-lime" href="/live">Enter the live room</Link>
+              <div className={styles.founder}>
+                {founder ? <ProfileByline profile={founder} /> : <strong>Sir William G. McCray III</strong>}
+                <span className={styles.founderTag}><Crown fill="currentColor" aria-hidden="true" />Founder</span>
               </div>
+              <p className={styles.launchLead}>Welcome to the conversation. SIR. NETWORK is a fresh home for Black church news, culture, commentary, and the stories everyone is talking about, with a little secular spice, too. We are bringing the energy, the insight, and the fellowship together in one place.</p>
+              <Link className="sir-pill" href="/live"><Video aria-hidden="true" />Enter the live room</Link>
             </div>
-            <aside className={styles.liveScreen} aria-live="polite">
-              <div className={styles.liveTopline}><span className={styles.liveStatus}>{liveStatus}</span><span>SIR. NETWORK</span></div>
-              {liveLocked ? <Link className={styles.liveFrame} href="/society" aria-label="Open SIR Society for live access">
-                <span className={styles.livePlaceholder}><span><strong>{societyLiveLabel(spotlight?.minTierRank)}</strong><span>Join SIR Society to enter this broadcast.</span></span></span>
-                <span className={styles.liveMode}>SOCIETY LIVE</span>
-              </Link> : featuredVideo ? <div className={styles.liveFrame} aria-label={`Featured video: ${spotlight?.title || 'SIR. NETWORK'}`}>
-                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlight.title || 'Featured video'} />
-              </div> : <Link className={styles.liveFrame} href="/live" aria-label="Open the live room">
-                <span className={styles.livePlaceholder}><span><strong>{onAir ? 'Live is happening now.' : 'Live is happening here.'}</strong><span>{liveCopy}</span></span></span>
-                <span className={`${styles.liveMode} ${onAir ? styles.onAir : ''}`}>{onAir ? 'LIVE NOW' : 'LIVE SCREEN'}</span>
+            <aside className={styles.liveScreen}>
+              <span className={`${styles.meta} ${styles.liveKicker}`} aria-live="polite">{liveStatus}</span>
+              {liveLocked ? <Link className={styles.liveFrame} href="/society" aria-label={`${societyLiveLabel(spotlight?.minTierRank)}. Open SIR Society`}>
+                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={`${styles.livePill} ${styles.goldPill}`}>Society live</span>
+              </Link> : featuredVideo && playing ? <div className={styles.liveFrame} aria-label={`Featured video: ${spotlightTitle}`}>
+                <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlightTitle} />
+              </div> : featuredVideo ? <button className={styles.liveFrame} type="button" onClick={() => setPlaying(true)} aria-label={`Play the featured video: ${spotlightTitle}`}>
+                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
+              </button> : <Link className={styles.liveFrame} href="/live" aria-label={onAir ? `Watch live now: ${spotlightTitle}` : 'Open the live room'}>
+                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
+                {onAir ? <span className={styles.livePill}><Radio aria-hidden="true" />Live now</span> : null}
+                {onAir && viewers !== null ? <span className={styles.viewers}><Eye aria-hidden="true" />{viewers.toLocaleString()} watching</span> : null}
               </Link>}
-              <div className={styles.liveCopy}><strong>{spotlight?.title || 'The live room is standing by.'}</strong><span>{spotlight?.owner_name || 'SIR. NETWORK'}</span></div>
+              <div className={styles.liveCopy}>
+                <strong className={featuredVideo && playing ? undefined : styles.wideTitle}>{spotlightTitle}</strong>
+                {featuredVideo ? null : <p>{liveCopy}</p>}
+              </div>
             </aside>
           </section>
 
-          {/* #network is where the other pages' ☰ ("Explore all network pages") lands: the three ways into the network. */}
-          <div className={styles.districts} id="network">
-            <Link className={`${styles.sign} ${styles.signRose}`} href="/live"><small>01 / Live district</small><strong>The<br />live room.</strong></Link>
-            <Link className={`${styles.sign} ${styles.signLime}`} href="/social?view=feed"><small>02 / Social strip</small><strong>The<br />social strip.</strong></Link>
-            <Link className={`${styles.sign} ${styles.signPaper}`} href="/social?view=feed&compose=1"><small>03 / Create</small><strong>Own your<br />voice.</strong></Link>
-          </div>
+          {/* #network is where other pages' "Explore all network pages" lands: the three ways into the network. */}
+          <nav className={styles.districts} id="network" aria-label="Ways into the network">
+            <Link href="/live"><Radio aria-hidden="true" /><strong>The live room.</strong><ChevronRight aria-hidden="true" /></Link>
+            <Link href="/social?view=feed"><UsersRound aria-hidden="true" /><strong>The social strip.</strong><ChevronRight aria-hidden="true" /></Link>
+            <Link href="/social?view=feed&compose=1"><Send aria-hidden="true" /><strong>Own your voice.</strong><ChevronRight aria-hidden="true" /></Link>
+          </nav>
 
-          <section className={styles.discoverSection} aria-labelledby="latest-title">
+          {trending.length ? <section className={styles.trending} aria-labelledby="trending-title">
+            <h2 id="trending-title"><Link href="/social?view=feed">Trending Now<ChevronRight aria-hidden="true" /></Link></h2>
+            <ul>{trending.map(item => {
+              const image = imageFor(item);
+              return <li key={item.id}><Link href={routeFor(item)}>
+                <span className={styles.trendMedia}>{image ? <img src={image} alt="" loading="lazy" onError={() => setBrokenMedia(current => new Set(current).add(item.id))} /> : <span aria-hidden="true">{excerpt(cleanTitle(item.title || item.body), 60) || 'SIR.'}</span>}</span>
+                <strong>{excerpt(cleanTitle(item.title || item.body), 60) || untitled(item)}</strong>
+                <small>@{item.owner_handle || 'sirnetwork'}</small>
+              </Link></li>;
+            })}</ul>
+          </section> : null}
+
+          <section className={`${styles.discoverSection} ${styles.latestSection}`} aria-labelledby="latest-title">
             <div className={styles.sectionHead}>
-              <div><h2 id="latest-title">The latest<span className="sir-dot">.</span></h2><p className={styles.sectionDek}>What the community is posting right now.</p></div>
-              <Link href="/social?view=feed">Open the feed</Link>
+              <div><h2 id="latest-title">The latest.</h2><p className={styles.sectionDek}>What the community is posting right now.</p></div>
+              <Link href="/social?view=feed">Open the feed<ArrowRight aria-hidden="true" /></Link>
             </div>
             {latestLoading ? <p className="sir-muted" role="status">Loading the latest…</p> : poll || lead ? (
               <div className={styles.latest}>
-                {poll ? <DiscoverPollCard poll={poll} /> : lead ? <Link ref={impressionRef(lead.id)} className={`${styles.lead} ${leadImage ? styles.leadWithImage : ''}`} href={routeFor(lead)}>
+                {poll ? <DiscoverPollCard poll={poll} /> : lead ? <Link ref={impressionRef(lead.id)} className={styles.lead} href={routeFor(lead)}>
                   {leadImage ? <span className={styles.leadMedia}><img src={leadImage} alt="" loading="lazy" onError={() => setBrokenMedia(current => new Set(current).add(lead.id))} /></span> : null}
                   <span className={styles.leadText}>
                     <span className={styles.meta}>{metaFor(lead)}</span>
-                    <strong>{excerpt(cleanTitle(lead.title || lead.body), 110) || 'Untitled'}</strong>
+                    <strong>{excerpt(cleanTitle(lead.title || lead.body), 110) || untitled(lead)}</strong>
                     {lead.title && lead.body ? <span className={styles.leadDek}>{excerpt(lead.body, 150)}</span> : null}
                   </span>
                 </Link> : null}
                 {headlines.length ? (
                   <ul className={styles.headlines}>
                     {headlines.map(item => (
-                      <li key={item.id} ref={impressionRef(item.id)}><Link href={routeFor(item)}><span className={styles.meta}>{metaFor(item)}</span><strong>{excerpt(cleanTitle(item.title || item.body), 90) || 'Untitled'}</strong></Link></li>
+                      <li key={item.id} ref={impressionRef(item.id)}><Link href={routeFor(item)}><span className={styles.meta}>{metaFor(item)}</span><strong>{excerpt(cleanTitle(item.title || item.body), 90) || untitled(item)}</strong><span className={styles.author}><i aria-hidden="true">{item.owner_avatar ? <img src={item.owner_avatar} alt="" loading="lazy" /> : initialsOf(authorOf(item)).slice(0, 1)}</i><b>{authorOf(item)}</b>{item.created ? `· ${agoOf(item.created)}` : ''}</span></Link></li>
                     ))}
                   </ul>
                 ) : null}
@@ -267,14 +320,14 @@ export default function CityHome() {
             )}
           </section>
 
-          <DiscoverReplays />
+          <DiscoverReplays className={styles.replays} />
 
           {/* Shown only when there are creators to point to: "Own your voice" above already invites new ones. */}
           {voices.length ? (
             <section className={styles.discoverSection} aria-labelledby="voices-title">
               <div className={styles.sectionHead}>
-                <div><h2 id="voices-title">New voices<span className="sir-dot">.</span></h2><p className={styles.sectionDek}>Creators worth following on SIR. NETWORK.</p></div>
-                <Link href="/social?view=people">Find people</Link>
+                <div><h2 id="voices-title">New voices.</h2><p className={styles.sectionDek}>Creators worth following on SIR. NETWORK.</p></div>
+                <Link href="/social?view=people">Find people<ArrowRight aria-hidden="true" /></Link>
               </div>
               <div className={styles.voices}>
                 {voices.map(channel => (
@@ -291,9 +344,9 @@ export default function CityHome() {
             </section>
           ) : null}
         </div>
-        <SiteFooter />
+        <SiteFooter className={styles.footer} />
       </main>
       <SiteNav active="discover" session={session} />
-    </>
+    </div>
   );
 }

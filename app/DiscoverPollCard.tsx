@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Crown } from 'lucide-react';
 import { BrandTitle, pollShares, type CommunityPollCopy } from './social/CommunityPoll';
 import { impressionRef } from '@/lib/live/track-views';
 import styles from './DiscoverPollCard.module.css';
@@ -65,8 +66,8 @@ export default function DiscoverPollCard({ poll, preview = false }: { poll: Disc
   return (
     <article ref={preview ? undefined : impressionRef(poll.id)} className={styles.card} aria-labelledby={`discover-poll-${poll.id}`}>
       <div className={styles.brand}>
-        <img className={styles.logo} src="/assets/sir-network-gold-crown-logo.webp" alt="" width={1536} height={1024} />
-        <span className={styles.kicker}>Community poll</span>
+        <Crown fill="currentColor" aria-hidden="true" />
+        <span className={styles.kicker}>SIR. NETWORK / Poll</span>
       </div>
       <h3 className={styles.headline} id={`discover-poll-${poll.id}`}>{to(href, <BrandTitle text={poll.discover.headline || poll.title || 'Community poll'} />, styles.headlineLink)}</h3>
       {poll.owner_handle ? <ProfileByline profile={{ handle: poll.owner_handle, name: poll.owner_name || '', avatar: poll.owner_avatar }} preview={preview} /> : null}
@@ -78,7 +79,7 @@ export default function DiscoverPollCard({ poll, preview = false }: { poll: Disc
             {to(
               voted ? href : `${href}?choice=${index}`,
               <>
-                <span className={styles.optionIndex} aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <span className={styles.optionMark} aria-hidden="true"></span>
                 <span className={styles.optionText}>{option}{voted && myVote === index ? <span className={styles.mine}>Your vote</span> : null}</span>
                 {voted ? <span className={styles.optionShare}>{shares[index]}%</span> : null}
               </>,
@@ -89,7 +90,7 @@ export default function DiscoverPollCard({ poll, preview = false }: { poll: Disc
         ))}
       </ol>
       <div className={styles.foot}>
-        {to(href, voted ? 'See results' : 'Vote now', `sir-btn sir-btn-rose ${styles.cta}`)}
+        {to(href, voted ? 'See results' : 'Vote now', `sir-pill ${styles.cta}`)}
         <span className={styles.counts}>{total.toLocaleString()} {total === 1 ? 'vote' : 'votes'} · {comments.toLocaleString()} {comments === 1 ? 'comment' : 'comments'}</span>
       </div>
     </article>

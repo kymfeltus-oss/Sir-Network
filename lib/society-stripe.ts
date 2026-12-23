@@ -312,11 +312,13 @@ export async function createSocietyCheckout(user: UserRow, request: Request, inp
   throw new ApiError('Invalid checkout mode.', 400);
 }
 
+/** Records an event id inside the current transaction; false when it was already handled (a repeat delivery). */
 async function eventOnce(event: Stripe.Event) {
   const inserted = await dbGet<{ id: string }>('INSERT INTO society_webhook_events(id,type,received) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id', [event.id, event.type, now()]);
   return Boolean(inserted);
 }
 
+/** Whose membership a subscription is, or null when it belongs to another product on the same Stripe account. */
 async function membershipFromSubscription(subscription: Stripe.Subscription) {
   const priceId = subscription.items.data[0]?.price?.id || '';
   // The price decides the level: it follows upgrades and downgrades, while the checkout metadata keeps the first level.
@@ -326,6 +328,7 @@ async function membershipFromSubscription(subscription: Stripe.Subscription) {
   const societyId = Number(subscription.metadata?.societyId || 0);
   if (!userId || !societyId || !tier || !SOCIETY_TIER_RANK[tier]) {
     const existing = await dbGet<{ user_id:number; society_id:number }>('SELECT user_id,society_id FROM society_memberships WHERE stripe_subscription_id=?', [subscription.id]);
+    if (!existing && !subscription.metadata?.userId && !subscription.metadata?.societyId) return null;
     if (!existing) throw new ApiError('Stripe subscription metadata is incomplete.', 409);
     return { userId:Number(existing.user_id), societyId:Number(existing.society_id), tier:tier || tierFromPriceId(priceId) || 'socialite' as SocietyTier, interval };
   }
@@ -342,8 +345,14 @@ export async function handleSocietyStripeWebhook(request: Request) {
   let event: Stripe.Event;
   try { event = societyStripe().webhooks.constructEvent(raw, signature, webhookSecret); }
   catch { throw new ApiError('Invalid Stripe webhook signature.', 400); }
-  if (!await eventOnce(event)) return { duplicate: true, eventType: event.type };
+  // Together or not at all: if the work fails, the event is not marked as handled, so Stripe's retry does it again.
+  return dbTransaction(async () => {
+    if (!await eventOnce(event)) return { duplicate: true, eventType: event.type };
+    return applySocietyEvent(event);
+  });
+}
 
+async function applySocietyEvent(event: Stripe.Event) {
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const session = event.data.object as Stripe.Checkout.Session;
     const checkoutId = Number(session.metadata?.societyCheckoutId || 0);
@@ -372,6 +381,7 @@ export async function handleSocietyStripeWebhook(request: Request) {
   if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
     const subscription = event.data.object as Stripe.Subscription;
     const ref = await membershipFromSubscription(subscription);
+    if (!ref) return { status: 'ignored', reason: 'not-a-society-subscription' };
     const existing = await dbGet<DbRow>('SELECT * FROM society_memberships WHERE user_id=?', [ref.userId]);
     // A late event about an earlier subscription must not overwrite the one the member pays for now.
     if (existing?.stripe_subscription_id && String(existing.stripe_subscription_id) !== subscription.id && membershipKind(existing) === 'paid') {

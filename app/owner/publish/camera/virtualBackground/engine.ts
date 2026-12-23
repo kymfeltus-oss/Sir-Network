@@ -9,7 +9,17 @@ import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./s
 // Same pinned library and hosts as app/live/overlay/faceTracker.ts (allowed by the policy in proxy.ts).
 const MEDIAPIPE_VERSION = "1.5.0";
 const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite";
+const MODELS = "https://storage.googleapis.com/mediapipe-models/image_segmenter";
+/** Small and quick: the background opens with it, and slow devices stay on it. */
+const FAST_MODEL_URL = `${MODELS}/selfie_segmenter/float16/1/selfie_segmenter.tflite`;
+/** Knows hair, skin and clothes apart from the room, so lamps and walls behind the streamer are left out. 16 MB, so it
+    loads while the fast one is already working. */
+const DETAILED_MODEL_URL = `${MODELS}/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite`;
+/** Slower than this on average, the detailed model would make the video stutter and the fast one takes over again. */
+const MAX_DETAILED_MS = 32;
+/** The first frames of a model include its set-up and say nothing about its speed. */
+const WARM_UP_FRAMES = 15;
+const SPEED_FRAMES = 45;
 
 const FPS = 30;
 const FRAME_MS = 1000 / FPS;
@@ -31,6 +41,16 @@ const SHADOW_LIFT = 0.4;
 const SHAPE_LEVEL = 110;
 /** The streamer's size in front of a studio: their shoulders fit the backrest and their head stays below its top. */
 const SEATED_SCALE = 0.78;
+/** At that size the camera picture ends below the top of the frame, and a head that reaches out of it would end in a
+    straight line there. So the streamer is drawn at full size while they fill the camera to its top: after this long,
+    so a passing hand does not do it, and until they have stayed clear of the top for a while. */
+const FILL_AFTER_MS = 400;
+const SEAT_AFTER_MS = 1_500;
+/** Share of the camera's width that has to be the streamer at its top, and the room that counts as clear of it. */
+const TOP_CONTACT = 0.03;
+const TOP_CLEARANCE = 0.05;
+/** Share of the remaining size change made in each frame. */
+const SCALE_EASE = 0.12;
 /** A little source-frame space kept above the detected head when horizontal centring would otherwise zoom too far. */
 const STREAMER_HEADROOM = 0.04;
 const NO_SIDE: Side = { top: 0, strength: 0 };
@@ -46,21 +66,42 @@ const CLOSER_AFTER_MS = 1_000;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
-async function createSegmenter(canvas: HTMLCanvasElement): Promise<ImageSegmenter> {
+type PersonFinder = { segmenter: ImageSegmenter; canvas: HTMLCanvasElement; detailed: boolean };
+
+async function createFinder(model: string | Uint8Array, delegates: Array<"GPU" | "CPU">, detailed: boolean): Promise<PersonFinder> {
   const { FilesetResolver, ImageSegmenter } = await import("@mediapipe/tasks-vision");
   const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
-  const options = (delegate: "GPU" | "CPU") => ({
-    baseOptions: { modelAssetPath: MODEL_URL, delegate },
-    canvas,
-    runningMode: "VIDEO" as const,
-    outputConfidenceMasks: true,
-    outputCategoryMask: false,
-  });
-  try {
-    return await ImageSegmenter.createFromOptions(fileset, options("GPU"));
-  } catch {
-    return ImageSegmenter.createFromOptions(fileset, options("CPU"));
+  let lastError: unknown = null;
+  for (const delegate of delegates) {
+    const canvas = document.createElement("canvas");
+    try {
+      const segmenter = await ImageSegmenter.createFromOptions(fileset, {
+        baseOptions: { ...(typeof model === "string" ? { modelAssetPath: model } : { modelAssetBuffer: model }), delegate },
+        canvas,
+        runningMode: "VIDEO",
+        outputConfidenceMasks: true,
+        outputCategoryMask: false,
+      });
+      return { segmenter, canvas, detailed };
+    } catch (error) {
+      releaseContext(canvas);
+      lastError = error;
+    }
   }
+  throw lastError;
+}
+
+function releaseContext(canvas: HTMLCanvasElement) {
+  canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+}
+
+function closeFinder({ segmenter, canvas }: PersonFinder) {
+  try {
+    segmenter.close();
+  } catch {
+    // Already torn down with its WebGL context.
+  }
+  releaseContext(canvas);
 }
 
 async function fetchImage(url: string): Promise<ImageBitmap | null> {
@@ -127,6 +168,14 @@ export class VirtualBackgroundEngine {
   private left: Side = { ...NO_SIDE };
   private right: Side = { ...NO_SIDE };
   private lowSince: number | null = null;
+  /** Whether the streamer is drawn at full size, since when they have called for the other size, and the size now. */
+  private fills = false;
+  private fillChangeSince: number | null = null;
+  private seatedScale = SEATED_SCALE;
+  /** Frames the detailed model has done, and the time the measured ones took. */
+  private detailedFrames = 0;
+  private detailedMs = 0;
+  private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
@@ -140,22 +189,22 @@ export class VirtualBackgroundEngine {
   private destroyed = false;
 
   static async create(options: VirtualBackgroundEngineOptions): Promise<VirtualBackgroundEngine> {
-    const segmenterCanvas = document.createElement("canvas");
-    const segmenter = await createSegmenter(segmenterCanvas);
+    const finder = await createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false);
     let compositor: VirtualBackgroundCompositor | null = null;
     let engine: VirtualBackgroundEngine | null = null;
     try {
       compositor = new VirtualBackgroundCompositor();
-      engine = new VirtualBackgroundEngine(segmenter, segmenterCanvas, compositor, options);
+      engine = new VirtualBackgroundEngine(finder, compositor, options);
       await engine.loadBackground();
       // The first picture is drawn before anyone gets the track, so it never opens on a black frame.
       engine.renderFrame();
       engine.start();
+      void engine.loadDetailedModel();
       return engine;
     } catch (error) {
       if (engine) engine.destroy();
       else {
-        segmenter.close();
+        closeFinder(finder);
         compositor?.destroy();
       }
       throw error;
@@ -163,8 +212,7 @@ export class VirtualBackgroundEngine {
   }
 
   private constructor(
-    private readonly segmenter: ImageSegmenter,
-    private readonly segmenterCanvas: HTMLCanvasElement,
+    private finder: PersonFinder,
     private readonly compositor: VirtualBackgroundCompositor,
     options: VirtualBackgroundEngineOptions,
   ) {
@@ -196,7 +244,7 @@ export class VirtualBackgroundEngine {
     track.contentHint = "motion";
     this.track = track;
     compositor.canvas.addEventListener("webglcontextlost", this.handleContextLost);
-    segmenterCanvas.addEventListener("webglcontextlost", this.handleContextLost);
+    finder.canvas.addEventListener("webglcontextlost", this.handleContextLost);
   }
 
   update(changes: { settings?: VirtualBackgroundSettings; customImage?: Blob | null; mirrorPreview?: boolean }) {
@@ -209,19 +257,15 @@ export class VirtualBackgroundEngine {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.loading.abort();
     this.worker?.terminate();
     this.worker = null;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
     this.compositor.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.segmenterCanvas.removeEventListener("webglcontextlost", this.handleContextLost);
+    this.finder.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.track.stop();
-    try {
-      this.segmenter.close();
-    } catch {
-      // Already torn down with its WebGL context.
-    }
-    this.segmenterCanvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    closeFinder(this.finder);
     this.compositor.destroy();
     this.sampler.canvas.width = 1;
     this.output.canvas.width = 1;
@@ -239,6 +283,43 @@ export class VirtualBackgroundEngine {
     if (this.destroyed) return;
     this.destroy();
     this.onFailure(error);
+  }
+
+  /** Moves up to the detailed model once it is here. Without a graphics processor it is far too slow, so then, or when
+      it cannot be loaded, the fast one simply stays. */
+  private async loadDetailedModel() {
+    try {
+      const response = await fetch(DETAILED_MODEL_URL, { signal: this.loading.signal });
+      if (!response.ok) return;
+      const model = new Uint8Array(await response.arrayBuffer());
+      if (this.destroyed) return;
+      this.useFinder(await createFinder(model, ["GPU"], true));
+    } catch (error) {
+      if (!this.destroyed) console.warn("[owner-camera] detailed person model unavailable; keeping the fast one", error);
+    }
+  }
+
+  private useFinder(finder: PersonFinder) {
+    if (this.destroyed) {
+      closeFinder(finder);
+      return;
+    }
+    const previous = this.finder;
+    previous.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
+    finder.canvas.addEventListener("webglcontextlost", this.handleContextLost);
+    this.finder = finder;
+    // The two models draw different outlines, which must not be averaged.
+    this.hasMask = false;
+    closeFinder(previous);
+  }
+
+  /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
+  private checkSpeed(ms: number) {
+    this.detailedFrames += 1;
+    if (this.detailedFrames <= WARM_UP_FRAMES || this.detailedFrames > WARM_UP_FRAMES + SPEED_FRAMES) return;
+    this.detailedMs += ms;
+    if (this.detailedFrames < WARM_UP_FRAMES + SPEED_FRAMES || this.detailedMs / SPEED_FRAMES <= MAX_DETAILED_MS) return;
+    void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => this.useFinder(finder), () => undefined);
   }
 
   private start() {
@@ -290,6 +371,8 @@ export class VirtualBackgroundEngine {
 
     // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the 1.5px
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
+    this.updateScale();
+    const scale = useImage ? this.seatedScale : 1;
     compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
@@ -297,8 +380,8 @@ export class VirtualBackgroundEngine {
       { mirrorStreamer: this.mirrorPreview, placement: placement(false) },
       { mirrorStreamer: false, placement: placement(this.mirrorPreview) },
     ], {
-      crop: cameraCrop(settings.personX, settings.personTop, useImage ? SEATED_SCALE : 1),
-      scale: useImage ? SEATED_SCALE : 1,
+      crop: cameraCrop(settings.personX, settings.personTop, scale),
+      scale,
       left: useImage ? this.left : NO_SIDE,
       right: useImage ? this.right : NO_SIDE,
     });
@@ -423,6 +506,31 @@ export class VirtualBackgroundEngine {
     update(this.right, Math.max(0, Math.floor((box.left + box.width) * MASK_SIZE) - 2));
   }
 
+  /** Eases between the seated size and full size; see FILL_AFTER_MS. */
+  private updateScale() {
+    const box = maskBox(this.video, this.reach);
+    const first = Math.round(box.top * MASK_SIZE);
+    // While the model is shown only the lower part of an upright frame, nobody is near its top.
+    const depth = Math.max(2, Math.round((this.fills ? TOP_CLEARANCE : 0) * box.height * MASK_SIZE));
+    let touching = false;
+    for (let y = first; first >= 0 && y < first + depth && !touching; y += 1) {
+      let count = 0;
+      for (let x = 0; x < MASK_SIZE; x += 1) if (this.mask[y * MASK_SIZE + x] >= SHAPE_LEVEL) count += 1;
+      touching = count >= box.width * MASK_SIZE * TOP_CONTACT;
+    }
+    if (touching === this.fills) {
+      this.fillChangeSince = null;
+    } else {
+      const now = performance.now();
+      this.fillChangeSince ??= now;
+      if (now - this.fillChangeSince >= (touching ? FILL_AFTER_MS : SEAT_AFTER_MS)) {
+        this.fills = touching;
+        this.fillChangeSince = null;
+      }
+    }
+    this.seatedScale += ((this.fills ? 1 : SEATED_SCALE) - this.seatedScale) * SCALE_EASE;
+  }
+
   /** Decides how much of an upright frame the next mask covers. Reaching higher happens at once, so a hand going up is
       never cut off; looking closer waits until the streamer has stayed low. */
   private updateReach() {
@@ -456,10 +564,14 @@ export class VirtualBackgroundEngine {
     // VIDEO mode needs strictly increasing timestamps.
     this.lastTimestamp = Math.max(this.lastTimestamp + 1, performance.now());
     let usable = false;
-    this.segmenter.segmentForVideo(this.sampler.canvas, this.lastTimestamp, (result) => {
+    const { segmenter, detailed } = this.finder;
+    const startedAt = performance.now();
+    segmenter.segmentForVideo(this.sampler.canvas, this.lastTimestamp, (result) => {
       const current = result.confidenceMasks?.[0]?.getAsFloat32Array();
       if (!current || current.length !== this.smoothed.length) return;
       usable = true;
+      // The detailed model's first mask is the room; everything else is the streamer.
+      if (detailed) for (let i = 0; i < current.length; i += 1) current[i] = 1 - current[i];
       for (let i = 0; i < current.length; i += 1) {
         const previous = this.smoothed[i];
         const steady = this.hasMask && Math.abs(current[i] - previous) < MOVEMENT;
@@ -470,6 +582,7 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
+    if (detailed) this.checkSpeed(performance.now() - startedAt);
     this.keepLargestShape();
     this.updateSides();
   }

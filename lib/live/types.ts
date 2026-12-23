@@ -75,7 +75,7 @@ export type DirectCameraSignal =
   | { type: "ice"; targetId: string; senderId: string; candidate: RTCIceCandidateInit };
 
 export type LiveSessionStatus = "starting" | "live" | "ending" | "ended" | "failed";
-/* Guests on stage with the host at once, waiting requests included. Each guest is one more direct video connection for
+/* Guests on stage with the host at once; people waiting to be admitted do not count. Each guest is one more direct video connection for
    every viewer, so raising it raises the load on guests' uploads, viewers' phones and signaling. */
 export const MAX_LIVE_GUESTS = 4;
 

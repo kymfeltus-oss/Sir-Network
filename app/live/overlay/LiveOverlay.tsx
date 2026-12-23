@@ -14,6 +14,7 @@ import LiveChatOverlay, { chatAccessoryClassName, chatNoticeClassName } from './
 import LiveCreatorBadge from './LiveCreatorBadge';
 import LiveGiftDrawer, { type CatalogGift } from './LiveGiftDrawer';
 import LiveGoalCard from './LiveGoalCard';
+import JoinRequest from './JoinRequest';
 import { TAKEOVER_MIN_COINS } from './giftTiers';
 import type { CoinCheckoutReturn } from './useCoinCheckoutReturn';
 import { useDoubleTap } from './useDoubleTap';
@@ -375,6 +376,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
           limit={50}
           header={<div className={styles.chatHeader}>
             <h2>Live Chat</h2>
+            {owner ? null : <JoinRequest live={feed.live} />}
             <LiveShareButton variant="rail" className={styles.tool} onStatus={setStatus} />
             {owner ? <button className={styles.tool} type="button" onClick={() => setSheet({ kind: 'moderation' })} aria-label="Open live chat moderation"><Shield aria-hidden="true" /></button> : null}
             {owner ? <Link className={styles.tool} href="/live/stream?mode=streamer" aria-label="Open Streamer POV"><MonitorPlay aria-hidden="true" /></Link> : null}

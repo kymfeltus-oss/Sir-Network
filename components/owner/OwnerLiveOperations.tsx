@@ -220,7 +220,9 @@ export default function OwnerLiveOperations() {
     () => guestState?.participants.filter((participant) => participant.role === "guest" && ["requested", "admitted", "connected"].includes(participant.status)) ?? [],
     [guestState],
   );
-  const stageFull = activeGuests.length >= MAX_LIVE_GUESTS;
+  const onStageCount = activeGuests.filter((guest) => guest.status !== "requested").length;
+  const waitingCount = activeGuests.length - onStageCount;
+  const stageFull = onStageCount >= MAX_LIVE_GUESTS;
 
   const createInvite = useCallback(async () => {
     setInvitePending(true);
@@ -419,10 +421,10 @@ export default function OwnerLiveOperations() {
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={`${buttonClass} border-[#00a8ff]/45 bg-[#00a8ff]/10 text-[#8bd8ff]`} disabled={invitePending || stageFull} onClick={() => void createInvite()}>{invitePending ? "Creating…" : "Invite guest"}</button>
+            <button type="button" className={`${buttonClass} border-[#00a8ff]/45 bg-[#00a8ff]/10 text-[#8bd8ff]`} disabled={invitePending} onClick={() => void createInvite()}>{invitePending ? "Creating…" : "Invite guest"}</button>
             <button type="button" className={buttonClass} disabled={!inviteUrl} onClick={() => void copyInvite()}>Copy guest URL</button>
           </div>
-          <p className="mt-3 font-body text-sm text-white/70" role="status">{stageFull ? `Stage full: ${MAX_LIVE_GUESTS} of ${MAX_LIVE_GUESTS} guest spots taken. Remove a guest to bring in someone else.` : `${activeGuests.length} of ${MAX_LIVE_GUESTS} guest spots taken${activeGuests.some((guest) => guest.status === "requested") ? ", counting people waiting for you to admit them" : ""}.`}</p>
+          <p className="mt-3 font-body text-sm text-white/70" role="status">{stageFull ? `Stage full: ${MAX_LIVE_GUESTS} of ${MAX_LIVE_GUESTS} guest spots taken. Remove a guest to bring on someone else.` : `${onStageCount} of ${MAX_LIVE_GUESTS} guest spots taken.`}{waitingCount ? ` ${waitingCount} waiting for you to admit them.` : ""}</p>
 
           {invite ? (
             <div className="mt-3 grid gap-2 rounded-lg border border-[#00a8ff]/25 bg-[#00a8ff]/[0.06] p-3">
@@ -444,9 +446,9 @@ export default function OwnerLiveOperations() {
                 <span className="font-body text-xs text-white/45">{guest.audioMuted ? "Muted" : "Audio open"}</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {guest.status === "requested" ? <button type="button" className={`${buttonClass} border-emerald-400/40 text-emerald-300`} onClick={() => void guestAction(guest.id, "admit")}>Admit</button> : null}
+                {guest.status === "requested" ? <button type="button" className={`${buttonClass} border-emerald-400/40 text-emerald-300`} disabled={stageFull} onClick={() => void guestAction(guest.id, "admit")}>Admit</button> : null}
                 <button type="button" className={buttonClass} onClick={() => void guestAction(guest.id, "mute", !guest.audioMuted)}>{guest.audioMuted ? "Unmute" : "Mute"}</button>
-                <button type="button" className={`${buttonClass} border-red-400/35 text-red-300`} onClick={() => void guestAction(guest.id, "remove")}>{guest.status === "requested" ? "Reject" : "Remove"}</button>
+                <button type="button" className={`${buttonClass} border-red-400/35 text-red-300`} onClick={() => void guestAction(guest.id, "remove")}>{guest.status === "requested" ? "Decline" : "Remove"}</button>
               </div>
             </div>
           )) : (

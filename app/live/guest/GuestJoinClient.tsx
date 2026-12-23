@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import GuestPublisher from "./GuestPublisher";
 import StageTile from "../StageTile";
@@ -31,6 +32,9 @@ type LiveEvent = {
   payload?: Record<string, unknown>;
 };
 
+/* A viewer the host let in from Request to join: no invite, the request itself is the pass. */
+type OwnRequest = { session: { id: string; title: string; status: string } | null; participant: Participant | null; status: string };
+
 type ViewState = "loading" | "ready" | "requesting" | "waiting" | "admitted" | "removed" | "ended" | "invalid" | "error";
 
 function formatDate(value: string) {
@@ -45,6 +49,7 @@ async function readJson<T>(response: Response): Promise<T> {
 export default function GuestJoinClient() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token")?.trim() ?? "";
+  const fromRequest = !token && searchParams.get("from") === "request";
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cursorRef = useRef(0);
@@ -65,7 +70,36 @@ export default function GuestJoinClient() {
     setCameraReady(false);
   }, []);
 
+  const readOwnRequest = useCallback(async () => {
+    const response = await fetch("/api/live/join", { cache: "no-store", credentials: "include" });
+    if (!response.ok) throw new Error("Your request could not be checked. Try again shortly.");
+    return readJson<OwnRequest>(response);
+  }, []);
+
   useEffect(() => {
+    if (!fromRequest) return;
+    let cancelled = false;
+    void readOwnRequest().then((data) => {
+      if (cancelled) return;
+      if (!data.session || !["admitted", "connected"].includes(data.status)) {
+        setViewState("invalid");
+        setMessage("The host is not holding a spot for you right now. Go back to the live and ask again.");
+        return;
+      }
+      setPreview({ inviteId: "", sessionId: data.session.id, title: data.session.title, status: data.session.status, expiresAt: "" });
+      sessionRef.current = data.session.id;
+      setViewState("ready");
+      setMessage("The host let you in. Turn on your camera, then go on stage within about 90 seconds.");
+    }).catch((error) => {
+      if (cancelled) return;
+      setViewState("error");
+      setMessage(error instanceof Error ? error.message : "Your request could not be checked.");
+    });
+    return () => { cancelled = true; };
+  }, [fromRequest, readOwnRequest]);
+
+  useEffect(() => {
+    if (fromRequest) return;
     if (!token) {
       setViewState("invalid");
       setMessage("This page needs a guest invite link.");
@@ -90,7 +124,7 @@ export default function GuestJoinClient() {
       }
     });
     return () => { cancelled = true; };
-  }, [token]);
+  }, [fromRequest, token]);
 
   useEffect(() => {
     if (!participant || !preview || !["waiting", "admitted"].includes(viewState)) return;
@@ -103,11 +137,13 @@ export default function GuestJoinClient() {
       try {
         const [response, inviteResponse] = await Promise.all([
           fetch(`/api/live/events?sessionId=${encodeURIComponent(sessionId)}&after=${cursorRef.current}`, { cache: "no-store" }),
-          fetch(`/api/live/guest?token=${encodeURIComponent(token)}`, { cache: "no-store" }),
+          // Also the check-in that keeps this guest's spot.
+          fetch(fromRequest ? "/api/live/join" : `/api/live/guest?token=${encodeURIComponent(token)}`, { cache: "no-store" }),
         ]);
         const data = await readJson<{ events?: LiveEvent[] }>(response);
-        const inviteData = await readJson<InvitePreview & { error?: string }>(inviteResponse);
-        if (inviteResponse.ok && inviteData.status !== "starting" && inviteData.status !== "live") {
+        const inviteData = await readJson<InvitePreview & Partial<OwnRequest>>(inviteResponse);
+        const sessionStatus = fromRequest ? inviteData.session?.status : inviteData.status;
+        if (inviteResponse.ok && sessionStatus !== "starting" && sessionStatus !== "live") {
           setViewState("ended");
           setMessage("The live session is no longer accepting guests.");
           stopPreview();
@@ -131,9 +167,9 @@ export default function GuestJoinClient() {
             const muted = event.payload?.muted === true;
             streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
             setMessage(muted ? "The host muted your microphone." : "The host restored your microphone.");
-          } else if (event.type === "live.guest.removed" || event.type === "live.guest.left") {
+          } else if (["live.guest.removed", "live.guest.declined", "live.guest.left", "live.guest.cancelled"].includes(event.type)) {
             setViewState("removed");
-            setMessage(event.type === "live.guest.removed" ? "The host ended your guest slot." : event.payload?.reason === "connection-lost" ? "You were disconnected for too long, so your spot was freed. Open your invite link again to come back." : "You left the guest stage.");
+            setMessage(event.type === "live.guest.removed" ? "The host ended your guest slot." : event.type === "live.guest.declined" ? "The host can't bring you on right now." : event.payload?.reason === "connection-lost" ? `You were disconnected for too long, so your spot was freed. ${fromRequest ? "Go back to the live to ask again." : "Open your invite link again to come back."}` : "You left the guest stage.");
             stopPreview();
           }
         }
@@ -144,7 +180,7 @@ export default function GuestJoinClient() {
     };
     void poll();
     return () => { cancelled = true; };
-  }, [participant, preview, stopPreview, token, viewState]);
+  }, [fromRequest, participant, preview, stopPreview, token, viewState]);
 
   useEffect(() => {
     const leaveOnPageHide = () => {
@@ -183,9 +219,29 @@ export default function GuestJoinClient() {
   }, [stopPreview]);
 
   const join = useCallback(async () => {
-    if (!token) return;
+    if (!token && !fromRequest) return;
     setViewState("requesting");
     setMessage(null);
+    if (fromRequest) {
+      try {
+        const data = await readOwnRequest();
+        if (!data.session || !data.participant || !["admitted", "connected"].includes(data.status)) {
+          setViewState("removed");
+          setMessage("Your spot was given up before you came on. Go back to the live and ask again.");
+          stopPreview();
+          return;
+        }
+        cursorRef.current = Math.max(0, (Date.parse(data.participant.requestedAt ?? "") || 0) - 1);
+        participantRef.current = data.participant.id;
+        setParticipant(data.participant);
+        setViewState("admitted");
+        setMessage("You are on stage: keep this page open.");
+      } catch (error) {
+        setViewState("ready");
+        setMessage(error instanceof Error ? error.message : "You could not be brought on. Try again.");
+      }
+      return;
+    }
     try {
       const response = await fetch("/api/live/guest", {
         method: "POST",
@@ -206,7 +262,7 @@ export default function GuestJoinClient() {
       setViewState("ready");
       setMessage(error instanceof Error ? error.message : "Guest request could not be submitted.");
     }
-  }, [token]);
+  }, [fromRequest, readOwnRequest, stopPreview, token]);
 
   const leave = useCallback(async () => {
     if (!participantRef.current) return;
@@ -222,7 +278,7 @@ export default function GuestJoinClient() {
   }, [stopPreview]);
 
   const onStage = viewState === "admitted";
-  const stage = useStage(onStage, true);
+  const stage = useStage(onStage);
   const otherGuests = stage.guests.filter((guest) => guest.id !== participant?.id);
 
   const isTerminal = ["removed", "ended", "invalid", "error"].includes(viewState);
@@ -233,10 +289,10 @@ export default function GuestJoinClient() {
         <header hidden={onStage}>
           <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-[#00a8ff]">SIR. NETWORK LIVE</p>
           <h1 className="mt-2 font-headline text-4xl uppercase leading-none tracking-[0.04em] sm:text-6xl">Guest stage</h1>
-          <p className="mt-3 max-w-xl font-body text-sm leading-6 text-white/60">Use the private invite from the host. Your camera preview stays local until you choose to join.</p>
+          <p className="mt-3 max-w-xl font-body text-sm leading-6 text-white/60">{fromRequest ? "Turn on your camera and check how you look. Nobody sees or hears you until you go on stage." : "Use the private invite from the host. Your camera preview stays local until you choose to join."}</p>
         </header>
 
-        {preview && !onStage ? <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4"><p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">You are joining</p><h2 className="mt-1 font-headline text-2xl uppercase">{preview.title}</h2><p className="mt-2 font-body text-sm text-white/50">Invite expires {formatDate(preview.expiresAt)} · session {preview.status}</p></section> : null}
+        {preview && !onStage ? <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4"><p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">You are joining</p><h2 className="mt-1 font-headline text-2xl uppercase">{preview.title}</h2><p className="mt-2 font-body text-sm text-white/50">{preview.expiresAt ? `Invite expires ${formatDate(preview.expiresAt)} · session ${preview.status}` : "The host is waiting for you."}</p></section> : null}
 
         {onStage ? (
           <section className="grid gap-2" aria-label="On stage with you">
@@ -254,7 +310,7 @@ export default function GuestJoinClient() {
           </div>
           <div className="grid gap-3 p-4 sm:flex sm:flex-wrap sm:items-center">
             <button type="button" className="min-h-12 rounded-full border border-[#00a8ff]/45 bg-[#00a8ff]/10 px-5 font-ui text-[0.66rem] font-bold uppercase tracking-[0.12em] text-[#8bd8ff] disabled:opacity-45" disabled={isTerminal || viewState === "requesting" || viewState === "waiting" || viewState === "admitted"} onClick={() => void enableCamera()}>Enable camera / mic</button>
-            <button type="button" className="min-h-12 rounded-full bg-white px-5 font-ui text-[0.66rem] font-bold uppercase tracking-[0.12em] text-black disabled:opacity-45" disabled={!cameraReady || viewState !== "ready"} onClick={() => void join()}>{viewState === "requesting" ? "Sending request…" : "Join guest stage"}</button>
+            <button type="button" className="min-h-12 rounded-full bg-white px-5 font-ui text-[0.66rem] font-bold uppercase tracking-[0.12em] text-black disabled:opacity-45" disabled={!cameraReady || viewState !== "ready"} onClick={() => void join()}>{viewState === "requesting" ? fromRequest ? "Going on…" : "Sending request…" : fromRequest ? "Go on stage" : "Join guest stage"}</button>
             <button type="button" className="min-h-12 rounded-full border border-red-400/35 px-5 font-ui text-[0.66rem] font-bold uppercase tracking-[0.12em] text-red-300 disabled:opacity-45" disabled={!participant || isTerminal} onClick={() => void leave()}>Leave</button>
           </div>
           {viewState === "admitted" && participant?.mediaChannel && previewStream ? <GuestPublisher sessionId={sessionRef.current ?? preview?.sessionId ?? ""} participantId={participant.id} channel={participant.mediaChannel} stream={previewStream} /> : null}
@@ -262,8 +318,9 @@ export default function GuestJoinClient() {
 
         <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4" aria-live="polite">
           <p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">Status</p>
-          <p className="mt-2 font-headline text-2xl uppercase text-white">{viewState === "loading" ? "Checking invite…" : viewState === "ready" ? "Ready to join" : viewState === "requesting" ? "Sending request…" : viewState === "waiting" ? "Waiting for host" : viewState === "admitted" ? "Admitted" : viewState === "removed" ? "Guest slot ended" : viewState === "ended" ? "Live session ended" : "Invite unavailable"}</p>
+          <p className="mt-2 font-headline text-2xl uppercase text-white">{viewState === "loading" ? "Checking invite…" : viewState === "ready" ? "Ready to join" : viewState === "requesting" ? "Sending request…" : viewState === "waiting" ? "Waiting for host" : viewState === "admitted" ? "Admitted" : viewState === "removed" ? "Guest slot ended" : viewState === "ended" ? "Live session ended" : fromRequest ? "No spot held" : "Invite unavailable"}</p>
           {message ? <p className="mt-2 font-body text-sm leading-6 text-white/60">{message}</p> : null}
+          {isTerminal ? <Link href="/live/stream" className="mt-3 inline-flex min-h-11 items-center rounded-full border border-white/30 px-5 font-body text-sm font-bold text-white">Back to the live</Link> : null}
           {participant ? <p className="mt-3 font-body text-xs text-white/35">Guest request: {participant.status}. The host controls admission and removal from the owner console.</p> : null}
         </section>
       </div>

@@ -253,7 +253,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
         const body = await response.json().catch(() => ({})) as { participants?: LiveGuestParticipant[] };
         const participants = body.participants ?? []; const host = participants.find((participant) => participant.role === "host");
         setHostHandle(host?.handle ?? null);
-        setGuests(participants.filter((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel));
+        setGuests(participants.filter((participant) => participant.role === "guest" && participant.status === "connected" && participant.mediaChannel));
       } catch {
         // A slow session read must not start another request or interrupt the camera player.
       } finally {
@@ -315,7 +315,6 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
     const livePlayer = hostPlayer ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guests={guests.map((guest) => ({
       id: guest.id,
       label: guest.displayName || "Guest",
-      connected: guest.status === "connected",
       player: <DirectCameraViewer channel={guest.mediaChannel!} guest framed={false} immersive soundOn={soundOn} onSoundOn={turnSoundOn} onChannelUnavailable={() => setGuests((current) => current.filter((item) => item.id !== guest.id))} />,
     }))} /> : null;
     const split = Boolean(hostPlayer && guests.length);

@@ -1,0 +1,19 @@
+.panel { position: absolute; top: 50%; right: 4.5rem; z-index: 13; display: grid; gap: 10px; width: min(21rem, calc(100vw - 5.5rem)); max-height: min(34rem, calc(100dvh - 2rem)); padding: 14px; overflow-y: auto; border: 1px solid rgb(255 255 255 / 20%); border-radius: 0.9rem; background: rgb(14 14 17 / 96%); color: #fff; font-family: Arial, sans-serif; transform: translateY(-50%); }
+.panel header { display: flex; align-items: center; justify-content: space-between; }
+.panel h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.panel h3 { margin: 6px 0 0; font-size: 13px; font-weight: 700; }
+.panel ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.panel li { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 10px; background: rgb(255 255 255 / 7%); }
+.name { display: grid; flex: 1; min-width: 0; }
+.name strong, .name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name strong { font-size: 14px; }
+.name small { color: #c8c8ce; font-size: 12px; }
+.panel li button { min-height: 40px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 32%); border-radius: 999px; background: none; color: #fff; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; }
+.panel li .accept { border-color: var(--citron); background: var(--citron); color: #080808; }
+.panel button:disabled { cursor: default; opacity: .5; }
+.panel button:focus-visible, .switch input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.close { display: grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; color: #fff; cursor: pointer; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; cursor: pointer; font-size: 14px; }
+.switch input { width: 22px; height: 22px; accent-color: var(--citron); }
+.note { margin: 0; color: #c8c8ce; font-size: 13px; line-height: 1.4; }
+.message { margin: 0; padding: 7px 10px; border-radius: 8px; background: #3a2a08; color: #ffd27a; font-size: 13px; }

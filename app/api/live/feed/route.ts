@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { readLiveEvents } from "@/lib/live/session";
+import { requireOwner } from "@/lib/live/auth";
+import { readLiveEvents, withoutRequestNames } from "@/lib/live/session";
 import { readLiveFeed } from "@/lib/monetization/feed";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 import { ensureLiveState } from "@/lib/live/state";
@@ -33,6 +34,8 @@ export async function GET(request: Request) {
     }
     const feed = await readLiveFeed();
     const events = after !== null && feed.sessionId ? await readLiveEvents(feed.sessionId, after) : [];
+    // The host's chat names who asked to join; nobody else's does. Checked only when there is such an event.
+    const named = !events.some((event) => event.type === "live.guest.requested") || (await requireOwner(request)).ok;
     const lastEvent = events.at(-1);
     const eventsCursor = lastEvent ? Date.parse(lastEvent.createdAt) : after ?? feed.serverTime;
     return NextResponse.json({
@@ -43,7 +46,7 @@ export async function GET(request: Request) {
       recentGifts: feed.gifts,
       fetchedAt: feed.serverTime,
       viewerCountApproximate: false,
-      events,
+      events: named ? events : withoutRequestNames(events),
       eventsCursor,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

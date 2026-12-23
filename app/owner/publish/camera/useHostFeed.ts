@@ -97,6 +97,8 @@ function eventItem(entry: unknown, guestNames: Map<string, string>): HostFeedIte
     case "live.guest.admitted": author = guest(); line = "was admitted to the stage"; break;
     case "live.guest.connected": author = guest(); line = "joined the stage"; break;
     case "live.guest.left": author = guest(); line = "left the stage"; break;
+    case "live.guest.declined": author = guest(); line = "was not brought on this time"; break;
+    case "live.guest.cancelled": author = guest(); line = "is no longer asking to join"; break;
     case "live.guest.removed": author = guest(); line = "was removed from the stage"; break;
     case "live.chat.settings_changed": {
       const slow = Number(payload.slowModeSeconds) || 0;

@@ -29,7 +29,9 @@ This contract is the backend handoff for the TikTok-LIVE-style experience. The e
 - Authenticated guests call `POST /api/live/guest` with `{ action: "request", token }`.
 - Hosts call `PATCH /api/owner/live/guests/:participantId` with `{ action: "admit" | "remove" | "mute", muted? }`.
 - Guests call `POST /api/live/guest` with `{ action: "connected" | "leave", participantId, clientId }`.
-- Up to four guests (`MAX_LIVE_GUESTS`) share a session at once, waiting requests included.
+- Up to four guests (`MAX_LIVE_GUESTS`) are on stage at once; waiting requests take no spot, and `admit` answers 409 when the stage is full.
+- Viewers ask without an invite through `POST /api/live/join` with `{ action: "ask" | "cancel" }`; `GET /api/live/join` reads their own request and its place in line. The host turns this on or off with `PUT /api/owner/live/join-requests` `{ open }`.
+- Someone admitted who is not on stage within 90 seconds loses the spot. After a decline or removal a viewer can ask again in 2 minutes.
 - The guest page checks in by polling `GET /api/live/guest`; a guest silent for 90 seconds is marked `left` and the spot is freed.
 
 Guest admission is real and persisted. The first implementation uses one separate direct WebRTC channel per admitted guest, so viewers can subscribe to the guest alongside the existing host feed. Every guest response exposes:

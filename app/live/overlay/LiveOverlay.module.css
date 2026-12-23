@@ -44,7 +44,7 @@
 
 .chat { flex: 1; min-height: 150px; padding: 0 14px 10px; }
 .chatHeader { display: flex; flex: none; align-items: center; gap: 2px; min-height: 36px; }
-.chatHeader h2 { flex: 1; font-size: 14px; font-weight: 700; }
+.chatHeader > h2 { flex: 1; font-size: 14px; font-weight: 700; }
 .tool { display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: #d6d6da; }
 .tool svg { width: 18px; height: 18px; }
 .tool span { display: none; }
@@ -258,7 +258,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   .room .chat > * { pointer-events: auto; }
   /* The share and host tools: a column on the right, above the message bar. */
   .chatHeader { position: absolute; right: 6px; bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); z-index: 1; flex-direction: column; }
-  .chatHeader h2 { display: none; }
+  .chatHeader > h2 { display: none; }
   /* Clear of the open reaction picker. */
   .chat:has(.picker) .chatHeader { bottom: calc(env(safe-area-inset-bottom, 0px) + 122px); }
   .tool { width: 44px; height: 44px; color: #fff; filter: drop-shadow(0 1px 4px #000); }

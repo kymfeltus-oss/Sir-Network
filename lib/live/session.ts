@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { databaseMode, dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
 import { PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
+import { joinRequestsOpen } from "@/lib/live/join-requests";
 import { ensureLiveState } from "@/lib/live/state";
 import { LIVE_STREAM_STATE_ID, MAX_LIVE_GUESTS, type LiveChatSettings, type LiveParticipant, type LiveParticipantStatus, type LiveSession, type LiveSessionEvent } from "@/lib/live/types";
 
@@ -30,6 +31,11 @@ const GUEST_CHECK_IN_MS = 15_000;
 const GUEST_CHECK_INTERVAL_MS = 10_000;
 const instanceStartedAt = Date.now();
 let lastGuestCheck = 0;
+
+/* The line of viewers asking to join, and how soon someone may ask again. */
+const MAX_WAITING_GUESTS = 50;
+const ASK_AGAIN_MS = 10_000;
+const ASK_AGAIN_AFTER_NO_MS = 2 * 60_000;
 
 function guestMediaContract() {
   return { ready: true, architecture: "direct_p2p" as const, maxGuests: MAX_LIVE_GUESTS, blocker: null };
@@ -189,7 +195,7 @@ async function participantsFor(sessionId: string, includeMediaChannel: boolean):
     `SELECT p.*,u.handle,u.name
        FROM live_session_participants p
        LEFT JOIN users u ON u.id=p.user_id
-      WHERE p.session_id=?
+      WHERE p.session_id=?${includeMediaChannel ? "" : " AND (p.role='host' OR p.status IN ('admitted','connected'))"}
       ORDER BY CASE WHEN p.role='host' THEN 0 ELSE 1 END,p.requested_at ASC,p.updated_at ASC`,
     [sessionId],
   );
@@ -259,6 +265,11 @@ export async function readLiveEvents(sessionId: string, after = 0): Promise<Live
   }));
 }
 
+/** Session events for anyone but the host: without the names of people asking to join. */
+export function withoutRequestNames(events: LiveSessionEvent[]): LiveSessionEvent[] {
+  return events.map((event) => event.type === "live.guest.requested" ? { ...event, actorUserId: null, payload: {} } : event);
+}
+
 function parseObject(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   if (typeof value === "string") {
@@ -322,7 +333,7 @@ async function getPostgresLiveSessionSnapshot(sessionId?: string, includePrivate
         ) ORDER BY CASE WHEN p.role='host' THEN 0 ELSE 1 END,p.requested_at ASC,p.updated_at ASC)
         FROM live_session_participants p
         LEFT JOIN users u ON u.id=p.user_id
-        WHERE p.session_id=s.id
+        WHERE p.session_id=s.id${includePrivate ? "" : " AND (p.role='host' OR p.status IN ('admitted','connected'))"}
       ), '[]'::json) AS participants_json,
       (SELECT COUNT(*) FROM live_viewer_presence vp WHERE vp.session_id=s.id AND vp.last_seen>?) AS viewer_count
     FROM live_sessions s
@@ -456,10 +467,10 @@ async function releaseSilentGuests(force = false) {
     `UPDATE live_session_participants SET status=?,left_at=?,updated_at=?
       WHERE role=? AND status IN (?,?,?) AND updated_at<?
         AND session_id IN (SELECT id FROM live_sessions WHERE status IN (?,?,?))
-      RETURNING id,session_id,user_id`,
+      RETURNING id,session_id,user_id,admitted_at`,
     ["left", now, now, "guest", ...ACTIVE_PARTICIPANT_STATUSES, now - GUEST_SILENCE_MS, ...ACTIVE_SESSION_STATUSES],
   );
-  for (const guest of released) await publishLiveEvent(String(guest.session_id), "live.guest.left", guest.user_id == null ? null : Number(guest.user_id), String(guest.id), { reason: "connection-lost" });
+  for (const guest of released) await publishLiveEvent(String(guest.session_id), guest.admitted_at == null ? "live.guest.cancelled" : "live.guest.left", guest.user_id == null ? null : Number(guest.user_id), String(guest.id), { reason: "connection-lost" });
 }
 
 async function releaseSilentGuestsQuietly() {
@@ -496,35 +507,106 @@ export async function previewGuestInvite(token: string) {
   return { inviteId: String(row.id), sessionId: String(row.session_id), title: String(row.title), status: String(row.status), expiresAt: new Date(Number(row.expires_at)).toISOString(), guestMedia: guestMediaContract() };
 }
 
+/** Invites and viewers' own requests both land here: one waiting entry per person, reused when they come back. Waiting
+    takes no stage spot; admitGuest checks the limit. */
+async function placeGuestRequest(sessionId: string, userId: number, check: { inviteId?: string; asViewer?: boolean }) {
+  await releaseSilentGuests(true);
+  const user = await dbGet<{ handle: string; name: string }>("SELECT handle,name FROM users WHERE id=?", [userId]);
+  if (!user) throw new LiveSessionError("Guest account is unavailable.", 401);
+  let participantId = "";
+  await dbTransaction(async () => {
+    await lockGuests(sessionId);
+    const prior = await dbGet<ParticipantRow>("SELECT * FROM live_session_participants WHERE session_id=? AND user_id=? AND role=? ORDER BY updated_at DESC LIMIT 1", [sessionId, userId, "guest"]);
+    participantId = prior ? String(prior.id) : randomUUID();
+    if (prior && ACTIVE_PARTICIPANT_STATUSES.includes(String(prior.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return;
+    if (check.asViewer) {
+      const wait = askAgainInSeconds(prior);
+      if (wait > 0) throw new LiveSessionError(`You can ask again in ${wait > 60 ? "2 minutes" : `${wait} seconds`}.`, 429);
+      const waiting = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status=?", [sessionId, "guest", "requested"]);
+      if (Number(waiting?.count || 0) >= MAX_WAITING_GUESTS) throw new LiveSessionError("The line to join is full right now. Try again in a few minutes.", 409);
+    }
+    const now = Date.now();
+    const mediaChannel = `sir-live-guest-${sessionId}-${participantId}`;
+    if (prior) {
+      await dbRun("UPDATE live_session_participants SET status=?,display_name=?,media_channel=?,audio_muted=?,video_muted=?,requested_at=?,admitted_at=NULL,connected_at=NULL,left_at=NULL,removed_at=NULL,updated_at=? WHERE id=?", ["requested", user.name || user.handle, mediaChannel, dbBool(false), dbBool(false), now, now, participantId]);
+    } else {
+      await dbRun("INSERT INTO live_session_participants(id,session_id,user_id,role,status,display_name,media_channel,requested_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)", [participantId, sessionId, userId, "guest", "requested", user.name || user.handle, mediaChannel, now, now]);
+    }
+    if (check.inviteId) await dbRun("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=?", [userId, now, check.inviteId]);
+    await publishLiveEvent(sessionId, "live.guest.requested", userId, participantId, { displayName: user.name || user.handle });
+  });
+  const participant = await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.id=?", [participantId]);
+  return participantFromRow(participant!);
+}
+
 export async function requestGuestJoin(token: string, userId: number) {
   const row = await inviteRow(token);
   if (!row) throw new LiveSessionError("This guest invite is invalid or expired.", 404);
   if (!["starting", "live"].includes(String(row.status))) throw new LiveSessionError("This broadcast is no longer accepting guests.", 409);
   if (Number(row.host_user_id) === userId) throw new LiveSessionError("The host cannot join as a guest.", 400);
-  const existing = await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.session_id=? AND p.user_id=? AND p.role=? AND p.status IN (?,?,?) ORDER BY p.updated_at DESC LIMIT 1", [row.session_id, userId, "guest", ...ACTIVE_PARTICIPANT_STATUSES]);
-  if (existing) return { participant: participantFromRow(existing), sessionId: String(row.session_id), guestMedia: guestMediaContract() };
-  await releaseSilentGuests(true);
-  const user = await dbGet<{ handle: string; name: string }>("SELECT handle,name FROM users WHERE id=?", [userId]);
-  if (!user) throw new LiveSessionError("Guest account is unavailable.", 401);
-  const prior = await dbGet<{ id: string }>("SELECT id FROM live_session_participants WHERE session_id=? AND user_id=? AND role=? ORDER BY updated_at DESC LIMIT 1", [row.session_id, userId, "guest"]);
-  const participantId = prior ? String(prior.id) : randomUUID();
+  const participant = await placeGuestRequest(String(row.session_id), userId, { inviteId: String(row.id) });
+  return { participant, sessionId: String(row.session_id), guestMedia: guestMediaContract() };
+}
+
+/** Seconds before a viewer whose last request ended may ask again: longer when the host said no. */
+function askAgainInSeconds(prior: ParticipantRow | null) {
+  if (!prior) return 0;
+  const status = String(prior.status);
+  const ended = Number(prior.removed_at || prior.left_at || 0);
+  const wait = ["declined", "removed"].includes(status) ? ASK_AGAIN_AFTER_NO_MS : status === "left" ? ASK_AGAIN_MS : 0;
+  return ended && wait ? Math.max(0, Math.ceil((ended + wait - Date.now()) / 1000)) : 0;
+}
+
+/** A viewer asks to come on stage, without an invite. */
+export async function askToJoin(userId: number) {
+  const session = await activeSessionRow();
+  if (!session || session.status !== "live") throw new LiveSessionError("The live has ended.", 409);
+  if (Number(session.host_user_id) === userId) throw new LiveSessionError("You are the host.", 400);
+  if (!await joinRequestsOpen()) throw new LiveSessionError("The host is not taking requests right now.", 409);
+  if (await dbGet("SELECT user_id FROM live_chat_blocks WHERE user_id=?", [userId])) throw new LiveSessionError("You can't ask to join this live.", 403);
+  await placeGuestRequest(String(session.id), userId, { asViewer: true });
+}
+
+/** Takes back a request, or gives up a spot not used yet. Someone already on stage leaves from the guest page. */
+export async function cancelJoinRequest(userId: number) {
+  const session = await activeSessionRow();
+  if (!session) return;
   const now = Date.now();
-  const mediaChannel = `sir-live-guest-${row.session_id}-${participantId}`;
-  await dbTransaction(async () => {
-    // One request at a time per broadcast, so two people cannot both take the last spot.
-    if (hasConfiguredProductionDatabase()) await dbRun("SELECT pg_advisory_xact_lock(hashtext(?))", [`sir.live.guests.${row.session_id}`]);
-    const occupied = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status IN (?,?,?)", [row.session_id, "guest", ...ACTIVE_PARTICIPANT_STATUSES]);
-    if (Number(occupied?.count || 0) >= MAX_LIVE_GUESTS) throw new LiveSessionError(`The guest stage is full (${MAX_LIVE_GUESTS} guests). Ask the host to free a spot, then try again.`, 409);
-    if (prior) {
-      await dbRun("UPDATE live_session_participants SET status=?,display_name=?,media_channel=?,audio_muted=?,video_muted=?,requested_at=?,admitted_at=NULL,connected_at=NULL,left_at=NULL,removed_at=NULL,updated_at=? WHERE id=?", ["requested", user.name || user.handle, mediaChannel, dbBool(false), dbBool(false), now, now, participantId]);
-    } else {
-      await dbRun("INSERT INTO live_session_participants(id,session_id,user_id,role,status,display_name,media_channel,requested_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)", [participantId, row.session_id, userId, "guest", "requested", user.name || user.handle, mediaChannel, now, now]);
-    }
-    await dbRun("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=?", [userId, now, row.id]);
-    await publishLiveEvent(String(row.session_id), "live.guest.requested", userId, participantId, { displayName: user.name || user.handle });
-  });
-  const participant = await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.id=?", [participantId]);
-  return { participant: participantFromRow(participant!), sessionId: String(row.session_id), guestMedia: guestMediaContract() };
+  const [cancelled] = await dbAll<DbRow>("UPDATE live_session_participants SET status=?,left_at=?,updated_at=? WHERE session_id=? AND user_id=? AND role=? AND status IN (?,?) RETURNING id", ["left", now, now, session.id, userId, "guest", "requested", "admitted"]);
+  if (cancelled) await publishLiveEvent(String(session.id), "live.guest.cancelled", userId, String(cancelled.id), {});
+}
+
+/** What the viewer's Request to join button shows. `checkIn` keeps a place in the queue, or on stage, while the page is
+    open. Someone admitted who has not come on stage yet is not kept, so an unused spot frees itself. */
+export async function joinRequestState(userId: number | null, checkIn = false) {
+  await releaseSilentGuestsQuietly();
+  const session = await activeSessionRow();
+  const live = session?.status === "live";
+  const mine = session && userId !== null
+    ? await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.session_id=? AND p.user_id=? AND p.role=? ORDER BY p.updated_at DESC LIMIT 1", [session.id, userId, "guest"])
+    : null;
+  const status = mine ? String(mine.status) : null;
+  const active = status !== null && ACTIVE_PARTICIPANT_STATUSES.includes(status as (typeof ACTIVE_PARTICIPANT_STATUSES)[number]);
+  if (checkIn && userId !== null && (status === "requested" || status === "connected")) await keepGuestSpot(userId);
+  const ahead = status === "requested"
+    ? await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status=? AND requested_at<?", [session!.id, "guest", "requested", Number(mine!.requested_at)])
+    : null;
+  return {
+    session: session ? { id: String(session.id), title: String(session.title), status: String(session.status) } : null,
+    open: live && await joinRequestsOpen(),
+    signedIn: userId !== null,
+    status: active ? status as "requested" | "admitted" | "connected" : "none" as const,
+    position: ahead ? Number(ahead.count || 0) + 1 : null,
+    /* How the last request ended, so the page can say why it is gone. */
+    ended: active || !status ? null : status as "left" | "removed" | "declined",
+    askAgainIn: active ? 0 : askAgainInSeconds(mine),
+    participant: active ? participantFromRow(mine!) : null,
+  };
+}
+
+/** One change at a time to a broadcast's guests, so two admits cannot both take the last spot. */
+async function lockGuests(sessionId: string) {
+  if (hasConfiguredProductionDatabase()) await dbRun("SELECT pg_advisory_xact_lock(hashtext(?))", [`sir.live.guests.${sessionId}`]);
 }
 
 async function guestParticipant(participantId: string) {
@@ -576,8 +658,15 @@ export async function admitGuest(actorEmail: string, participantId: string) {
   const host = await assertHost({ host_user_id: participant.host_user_id } as SessionRow, actorEmail);
   if (!ACTIVE_SESSION_STATUSES.includes(String(participant.session_status) as (typeof ACTIVE_SESSION_STATUSES)[number])) throw new LiveSessionError("The broadcast is no longer live.", 409);
   if (!["requested", "admitted"].includes(String(participant.status))) throw new LiveSessionError("Guest request is no longer pending.", 409);
-  const now = Date.now();
-  await dbRun("UPDATE live_session_participants SET status=?,admitted_at=COALESCE(admitted_at,?),updated_at=? WHERE id=?", ["admitted", now, now, participantId]);
+  const sessionId = String(participant.session_id);
+  await dbTransaction(async () => {
+    await lockGuests(sessionId);
+    const onStage = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status IN (?,?) AND id<>?", [sessionId, "guest", "admitted", "connected", participantId]);
+    if (Number(onStage?.count || 0) >= MAX_LIVE_GUESTS) throw new LiveSessionError(`All ${MAX_LIVE_GUESTS} guest spots are taken. Remove a guest first.`, 409);
+    const now = Date.now();
+    const [admitted] = await dbAll<DbRow>("UPDATE live_session_participants SET status=?,admitted_at=COALESCE(admitted_at,?),updated_at=? WHERE id=? AND status IN (?,?) RETURNING id", ["admitted", now, now, participantId, "requested", "admitted"]);
+    if (!admitted) throw new LiveSessionError("Guest request is no longer pending.", 409);
+  });
   await publishLiveEvent(String(participant.session_id), "live.guest.admitted", host.id, participantId, { mediaChannel: String(participant.media_channel) });
   return participantFromRow((await guestParticipant(participantId))!);
 }
@@ -589,8 +678,9 @@ export async function removeGuest(actorEmail: string, participantId: string) {
   if (!ACTIVE_SESSION_STATUSES.includes(String(participant.session_status) as (typeof ACTIVE_SESSION_STATUSES)[number])) throw new LiveSessionError("The broadcast is no longer live.", 409);
   if (!ACTIVE_PARTICIPANT_STATUSES.includes(String(participant.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return participantFromRow(participant);
   const now = Date.now();
-  await dbRun("UPDATE live_session_participants SET status=?,removed_at=?,updated_at=? WHERE id=? AND status IN (?,?,?)", ["removed", now, now, participantId, ...ACTIVE_PARTICIPANT_STATUSES]);
-  await publishLiveEvent(String(participant.session_id), "live.guest.removed", host.id, participantId, {});
+  const waiting = participant.status === "requested";
+  await dbRun("UPDATE live_session_participants SET status=?,removed_at=?,updated_at=? WHERE id=? AND status IN (?,?,?)", [waiting ? "declined" : "removed", now, now, participantId, ...ACTIVE_PARTICIPANT_STATUSES]);
+  await publishLiveEvent(String(participant.session_id), waiting ? "live.guest.declined" : "live.guest.removed", host.id, participantId, {});
   return participantFromRow((await guestParticipant(participantId))!);
 }
 
@@ -610,10 +700,10 @@ export async function updateGuestConnection(userId: number, participantId: strin
   if (!participant || Number(participant.user_id) !== userId) throw new LiveSessionError("Guest participant is unavailable.", 404);
   if (!ACTIVE_SESSION_STATUSES.includes(String(participant.session_status) as (typeof ACTIVE_SESSION_STATUSES)[number])) throw new LiveSessionError("The broadcast is no longer live.", 409);
   if (!["admitted", "connected"].includes(String(participant.status)) && connected) throw new LiveSessionError("The host has not admitted this guest.", 409);
-  if (!connected && !["admitted", "connected"].includes(String(participant.status))) return participantFromRow(participant);
+  if (!connected && !ACTIVE_PARTICIPANT_STATUSES.includes(String(participant.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return participantFromRow(participant);
   const now = Date.now();
   await dbRun("UPDATE live_session_participants SET status=?,client_id=?,connected_at=CASE WHEN ? THEN COALESCE(connected_at,?) ELSE connected_at END,left_at=CASE WHEN ? THEN left_at ELSE ? END,updated_at=? WHERE id=?", [connected ? "connected" : "left", clientId.slice(0, 160), dbBool(connected), now, dbBool(connected), now, now, participantId]);
-  await publishLiveEvent(String(participant.session_id), connected ? "live.guest.connected" : "live.guest.left", userId, participantId, { clientId: clientId.slice(0, 160) });
+  await publishLiveEvent(String(participant.session_id), connected ? "live.guest.connected" : participant.status === "requested" ? "live.guest.cancelled" : "live.guest.left", userId, participantId, { clientId: clientId.slice(0, 160) });
   return participantFromRow((await guestParticipant(participantId))!);
 }
 

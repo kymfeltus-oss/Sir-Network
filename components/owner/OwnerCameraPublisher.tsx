@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Gift, Radio, SlidersHorizontal, Wallpaper, X } from "lucide-react";
+import { Gift, Radio, SlidersHorizontal, Users, Wallpaper, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   PUBLISHER_HEARTBEAT_MS,
@@ -29,7 +29,8 @@ import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
 import StageTile from "@/app/live/StageTile";
-import { useStage } from "@/app/live/useStage";
+import GuestPanel from "./GuestPanel";
+import { useGuestRoster } from "./useGuestRoster";
 import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
@@ -920,7 +921,10 @@ export default function OwnerCameraPublisher({
   const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
   const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
-  const { guests } = useStage(status === "live" && broadcastIsLive);
+  const [guestPanelOpen, setGuestPanelOpen] = useState(false);
+  const guestRoster = useGuestRoster(status === "live" && broadcastIsLive);
+  const guests = guestRoster.participants.filter((person) => person.status === "connected" && person.mediaChannel);
+  const waitingGuests = guestRoster.participants.filter((person) => person.status === "requested").length;
   const sendHostChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const body = hostComposer.trim();
@@ -999,7 +1003,7 @@ export default function OwnerCameraPublisher({
 
         {guests.length ? (
           <section className={publisherStyles.stageGuests} aria-label="Guests on stage">
-            {guests.map((guest) => <StageTile key={guest.id} label={guest.displayName} channel={guest.mediaChannel} className={publisherStyles.stageGuest} />)}
+            {guests.map((guest) => <StageTile key={guest.id} label={guest.displayName} channel={guest.mediaChannel!} className={publisherStyles.stageGuest} />)}
           </section>
         ) : null}
 
@@ -1045,7 +1049,7 @@ export default function OwnerCameraPublisher({
           </button>
           <button
             type="button"
-            onClick={() => setBackgroundPanelOpen((current) => !current)}
+            onClick={() => { setGuestPanelOpen(false); setBackgroundPanelOpen((current) => !current); }}
             aria-label="Virtual background"
             aria-expanded={backgroundPanelOpen}
             aria-controls="virtual-background-panel"
@@ -1053,7 +1057,20 @@ export default function OwnerCameraPublisher({
           >
             <Wallpaper size={20} aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            onClick={() => { setBackgroundPanelOpen(false); setGuestPanelOpen((current) => !current); }}
+            aria-label={waitingGuests ? `Guests: ${waitingGuests} asking to join` : "Guests"}
+            aria-expanded={guestPanelOpen}
+            aria-controls="guest-panel"
+            className={`relative flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur ${waitingGuests ? "border-citron bg-black/60 text-citron" : "border-white/25 bg-black/60 text-white"}`}
+          >
+            <Users size={20} aria-hidden="true" />
+            {waitingGuests ? <span className={publisherStyles.waitingCount} aria-hidden="true">{waitingGuests}</span> : null}
+          </button>
         </div>
+
+        {guestPanelOpen ? <GuestPanel roster={guestRoster} live={status === "live" && broadcastIsLive} onClose={() => setGuestPanelOpen(false)} /> : null}
 
         {backgroundPanelOpen ? (
           <>

@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { handleError, readJson } from '@/lib/http';
+import { syncTextContacts } from '@/lib/live/alert-sender';
 import { hasLiveAlert, saveLiveAlert } from '@/lib/live/alerts';
 import { enforceAuthRateLimit } from '@/lib/rate-limit';
 
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
     const user = await currentUser(request);
     enforceAuthRateLimit(request, 'live-alerts', user ? `user-${user.id}` : String(body.email || body.phone || ''), 20);
     await saveLiveAlert(user, body);
+    after(() => syncTextContacts(Date.now() + 20_000).catch(() => undefined)); // Retried when a broadcast is announced.
     return NextResponse.json({ subscribed: true }, { headers: NO_STORE });
   } catch (error) { return handleError(error); }
 }

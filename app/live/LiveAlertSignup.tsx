@@ -55,7 +55,7 @@ export default function LiveAlertSignup({ session }: { session: SirSession }) {
     {saved || checking ? null : signedIn
       ? <>
         <button className="sir-pill" type="button" onClick={() => void save()} disabled={busy} aria-describedby="live-alert-terms"><Bell size={17} aria-hidden="true" />{busy ? 'Saving…' : 'Notify Me When Live'}</button>
-        <p className={styles.terms} id="live-alert-terms">Alerts go to the email and mobile number on your account. Message and data rates may apply.</p>
+        <p className={styles.terms} id="live-alert-terms">Alerts go to the email and mobile number on your account. Message and data rates may apply. Reply STOP to opt out of texts.</p>
       </>
       : <form className={styles.form} onSubmit={(event) => void save(event)}>
         <p className={styles.label}>Notify me when live by email, text, or both</p>
@@ -64,7 +64,7 @@ export default function LiveAlertSignup({ session }: { session: SirSession }) {
           <input type="tel" name="tel" autoComplete="tel" inputMode="tel" maxLength={24} placeholder="Mobile number" aria-label="Mobile number" value={phone} onChange={(event) => setPhone(event.target.value)} aria-describedby={error ? 'live-alert-error live-alert-terms' : 'live-alert-terms'} />
           <button className="sir-pill" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Notify Me'}</button>
         </div>
-        <p className={styles.terms} id="live-alert-terms">By adding your mobile number you agree to get live alerts by text. Message and data rates may apply.</p>
+        <p className={styles.terms} id="live-alert-terms">By adding your mobile number you agree to get live alerts by text. US and Canada only. Message and data rates may apply. Reply STOP to opt out.</p>
       </form>}
     {error ? <p className={styles.error} id="live-alert-error" role="alert">{error}</p> : null}
   </div>;

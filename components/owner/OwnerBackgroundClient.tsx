@@ -171,6 +171,7 @@ export default function OwnerBackgroundClient() {
                 id="background-setup"
                 settings={settings}
                 state={background.state}
+                finder={background.finder}
                 notice={background.notice}
                 hasCustomImage={background.customImage !== null}
                 onAir={false}

@@ -15,6 +15,7 @@ import {
   type VirtualBackgroundMode,
   type VirtualBackgroundSettings,
 } from "@/app/owner/publish/camera/virtualBackground/settings";
+import type { FinderStatus } from "@/app/owner/publish/camera/virtualBackground/engine";
 import type { VirtualBackgroundState } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import styles from "./VirtualBackground.module.css";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
@@ -32,10 +33,19 @@ export function backgroundName(settings: VirtualBackgroundSettings) {
   return MODES.find((entry) => entry.mode === settings.mode)?.name ?? "Off";
 }
 
+/** How the streamer is cut out right now, in the streamer's words. */
+export const FINDER_TEXT: Record<FinderStatus, { name: string; short: string; detail: string }> = {
+  loading: { name: "Quick", short: "Loading Best…", detail: "Loading the best one…" },
+  best: { name: "Best", short: "Best", detail: "Cleanest edges" },
+  slow: { name: "Quick", short: "Quick, slow device", detail: "This device is too slow for Best, so edges may look rough" },
+  unavailable: { name: "Quick", short: "Quick, Best failed", detail: "Best could not load, so edges may look rough" },
+};
+
 type Props = {
   id: string;
   settings: VirtualBackgroundSettings;
   state: VirtualBackgroundState;
+  finder: FinderStatus | null;
   notice: string | null;
   hasCustomImage: boolean;
   onAir: boolean;
@@ -49,7 +59,7 @@ type Props = {
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
 
-export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onRetry, showAudience = true, onClose }: Props) {
+export default function VirtualBackgroundPanel({ id, settings, state, finder, notice, hasCustomImage, onAir, onChange, onChooseImage, onRetry, showAudience = true, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const hasPicture = usesPicture(settings.mode);
   const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1;
@@ -98,6 +108,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
       <div role="status">
         {state === "loading" ? <p className={styles.notice}>Loading the background…</p> : null}
         {notice ? <p className={styles.notice}>{notice}</p> : null}
+        {finder ? <p className={styles.finder}>Cutout: <strong>{FINDER_TEXT[finder].name}</strong>. {FINDER_TEXT[finder].detail}</p> : null}
       </div>
       {state === "failed" ? <button type="button" className={styles.textButton} onClick={onRetry}>Try again</button> : null}
 

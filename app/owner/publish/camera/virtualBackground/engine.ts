@@ -49,6 +49,10 @@ const CLOSER_AFTER_MS = 1_000;
 /** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
+/** Which model finds the streamer: the detailed one ("best"), or the fast one while that loads, because this device is
+    too slow for it, or because it could not be loaded. */
+export type FinderStatus = "loading" | "best" | "slow" | "unavailable";
+
 type PersonFinder = { segmenter: ImageSegmenter; canvas: HTMLCanvasElement; detailed: boolean };
 
 async function createFinder(model: string | Uint8Array, delegates: Array<"GPU" | "CPU">, detailed: boolean): Promise<PersonFinder> {
@@ -98,10 +102,10 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
 
 /** The camera frame inside the model's square input, undistorted: squashed people lose parts of themselves. It stands
     on the bottom edge, as the streamer does in the picture. A reach below 1 leaves out the top of an upright frame. */
-function maskBox(video: HTMLVideoElement, reach: number): MaskBox {
-  const side = Math.max(video.videoWidth, video.videoHeight * reach);
-  const width = video.videoWidth / side;
-  const height = video.videoHeight / side;
+function maskBox(frame: { width: number; height: number }, reach: number): MaskBox {
+  const side = Math.max(frame.width, frame.height * reach);
+  const width = frame.width / side;
+  const height = frame.height / side;
   return { left: (1 - width) / 2, top: 1 - height, width, height };
 }
 
@@ -113,6 +117,8 @@ export type VirtualBackgroundEngineOptions = {
   settings: VirtualBackgroundSettings;
   customImage: Blob | null;
   mirrorPreview: boolean;
+  /** Another model has taken over, or the detailed one will not come. `ms` is what a mask took when that decided it. */
+  onFinder: (status: FinderStatus, ms?: number) => void;
   /** The engine can no longer produce pictures; the caller has to publish something else. */
   onFailure: (error: Error) => void;
 };
@@ -123,6 +129,10 @@ export class VirtualBackgroundEngine {
   private readonly preview: CanvasRenderingContext2D;
   private readonly output: CanvasRenderingContext2D;
   private readonly onFailure: (error: Error) => void;
+  private readonly onFinder: VirtualBackgroundEngineOptions["onFinder"];
+  /** One still picture of the camera per frame. The video moves on by itself, so reading it twice would put the outline
+      of one moment on the picture of another, and the real room would show beside a moving streamer. */
+  private readonly frame: CanvasRenderingContext2D;
   private readonly sampler: CanvasRenderingContext2D;
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
   private readonly shapes = new Uint16Array(MASK_SIZE * MASK_SIZE);
@@ -183,6 +193,8 @@ export class VirtualBackgroundEngine {
     this.customImage = options.customImage;
     this.mirrorPreview = options.mirrorPreview;
     this.onFailure = options.onFailure;
+    this.onFinder = options.onFinder;
+    const frameContext = document.createElement("canvas").getContext("2d", { alpha: false });
     const sampler = document.createElement("canvas");
     sampler.width = MASK_SIZE;
     sampler.height = MASK_SIZE;
@@ -193,7 +205,8 @@ export class VirtualBackgroundEngine {
     light.width = LIGHT_SIZE;
     light.height = LIGHT_SIZE;
     const lightContext = light.getContext("2d", { alpha: false, willReadFrequently: true });
-    if (!lightContext || !samplerContext || !previewContext || !outputContext) throw new Error("This browser could not open a canvas.");
+    if (!frameContext || !lightContext || !samplerContext || !previewContext || !outputContext) throw new Error("This browser could not open a canvas.");
+    this.frame = frameContext;
     this.light = lightContext;
     this.sampler = samplerContext;
     this.preview = previewContext;
@@ -230,6 +243,8 @@ export class VirtualBackgroundEngine {
     closeFinder(this.finder);
     this.compositor.destroy();
     this.sampler.canvas.width = 1;
+    this.frame.canvas.width = 1;
+    this.frame.canvas.height = 1;
     this.output.canvas.width = 1;
     this.output.canvas.height = 1;
     this.preview.canvas.width = 1;
@@ -252,12 +267,15 @@ export class VirtualBackgroundEngine {
   private async loadDetailedModel() {
     try {
       const response = await fetch(DETAILED_MODEL_URL, { signal: this.loading.signal });
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`The model answered ${response.status}.`);
       const model = new Uint8Array(await response.arrayBuffer());
       if (this.destroyed) return;
       this.useFinder(await createFinder(model, ["GPU"], true));
+      if (!this.destroyed) this.onFinder("best");
     } catch (error) {
-      if (!this.destroyed) console.warn("[owner-camera] detailed person model unavailable; keeping the fast one", error);
+      if (this.destroyed) return;
+      console.warn("[owner-camera] detailed person model unavailable; keeping the fast one", error);
+      this.onFinder("unavailable");
     }
   }
 
@@ -281,7 +299,11 @@ export class VirtualBackgroundEngine {
     if (this.detailedFrames <= WARM_UP_FRAMES || this.detailedFrames > WARM_UP_FRAMES + SPEED_FRAMES) return;
     this.detailedMs += ms;
     if (this.detailedFrames < WARM_UP_FRAMES + SPEED_FRAMES || this.detailedMs / SPEED_FRAMES <= MAX_DETAILED_MS) return;
-    void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => this.useFinder(finder), () => undefined);
+    const average = Math.round(this.detailedMs / SPEED_FRAMES);
+    void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => {
+      this.useFinder(finder);
+      if (!this.destroyed) this.onFinder("slow", average);
+    }, () => undefined);
   }
 
   private start() {
@@ -318,9 +340,10 @@ export class VirtualBackgroundEngine {
   private renderFrame() {
     const { video, settings, compositor } = this;
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+    this.takeFrame();
     // Rotating a phone turns the camera frame; the studio picture follows.
     void this.loadBackground();
-    compositor.capture(video);
+    compositor.capture(this.frame.canvas);
 
     // The picture's place depends only on the settings, never on where the streamer is.
     const useImage = usesPicture(settings.mode) && compositor.hasImage;
@@ -340,10 +363,20 @@ export class VirtualBackgroundEngine {
 
     // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
-    compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
+    compositor.prepare(this.mask, MASK_SIZE, maskBox(this.frame.canvas, this.reach), !useImage);
     compositor.compose(pictures);
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
+  }
+
+  private takeFrame() {
+    const { video, frame } = this;
+    const { canvas } = frame;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    frame.drawImage(video, 0, 0, canvas.width, canvas.height);
   }
 
   /** The top of the head in the camera frame, 0-1, or undefined when nobody is in it. */
@@ -356,7 +389,7 @@ export class VirtualBackgroundEngine {
       if (count >= MASK_SIZE * 0.03) top = y;
     }
     if (top < 0) return undefined;
-    const box = maskBox(this.video, this.reach);
+    const box = maskBox(this.frame.canvas, this.reach);
     return Math.min(1, Math.max(0, (top / MASK_SIZE - box.top) / box.height));
   }
 
@@ -365,7 +398,7 @@ export class VirtualBackgroundEngine {
     const now = performance.now();
     if (now - this.lightCheckedAt < LIGHT_CHECK_MS) return;
     this.lightCheckedAt = now;
-    this.light.drawImage(this.video, 0, 0, LIGHT_SIZE, LIGHT_SIZE);
+    this.light.drawImage(this.frame.canvas, 0, 0, LIGHT_SIZE, LIGHT_SIZE);
     const { data } = this.light.getImageData(0, 0, LIGHT_SIZE, LIGHT_SIZE);
     let sum = 0;
     for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
@@ -374,9 +407,10 @@ export class VirtualBackgroundEngine {
   }
 
   private drawSample() {
-    const { sampler, video } = this;
-    const box = maskBox(video, this.reach);
-    const draw = () => sampler.drawImage(video, box.left * MASK_SIZE, box.top * MASK_SIZE, box.width * MASK_SIZE, box.height * MASK_SIZE);
+    const { sampler } = this;
+    const frame = this.frame.canvas;
+    const box = maskBox(frame, this.reach);
+    const draw = () => sampler.drawImage(frame, box.left * MASK_SIZE, box.top * MASK_SIZE, box.width * MASK_SIZE, box.height * MASK_SIZE);
     sampler.fillStyle = "#000";
     sampler.fillRect(0, 0, MASK_SIZE, MASK_SIZE);
     draw();
@@ -432,7 +466,7 @@ export class VirtualBackgroundEngine {
       never cut off; looking closer waits until the streamer has stayed low. */
   private updateReach() {
     let reach = 1;
-    if (this.video.videoHeight > this.video.videoWidth) {
+    if (this.frame.canvas.height > this.frame.canvas.width) {
       const top = this.findTop();
       const covered = 1 - this.reach;
       // Someone at the very top of what the model sees may continue above it.

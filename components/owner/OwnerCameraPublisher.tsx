@@ -27,7 +27,7 @@ import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settin
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
-import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
+import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
@@ -1004,6 +1004,7 @@ export default function OwnerCameraPublisher({
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
+            {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>
         </header>
@@ -1087,6 +1088,7 @@ export default function OwnerCameraPublisher({
               id="virtual-background-panel"
               settings={background.settings}
               state={background.state}
+              finder={background.finder}
               notice={background.notice}
               hasCustomImage={background.customImage !== null}
               onAir={broadcastIsLive}

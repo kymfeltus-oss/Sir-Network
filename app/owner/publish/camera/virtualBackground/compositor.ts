@@ -230,13 +230,12 @@ export class VirtualBackgroundCompositor {
 
   get hasImage() { return this.imageSize !== null; }
 
-  /** Takes the camera frame to draw. Call it before finding the streamer, which takes long enough for the video to
-      move on: a mask of one frame over the picture of the next lets the real room show beside a moving streamer. */
-  capture(video: HTMLVideoElement) {
+  /** Takes the camera frame to draw: the same still picture the streamer is found in. */
+  capture(frame: HTMLCanvasElement) {
     const gl = this.gl;
-    this.frame = { width: video.videoWidth, height: video.videoHeight };
+    this.frame = { width: frame.width, height: frame.height };
     gl.bindTexture(gl.TEXTURE_2D, this.camera);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
   }
 
   private sizeCanvas() {

@@ -17,6 +17,7 @@ import { useCoinCheckoutReturn } from "./overlay/useCoinCheckoutReturn";
 import { useLiveFeed } from "./overlay/useLiveFeed";
 import StreamerPov from "./StreamerPov";
 import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
+import OfflineWelcome from "./OfflineWelcome";
 import { StreamBackdrop, useStreamOrientation } from "./streamStage";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
@@ -34,9 +35,21 @@ async function errorInfo(response: Response, message: string) {
 /* After a failed status or source lookup, try again soon instead of waiting for the next 30-second refresh. */
 const LOAD_RETRY_MS = 5_000;
 
+/* Descriptions pasted from YouTube can run to thousands of characters: long ones open on request. */
+const LONG_DESCRIPTION = 280;
+function VideoDescription({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_DESCRIPTION;
+  return <>
+    <p className={long && !open ? styles.descriptionClamped : undefined}>{text}</p>
+    {long ? <button className={styles.descriptionToggle} type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? "Show less" : "Show more"}</button> : null}
+  </>;
+}
+
 /* `streamerPovAllowed` is set only by app/live/stream/page.tsx after a server-side owner check; without it
-   `?mode=streamer` shows the regular viewer room. */
-export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAllowed?: boolean }) {
+   `?mode=streamer` shows the regular viewer room. `initialLive` is the live state the page was served with, so the
+   first paint is already the right screen; the status polling below takes over from it. */
+export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { streamerPovAllowed?: boolean; initialLive?: boolean }) {
   const session = useSirSession();
   const owner = canProduce(session.user);
   const router = useRouter();
@@ -246,7 +259,9 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const requestedCatalogId = Number(searchParams.get("catalog"));
   const queryCatalog = Number.isSafeInteger(requestedCatalogId) && requestedCatalogId > 0 ? catalogVideos.find((video) => video.id === requestedCatalogId) : undefined;
   const chosenCatalog = selectedCatalogId ? catalogVideos.find((video) => video.id === selectedCatalogId) : queryCatalog;
-  const catalogVideo = !live ? chosenCatalog ?? catalogVideos.find((video) => video.featured) ?? catalogVideos[0] : undefined;
+  // Off air, a replay link (?catalog=…) opens the replay page; anything else is the offline welcome.
+  const replayRequested = selectedCatalogId !== null || (Number.isSafeInteger(requestedCatalogId) && requestedCatalogId > 0);
+  const catalogVideo = !live && replayRequested ? chosenCatalog ?? catalogVideos.find((video) => video.featured) ?? catalogVideos[0] : undefined;
   const chooseCatalog = (id: number) => {
     setSelectedCatalogId(id); router.replace(`/live/stream?catalog=${encodeURIComponent(String(id))}`, { scroll: false });
     window.requestAnimationFrame(() => heroStageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -303,7 +318,14 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     </main>;
   }
 
-  // Off air: the Live Hub catalog page.
+  if (!replayRequested) {
+    if (state || initialLive === false) return <OfflineWelcome session={session} checkoutReturn={checkoutReturn} />;
+    return <main className={styles.liveStage} id="main">
+      <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>
+    </main>;
+  }
+
+  // Off air: the replay page.
   const player = catalogVideo ? <CatalogVideoPlayer url={catalogVideo.playbackUrl} sourceType={catalogVideo.sourceType} title={catalogVideo.title} soundStart={soundStart} onPlaybackReady={onReplayReady} /> : null;
   const playing = Boolean(catalogVideo?.playbackUrl);
   const statusLabel = catalogVideo ? "CATALOG" : state ? "STANDBY" : loadError ? "UNAVAILABLE" : "CHECKING";
@@ -315,7 +337,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
       <section id="live" className={styles.shell} aria-labelledby="live-title">
         <div className={styles.liveChrome}>
           <Link className={styles.backButton} href="/" aria-label="Back to SIR. NETWORK home">←</Link>
-          <div className={styles.identity}><span className={styles.eyebrow}>SIR. NETWORK / LIVE HUB</span><h1 className={styles.heading} id="live-title">{pageTitle}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{catalogVideo?.description || "Browse the Live Hub catalog while the broadcast is standing by."}</p></div>
+          <div className={styles.identity}><span className={styles.eyebrow}>SIR. NETWORK / LIVE HUB</span><h1 className={styles.heading} id="live-title">{pageTitle}<span className="sir-dot">.</span></h1><p className={styles.copy}>{state?.headliner ? `${state.headliner} · ` : ""}{catalogVideo ? "Off air right now. Enjoy a replay until the next broadcast." : "Browse the Live Hub catalog while the broadcast is standing by."}</p></div>
           <div className={styles.chromeActions}><span className={styles.status} role="status">{statusLabel}</span>{owner ? <Link className={styles.ownerLink} href="/live/stream?mode=streamer">Streamer POV</Link> : null}</div>
         </div>
         {checkoutReturn ? <p className={`${styles.checkoutNotice} ${checkoutReturn.tone === "error" ? styles.checkoutError : ""}`} role="status">{checkoutReturn.message}</p> : null}
@@ -326,7 +348,7 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
               {graphicsNotice}
               {!playing && loadError ? <div className={styles.errorNotice} role="status">{loadError}</div> : null}
             </div>
-            {catalogVideo ? <div className={styles.heroMeta}><div><span className={styles.eyebrow}>{catalogVideo.category}{catalogVideo.durationLabel ? ` · ${catalogVideo.durationLabel}` : ""}</span><h2>{catalogVideo.title}</h2><p>{catalogVideo.description || "A Live Hub selection from SIR. NETWORK."}</p></div><button className="sir-btn sir-btn-lime" type="button" onClick={() => watchNow(catalogVideo.id)}>Watch Now ↗</button></div> : null}
+            {catalogVideo ? <div className={styles.heroMeta}><div><span className={styles.eyebrow}>{catalogVideo.category}{catalogVideo.durationLabel ? ` · ${catalogVideo.durationLabel}` : ""}</span><h2>{catalogVideo.title}</h2><VideoDescription key={catalogVideo.id} text={catalogVideo.description || "A Live Hub selection from SIR. NETWORK."} /></div><button className="sir-btn sir-btn-lime" type="button" onClick={() => watchNow(catalogVideo.id)}>Watch Now ↗</button></div> : null}
           </section>
         </div>
         <section className={styles.hubPrompt} aria-label="Live Hub">

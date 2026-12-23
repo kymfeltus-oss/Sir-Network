@@ -41,3 +41,6 @@ CREATE TABLE IF NOT EXISTS live_audience_visits(session_id TEXT NOT NULL,viewer_
 CREATE INDEX IF NOT EXISTS live_audience_visits_first_seen ON live_audience_visits(first_seen);
 CREATE TABLE IF NOT EXISTS live_audience_peaks(session_id TEXT PRIMARY KEY,peak_viewers INTEGER NOT NULL,peak_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS content_views_daily(kind TEXT NOT NULL,day INTEGER NOT NULL,target_id BIGINT NOT NULL,views BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(kind,day,target_id));
+
+-- "Notify Me When Live" signups (lib/live/alerts.ts creates this on first use).
+CREATE TABLE IF NOT EXISTS live_alert_signups(contact TEXT PRIMARY KEY,channel TEXT NOT NULL CHECK(channel IN ('email','phone')),user_id BIGINT,created BIGINT NOT NULL);

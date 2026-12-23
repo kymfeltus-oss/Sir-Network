@@ -10,7 +10,7 @@
 .wrap { width: 100%; max-width: 1400px; margin: 0 auto; padding: 0 22px calc(78px + env(safe-area-inset-bottom, 0px)); }
 .shell { display: grid; gap: 24px; min-width: 0; }
 .layout, .panel { min-width: 0; }
-.panel { overflow: hidden; background: #121212; border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 25px 80px rgb(0 0 0 / 32%); }
+.panel { overflow: hidden; background: #050505; border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 25px 80px rgb(0 0 0 / 32%); }
 
 .skip { position: fixed; top: 8px; left: 10px; z-index: 100; min-height: 44px; display: flex; align-items: center; padding: 9px 13px; transform: translateY(-160%); background: #000; border: 2px solid var(--citron); color: var(--paper); font-weight: 800; text-decoration: none; }
 .skip:focus { transform: none; }
@@ -20,7 +20,8 @@
 .backButton:hover, .backButton:focus-visible { border-color: var(--citron); color: var(--citron); outline: none; }
 .identity { min-width: 0; }
 .eyebrow { color: var(--citron); font-size: 10px; font-weight: 800; letter-spacing: .19em; text-transform: uppercase; }
-.heading { max-width: 760px; margin: 5px 0 0; overflow: hidden; font-size: clamp(30px, 5vw, 62px); font-weight: 900; line-height: .92; letter-spacing: -.065em; text-overflow: ellipsis; white-space: nowrap; }
+/* Long titles wrap to two lines; the bottom padding keeps descenders (g, y) inside the clipped box. */
+.heading { display: -webkit-box; max-width: 900px; margin: 5px 0 0; padding-bottom: .12em; overflow: hidden; font-size: clamp(28px, 3.6vw, 48px); font-weight: 900; line-height: 1; letter-spacing: -.05em; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .copy { max-width: 65ch; margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .chromeActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 440px; }
 .status, .ownerLink { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 10px; border: 1px solid rgb(255 255 255 / 22%); border-radius: 999px; background: #121212e8; color: var(--paper); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
@@ -76,6 +77,10 @@
 .heroMeta { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 22px 24px 24px; background: #121212; }
 .heroMeta h2 { margin: 7px 0 7px; font-size: clamp(24px, 3vw, 40px); line-height: .95; letter-spacing: -.05em; }
 .heroMeta p { max-width: 68ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.heroMeta .descriptionClamped { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.descriptionToggle { min-height: 44px; padding: 0; border: 0; background: none; color: var(--citron); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.descriptionToggle:hover { text-decoration: underline; }
+.descriptionToggle:focus-visible { outline: 2px solid var(--citron); outline-offset: 3px; }
 .heroMeta :global(.sir-btn) { flex: 0 0 auto; }
 
 .hubPrompt { display: flex; align-items: end; justify-content: space-between; gap: 22px; padding: 24px; border: 1px solid var(--line); background: linear-gradient(135deg, #161616, #0b0b0b); }
@@ -100,7 +105,7 @@
   .chromeActions { grid-column: 2; justify-content: flex-start; max-width: none; }
   .ownerLink { display: none; }
   .status { min-height: 28px; padding: 5px 8px; font-size: 9px; }
-  .heading { max-width: 78vw; font-size: clamp(24px, 8vw, 38px); }
+  .heading { max-width: 78vw; font-size: clamp(22px, 6.4vw, 32px); }
   .copy { margin-top: 5px; font-size: 11px; }
   .heroMeta { display: grid; align-items: start; gap: 14px; padding: 17px 15px 18px; }
   .heroMeta :global(.sir-btn) { width: 100%; justify-content: center; }

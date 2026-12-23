@@ -1,10 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/lib/live/auth";
-import { societyLiveAccess } from "@/lib/live/society-gate";
-import { ensureLiveState } from "@/lib/live/state";
 import LiveRoom from "../LiveRoom";
-import LiveStreamAccessEntry from "../LiveStreamAccessEntry";
+import viewerEntry from "../viewerEntry";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function LiveStreamPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const params = await searchParams;
   const request = new Request("http://sir-network.internal/live/stream", { headers: await headers() });
-  if (params.mode !== "streamer") {
-    const [state, gate] = await Promise.all([ensureLiveState(), societyLiveAccess(request)]);
-    if (state.is_live && !gate.allowed) return <LiveStreamAccessEntry minTierRank={gate.minTierRank} />;
-    return <LiveRoom />;
-  }
+  if (params.mode !== "streamer") return viewerEntry(request);
   const auth = await requireOwner(request);
   if (!auth.ok) redirect("/live/stream");
   return <LiveRoom streamerPovAllowed />;

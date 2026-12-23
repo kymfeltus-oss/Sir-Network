@@ -13,15 +13,17 @@ import {
 import type { OwnerAudioTelemetry } from "@/lib/owner/audio-contracts";
 import DirectCameraViewer from "@/app/live/players/DirectCameraViewer";
 import HlsViewer from "@/app/live/players/HlsViewer";
-import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
+import { hasMotion, type BroadcastMotion } from "@/lib/owner/broadcast-motion";
 import LiveEngagement from "./LiveEngagement";
 import { useLiveMonitor, type LiveMonitor } from "./useLiveMonitor";
 import GoLiveConfirm from "./GoLiveConfirm";
+import ScaledGraphics from "./ScaledGraphics";
 import styles from "./ProductionDashboard.module.css";
 
 type ApiPresetResponse = {
   success: boolean;
   presets?: OwnerGraphicsPreset[];
+  motion?: BroadcastMotion | null;
   preset?: OwnerGraphicsPreset;
   clearedCount?: number;
   error?: string;
@@ -208,25 +210,8 @@ function graphicBuilderLabel(preset: OwnerGraphicsPreset) {
   return metadata.builderKind === "SANCTUARY_VIDEO" ? "Roll-in Video" : formatGraphicsTypeLabel(preset.type);
 }
 
-/** The active graphics, drawn as wide as the window and scaled down to this screen. Their text is sized from the
-    window's width, so drawn straight into the smaller screen it would come out larger than viewers see it. */
-function ScaledGraphics({ graphics, theme }: { graphics: ReturnType<typeof normalizeGraphicsPreset>[]; theme: OwnerGraphicsTheme | null }) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const measure = () => setScale(box.clientWidth / window.innerWidth);
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, []);
-  return <div ref={boxRef} className={styles.overlay}>{scale ? <div style={{ transform: `scale(${scale})`, width: `${100 / scale}%`, height: `${100 / scale}%` }}><GraphicsRenderer graphics={graphics} theme={theme} /></div> : null}</div>;
-}
-
 /** What viewers see: the live picture with the active graphics over it. */
-function ProgramScreen({ monitor, activePresets, theme }: { monitor: LiveMonitor; activePresets: OwnerGraphicsPreset[]; theme: OwnerGraphicsTheme | null }) {
+function ProgramScreen({ monitor, activePresets, theme, motion }: { monitor: LiveMonitor; activePresets: OwnerGraphicsPreset[]; theme: OwnerGraphicsTheme | null; motion: BroadcastMotion | null }) {
   const graphics = activePresets.map(normalizeGraphicsPreset);
   const feed = !monitor.live ? null
     : monitor.cameraChannel ? <DirectCameraViewer channel={monitor.cameraChannel} framed={false} immersive />
@@ -235,8 +220,8 @@ function ProgramScreen({ monitor, activePresets, theme }: { monitor: LiveMonitor
     <div className={styles.program} data-live={monitor.live}>
       {/* Picture only: inert keeps the player's own unmute button from echoing the show into the host's microphone. */}
       {feed ? <div className={styles.feed} inert aria-label="Live picture">{feed}</div> : null}
-      {feed || graphics.length ? null : <p className={styles.empty}>{monitor.live ? "Waiting for video" : "Off air. No live graphics."}</p>}
-      <ScaledGraphics graphics={graphics} theme={theme} />
+      {feed || graphics.length || hasMotion(motion) ? null : <p className={styles.empty}>{monitor.live ? "Waiting for video" : "Off air. No live graphics."}</p>}
+      <ScaledGraphics graphics={graphics} theme={theme} motion={motion} />
       <div className={styles.safe} aria-hidden="true" />
     </div>
   );
@@ -444,6 +429,7 @@ function GraphicsPanel({ presets, loading, runtimeTimers, now, mutatingId, clear
 export default function ProductionCockpitClient({ children }: { children?: ReactNode }) {
   const { monitor, loaded: monitorLoaded, error: monitorError, refresh: refreshMonitor, changeGoal } = useLiveMonitor();
   const [presets, setPresets] = useState<OwnerGraphicsPreset[]>([]);
+  const [motion, setMotion] = useState<BroadcastMotion | null>(null);
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [runtimeTimers, setRuntimeTimers] = useState<Record<string, RuntimeTimer>>({});
   const [now, setNow] = useState(() => Date.now());
@@ -543,6 +529,7 @@ export default function ProductionCockpitClient({ children }: { children?: React
       }
 
       setPresets(sortPresets(presetJson.presets ?? []));
+      setMotion(presetJson.motion ?? null);
       setGraphicsTheme(themeJson.theme ?? null);
       setSystemSynced(true);
       setSyncError(null);
@@ -674,6 +661,7 @@ export default function ProductionCockpitClient({ children }: { children?: React
       }
 
       setPresets((current) => current.map((preset) => ({ ...preset, is_active_on_stream: false })));
+      setMotion(null);
       setRuntimeTimers({});
       autoClearedIds.current.clear();
       setGraphicsSuccess(`Emergency clear complete. ${json.clearedCount ?? 0} graphic(s) removed.`);
@@ -813,7 +801,7 @@ export default function ProductionCockpitClient({ children }: { children?: React
         <section className={styles.card} aria-labelledby="program-title">
           <div className={styles.cardHead}><h3 id="program-title">Program Return · 16:9</h3></div>
           <div className={styles.programBody}>
-            <ProgramScreen monitor={monitor} activePresets={activeGraphics} theme={graphicsTheme} />
+            <ProgramScreen monitor={monitor} activePresets={activeGraphics} theme={graphicsTheme} motion={motion} />
             <StreamControls
               monitor={monitor}
               unknown={Boolean(monitorError)}

@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { dbAll, dbGet, dbRun } from "@/lib/db";
+import { dbAll, dbBool, dbGet, dbRun } from "@/lib/db";
 import { requireOwner, ownerResponse } from "@/lib/live/auth";
+import { clearMotion, readMotion } from "@/lib/live/motion";
 import { loadProductionConfig, saveGraphicPreset, setGraphicActive } from "@/lib/live/production";
 import {
   cleanGraphicsText, decodeGraphicsPresetMetadata, encodeGraphicsPresetMetadata, graphicsBuilderKindToPresetType,
   cleanGraphicsImageUrl, cleanGraphicsMediaUrl,
   normalizeDurationSeconds, normalizeGraphicsBuilderKind, normalizeGraphicLayoutMode, normalizeGraphicPositionAnchor,
-  normalizeGraphicPercent, normalizeGraphicZIndex, type OwnerGraphicsPreset, type OwnerGraphicsPresetMetadata,
+  normalizeGraphicPercent, normalizeGraphicsPreset, normalizeGraphicZIndex, type OwnerGraphicsPreset, type OwnerGraphicsPresetMetadata,
 } from "@/lib/owner/graphics-data-plane";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ function metadata(body: Record<string, unknown>, existing?: OwnerGraphicsPreset)
 
 export async function GET(request: Request) {
   const auth = await requireOwner(request); if (!auth.ok) return ownerResponse(auth);
-  try { const config = await loadProductionConfig(); return NextResponse.json({ success: true, presets: config.graphics.presets.map((row) => publicPreset(row as Record<string, unknown>)) }, { headers: { "Cache-Control": "no-store" } }); }
+  try { const config = await loadProductionConfig(); const motion = await readMotion(config.graphics.presets.map(normalizeGraphicsPreset)).catch(() => null); return NextResponse.json({ success: true, motion, presets: config.graphics.presets.map((row) => publicPreset(row as Record<string, unknown>)) }, { headers: { "Cache-Control": "no-store" } }); }
   catch { return NextResponse.json({ success: false, error: "Graphics presets are unavailable." }, { status: 503 }); }
 }
 
@@ -55,6 +56,6 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const auth = await requireOwner(request); if (!auth.ok) return ownerResponse(auth);
   const body = await request.json().catch(() => ({})) as { id?: unknown };
-  try { if (typeof body.id === "string" && body.id.trim()) { await dbRun("DELETE FROM owner_graphics_presets WHERE id=?", [body.id.trim()]); return NextResponse.json({ success: true, clearedCount: 1 }); } const result = await dbRun("UPDATE owner_graphics_presets SET is_active_on_stream=?,updated_by=? WHERE is_active_on_stream=?", [0, auth.user.email, 1]); return NextResponse.json({ success: true, clearedCount: Number((result as { count?: number })?.count ?? 0) }); }
+  try { if (typeof body.id === "string" && body.id.trim()) { await dbRun("DELETE FROM owner_graphics_presets WHERE id=?", [body.id.trim()]); return NextResponse.json({ success: true, clearedCount: 1 }); } const result = await dbRun("UPDATE owner_graphics_presets SET is_active_on_stream=?,updated_by=? WHERE is_active_on_stream=?", [dbBool(false), auth.user.email, dbBool(true)]); await clearMotion(auth.user.email); return NextResponse.json({ success: true, clearedCount: Number((result as { count?: number })?.count ?? 0) }); }
   catch { return NextResponse.json({ success: false, error: "Unable to clear graphics." }, { status: 400 }); }
 }

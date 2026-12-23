@@ -34,8 +34,6 @@
 /* The whole picture as it is sent: an upright phone is not cropped here. The player's own buttons do nothing. */
 .feed video, .program .feed video { object-fit: contain; }
 .feed button { display: none; }
-.overlay { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
-.overlay > div { position: relative; transform-origin: 0 0; }
 .empty { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; padding: 12px; color: #e8edf7; font-size: clamp(15px, 1.5vw, 20px); text-align: center; }
 .safe { position: absolute; inset: 5%; z-index: 5; border: 1px dashed rgb(255 255 255 / 45%); pointer-events: none; }
 .program[data-live='true'] .safe { border-color: rgb(255 255 255 / 20%); }

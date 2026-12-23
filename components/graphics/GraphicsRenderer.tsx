@@ -5,11 +5,15 @@ import {
   type GraphicsRenderModel,
   type OwnerGraphicsTheme,
 } from "@/lib/owner/graphics-data-plane";
+import type { BroadcastMotion as Motion } from "@/lib/owner/broadcast-motion";
+import BroadcastMotion from "./BroadcastMotion";
 import styles from "./GraphicsRenderer.module.css";
 
 type GraphicsRendererProps = {
   graphics: GraphicsRenderModel[];
   theme?: OwnerGraphicsTheme | null;
+  /** Timer, rotation loop, stingers and co-host, drawn over the graphics. */
+  motion?: Motion | null;
   className?: string;
   interactive?: boolean;
   showInactive?: boolean;
@@ -143,6 +147,7 @@ function PromptCard({ graphic }: { graphic: GraphicsRenderModel }) {
 export default function GraphicsRenderer({
   graphics,
   theme,
+  motion = null,
   className = "",
   interactive = false,
   showInactive = false,
@@ -159,7 +164,7 @@ export default function GraphicsRenderer({
   return (
     <div
       className={`${styles.root} ${interactive ? styles.interactive : ""} ${phoneCompact ? styles.phoneCompact : ""} ${className}`}
-      aria-label={visibleGraphics.length ? "Active broadcast graphics" : undefined}
+      aria-label={visibleGraphics.length || motion ? "Active broadcast graphics" : undefined}
     >
       {visibleGraphics.map((graphic) => graphic.layoutMode === "prompt_card" ? <PromptCard key={graphic.id} graphic={graphic} /> : (
         <Graphic
@@ -174,6 +179,7 @@ export default function GraphicsRenderer({
           onPointerCancel={onGraphicPointerCancel}
         />
       ))}
+      {motion ? <BroadcastMotion motion={motion} active={visibleGraphics} phone={phoneCompact} renderGraphic={(graphic) => <Graphic graphic={graphic} theme={normalizedTheme} mediaControls={false} interactive={false} />} /> : null}
     </div>
   );
 }

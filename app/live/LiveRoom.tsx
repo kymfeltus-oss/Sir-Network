@@ -21,13 +21,14 @@ import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
 import OfflineWelcome from "./OfflineWelcome";
 import { StreamBackdrop, useStreamOrientation } from "./streamStage";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
+import { hasMotion, type BroadcastMotion } from "../../lib/owner/broadcast-motion";
 import { DEFAULT_PHONE_VIEW, isPhoneView, type PhoneView } from "../../lib/live/phone-view";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string; locked?: boolean; code?: string; minTierRank?: number; requiredTier?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
-type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null; phoneView?: unknown };
+type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null; motion?: BroadcastMotion | null; phoneView?: unknown };
 
 async function errorInfo(response: Response, message: string) {
   const body = await response.json().catch(() => ({})) as { error?: string; detail?: string; code?: string; minTierRank?: number };
@@ -68,6 +69,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const [loadError, setLoadError] = useState("");
   const [graphics, setGraphics] = useState<GraphicsRenderModel[]>([]);
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
+  const [motion, setMotion] = useState<BroadcastMotion | null>(null);
   const [phoneView, setPhoneView] = useState<PhoneView>(DEFAULT_PHONE_VIEW);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
   const [guests, setGuests] = useState<LiveGuestParticipant[]>([]);
@@ -104,12 +106,12 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
     setState(next);
     if (next.locked && next.code === "SOCIETY_REQUIRED") {
       setLocked({ minTierRank: next.minTierRank ?? 1 });
-      setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+      setGraphics([]); setGraphicsTheme(null); setMotion(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
       return;
     }
     setLocked(null);
     if (!next.isLive) {
-      setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+      setGraphics([]); setGraphicsTheme(null); setMotion(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
       return;
     }
     const [production, source] = await Promise.allSettled([
@@ -140,6 +142,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
     // Graphics are secondary: a failed read hides them rather than keeping ones that may have been taken off air.
     setGraphics(production.status === "fulfilled" ? production.value.graphics ?? [] : []);
     setGraphicsTheme(production.status === "fulfilled" ? production.value.theme ?? null : null);
+    setMotion(production.status === "fulfilled" ? production.value.motion ?? null : null);
     // A failed read keeps the current view, so the picture does not jump.
     if (production.status === "fulfilled" && isPhoneView(production.value.phoneView)) setPhoneView(production.value.phoneView);
     if (source.status === "fulfilled") {
@@ -192,7 +195,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   useEffect(() => {
     if (!feedState.locked) return;
     setLocked({ minTierRank: feedState.locked.minTierRank });
-    setGraphics([]); setGraphicsTheme(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+    setGraphics([]); setGraphicsTheme(null); setMotion(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
   }, [feedState.locked]);
   useEffect(() => {
     // The live session ended (or failed) while status still said live: re-read status now so the video, ON AIR badge
@@ -294,7 +297,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const onReplayReady = useReplayView(catalogVideoId);
   // After every hook: the lock can change while the room is open, and React crashes if that changes the hook count.
   if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
-  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} phoneView={phoneView} onExit={() => router.replace("/live")} />;
+  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} motion={motion} phoneView={phoneView} onExit={() => router.replace("/live")} />;
 
   // Inside the tap, which is what lets the browser play sound on every video.
   const turnSoundOn = () => {
@@ -327,7 +330,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
       </div>
-      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact className={split ? `${styles.hostGraphics} ${guests.length === 2 ? styles.twoGuests : ""}` : orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
+      {graphics.length || hasMotion(motion) ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} motion={motion} phoneCompact className={split ? `${styles.hostGraphics} ${guests.length === 2 ? styles.twoGuests : ""}` : orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
     </>;
     return <div className={styles.liveRoom}>

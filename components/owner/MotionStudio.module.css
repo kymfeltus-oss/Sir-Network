@@ -1,0 +1,37 @@
+.sections { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid rgb(201 162 74 / 32%); }
+.sections button { min-height: 46px; padding: 0 18px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #cfc7b4; font-weight: 700; }
+.sections button[aria-pressed="true"] { border-bottom-color: #d6e24a; color: #fff; }
+.sections small { margin-left: 8px; color: #d6e24a; font-size: 13px; }
+
+.columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; }
+.side { display: grid; gap: 12px; min-width: 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.note { color: #b5ad9b; font-size: 14px; }
+
+.preview { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid rgb(201 162 74 / 45%); border-radius: 6px; background: linear-gradient(150deg, #2b2620, #12100c 55%, #1f1a12); }
+
+.choice, .ideas { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice button, .ideas button { flex: 1; min-height: 44px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 20%); border-radius: 6px; background: #0f0d08; color: #f4efe3; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.choice button[aria-pressed="true"], .stingers button[aria-pressed="true"] { border-color: #d6e24a; background: #1c1e0b; }
+
+.check { display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 44px; cursor: pointer; }
+.check input { flex: none; width: 21px; min-height: 21px; height: 21px; padding: 0; accent-color: #d6e24a; }
+.check span { min-width: 0; overflow-wrap: anywhere; }
+.check small { display: block; color: #b5ad9b; font-size: 13px; }
+
+.picks { display: grid; max-height: 380px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.picks li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgb(255 255 255 / 9%); }
+.picks li > div { display: flex; flex: none; }
+.picks button { display: grid; width: 44px; height: 44px; place-items: center; border: 0; background: transparent; color: #f3dfa9; }
+
+.stingers { display: grid; gap: 8px; }
+.stingers button { display: grid; gap: 2px; padding: 11px 13px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 6px; background: #0f0d08; color: #cfc7b4; text-align: left; font-size: 14px; }
+.stingers b { color: #f3dfa9; font-size: 15px; }
+
+.buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.upload { position: relative; cursor: pointer; }
+.upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.upload:focus-within { outline: 2px solid #d6e24a; outline-offset: 2px; }
+
+@media (max-width: 860px) { .columns { grid-template-columns: minmax(0, 1fr); } .side { order: -1; } }
+@media (max-width: 520px) { .sections button { flex: 1; padding: 0 6px; font-size: 14px; } .buttons > button { flex: 1; } }

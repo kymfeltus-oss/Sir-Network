@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PromptWriterError, promptWriter, type PromptDraft } from "@/lib/ai/prompt-answers";
 import { databaseMode, dbAll, dbGet, dbRun, dbTransaction, ensureDatabaseSchema } from "@/lib/db";
 import { readOwnerChat } from "@/lib/live/chat";
+import { onReactorAired, onReactorQuestion } from "@/lib/live/motion";
 import { saveGraphicPreset } from "@/lib/live/production";
 import { getActiveLiveSession } from "@/lib/live/session";
 import { ensureLiveState } from "@/lib/live/state";
@@ -123,7 +124,9 @@ export async function queueChatMessage(messageId: unknown, actor: string) {
   await ensureReactorTables();
   const message = Number.isSafeInteger(messageId) ? (await readOwnerChat()).find((entry) => entry.id === messageId && !entry.hidden) : undefined;
   if (!message) throw new ReactorError("That message is no longer in chat.", 404);
-  return insertItem(message.id, message.author, message.body, actor);
+  const id = await insertItem(message.id, message.author, message.body, actor);
+  await onReactorQuestion();
+  return id;
 }
 
 /** Adds a question the owner typed, for preparing before a show or reading one out from elsewhere. */
@@ -212,6 +215,7 @@ export async function airReactorItem(input: { id?: unknown; answer?: unknown; sp
     await dbRun("UPDATE prompt_reactor_items SET graphic_id=? WHERE id=?", [graphic.id, item.id]);
     await log(item, "aired", actor, answer, sponsor);
   });
+  await onReactorAired();
 }
 
 /** Takes the card off screen. */

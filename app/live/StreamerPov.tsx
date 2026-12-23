@@ -14,6 +14,7 @@ import styles from './StreamerPov.module.css';
 import frameStyles from './StreamFrame.module.css';
 import { StreamBackdrop, useStreamOrientation } from './streamStage';
 import GraphicsRenderer from '../../components/graphics/GraphicsRenderer';
+import { hasMotion, type BroadcastMotion } from '../../lib/owner/broadcast-motion';
 import type { PhoneView } from '../../lib/live/phone-view';
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from '../../lib/owner/graphics-data-plane';
 
@@ -24,13 +25,14 @@ type StreamerPovProps = {
   viewerCount: number | null;
   graphics: GraphicsRenderModel[];
   graphicsTheme: OwnerGraphicsTheme | null;
+  motion: BroadcastMotion | null;
   phoneView: PhoneView;
   onExit: () => void;
 };
 
 /* The owner's view of the live room: the broadcast full screen, with the same gift and reaction animations, chat
    overlay, action rail and gift drawer as the viewer room (and the camera publisher). */
-export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCount, graphics, graphicsTheme, phoneView, onExit }: StreamerPovProps) {
+export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCount, graphics, graphicsTheme, motion, phoneView, onExit }: StreamerPovProps) {
   const { feed, loaded, error: feedError, refresh } = useLiveFeed(live);
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,7 +80,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
       <div className={frameStyles.video}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
       <div className={styles.videoShade} aria-hidden="true" />
     </div>
-    {live && graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact /> : null}
+    {live && (graphics.length || hasMotion(motion)) ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} motion={motion} phoneCompact /> : null}
     {live ? <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
 
     <header className={styles.topBar}>

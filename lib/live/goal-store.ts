@@ -1,5 +1,6 @@
 import { dbGet, dbRun, type DbRow } from "@/lib/db";
-import { CENTS_PER_COIN, EMPTY_LIVE_GAME, GOAL_TARGET_MAX_CENTS, GOAL_TARGET_MIN_CENTS, GOAL_TITLE_MAX, MAX_LIKES_PER_BATCH, normalizeLiveGame, type LiveGame } from "@/lib/live/goal";
+import { CENTS_PER_COIN, EMPTY_LIVE_GAME, GOAL_MILESTONES, GOAL_TARGET_MAX_CENTS, GOAL_TARGET_MIN_CENTS, GOAL_TITLE_MAX, MAX_LIKES_PER_BATCH, normalizeLiveGame, type LiveGame } from "@/lib/live/goal";
+import { onGiftMilestone } from "@/lib/live/motion";
 import { getActiveLiveSession, LiveSessionError, publishLiveEvent } from "@/lib/live/session";
 
 /* The gift goal, gifter spotlight and like counter of a broadcast, kept on its live_sessions row. Rows are read with
@@ -43,8 +44,12 @@ export async function countGiftTowardGoal(sessionId: string, broadcastId: number
     const cents = gift.coinsTotal * CENTS_PER_COIN;
     const total = await dbGet<{ coins: number | string }>("SELECT COALESCE(SUM(coins_total),0) AS coins FROM live_gift_events WHERE broadcast_id=? AND sender_user_id=?", [broadcastId, gift.senderId]);
     const senderCents = Number(total?.coins || 0) * CENTS_PER_COIN;
-    await dbRun("UPDATE live_sessions SET goal_current_cents=goal_current_cents+CASE WHEN goal_target_cents>0 THEN ? ELSE 0 END,latest_gifter_name=?,latest_gift_cents=? WHERE id=?", [cents, gift.sender, cents, sessionId]);
+    const counted = await dbGet<DbRow>("UPDATE live_sessions SET goal_current_cents=goal_current_cents+CASE WHEN goal_target_cents>0 THEN ? ELSE 0 END,latest_gifter_name=?,latest_gift_cents=? WHERE id=? RETURNING goal_title,goal_target_cents,goal_current_cents", [cents, gift.sender, cents, sessionId]);
     await dbRun("UPDATE live_sessions SET top_gifter_name=?,top_gifter_cents=? WHERE id=? AND top_gifter_cents<?", [gift.sender, senderCents, sessionId, senderCents]);
+    // Read from this gift's own update, so of two gifts at once only the one that crossed a mark celebrates it.
+    const raised = Number(counted?.goal_current_cents), target = Number(counted?.goal_target_cents);
+    const percent = target > 0 ? [...GOAL_MILESTONES].reverse().find((mark) => raised * 100 >= target * mark && (raised - cents) * 100 < target * mark) : undefined;
+    if (percent) await onGiftMilestone(percent, String(counted?.goal_title || "Community gift goal"), gift.sender);
   } catch (error) {
     console.error("[live goal] a gift was not counted toward the goal:", error instanceof Error ? error.message : error);
   }

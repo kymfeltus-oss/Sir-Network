@@ -1,43 +1,73 @@
 'use client';
 
-import { ChartNoAxesColumn, ChevronDown, CirclePlay, Compass, Crosshair, House, Image as ImageIcon, Layers, Link2, LogOut, Menu, Radio, Settings, Timer, Video, type LucideIcon } from 'lucide-react';
+import { Bot, ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Layers, LogOut, Menu, Plus, Radio, Settings, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import LogoutButton from '../_sir/LogoutButton';
 import styles from './AdminSideMenu.module.css';
 
-type ToolLink = { id: string; href: string; label: string; icon: LucideIcon; productionOnly?: true };
+/** `id` marks the page a link belongs to. Links into a section of a page have none: the page itself is what is current. */
+type MenuLink = { id?: string; href: string; label: string; icon: LucideIcon; button?: true };
+type MenuGroup = { id: string; label: string; icon: LucideIcon; links: MenuLink[]; more?: { label: string; links: MenuLink[] } };
 
-/** Connections opens the restream destinations on the broadcast page; Streams opens the live room. */
-const TOOL_LINKS: ToolLink[] = [
-  { id: 'analytics', href: '/analytics', label: 'Analytics', icon: ChartNoAxesColumn },
-  { id: 'cockpit', href: '/owner/cockpit', label: 'Cockpit', icon: Crosshair },
-  { id: 'graphics', href: '/owner/graphics', label: 'Graphics', icon: ImageIcon },
-  { id: 'broadcast', href: '/owner/control', label: 'Broadcast', icon: Radio },
-  { id: 'connections', href: '/owner/control#restream-destinations', label: 'Connections', icon: Link2 },
-  { id: 'countdown', href: '/owner/countdown', label: 'Countdown', icon: Timer, productionOnly: true },
-  { id: 'background', href: '/owner/background', label: 'Backgrounds', icon: Layers },
-  { id: 'camera', href: '/owner/publish/camera', label: 'Cameras', icon: Video },
-  { id: 'streams', href: '/live', label: 'Streams', icon: Radio },
+const GROUPS: MenuGroup[] = [
+  {
+    id: 'admin', label: 'Admin', icon: Settings, links: [
+      { id: 'videos', href: '/admin', label: 'Live Hub Videos', icon: SquarePlay },
+      { href: '/admin?add=video', label: 'Add Video', icon: Plus, button: true },
+      { href: '/admin/overview#discover-polls', label: 'Discover Polls', icon: Vote },
+      { href: '/admin/overview#reports', label: 'Reports & Audit Logs', icon: FileText },
+      { href: '/owner/cockpit#community-automation', label: 'Community Automation', icon: Bot },
+    ],
+  },
+  {
+    id: 'production', label: 'Production Dashboard', icon: Radio, links: [
+      { id: 'cockpit', href: '/owner/cockpit', label: 'Live Production', icon: Radio },
+      { href: '/owner/cockpit#live-operations', label: 'Live Operations', icon: Settings },
+      { id: 'broadcast', href: '/owner/control', label: 'Broadcast Manager', icon: Video },
+      { id: 'graphics', href: '/owner/graphics', label: 'Graphics Studio', icon: ImageIcon },
+    ],
+    more: {
+      label: 'Studio Setup', links: [
+        { id: 'background', href: '/owner/background', label: 'Backgrounds', icon: Layers },
+        { id: 'camera', href: '/owner/publish/camera', label: 'Cameras', icon: SlidersHorizontal },
+        { id: 'countdown', href: '/owner/countdown', label: 'Countdown', icon: Timer },
+      ],
+    },
+  },
+  {
+    id: 'analytics-group', label: 'Analytics & Revenue', icon: ChartNoAxesColumn, links: [
+      { href: '/analytics#analytics-sponsor', label: 'Audience & Engagement', icon: UsersRound },
+      { href: '/owner/cockpit#earnings', label: 'Revenue & Earnings', icon: Coins },
+      { id: 'analytics', href: '/analytics', label: 'Sponsor & Investor Reports', icon: Handshake },
+    ],
+  },
 ];
 
-/** The left menu of the admin workspace and, with `production`, of the production pages. Those have no site header, so
-    their menu also leads back to the site. */
-export default function AdminSideMenu({ active, production = false, signedIn = true }: { active: string; production?: boolean; signedIn?: boolean }) {
+/** The left menu of every admin and production page. */
+export default function AdminSideMenu({ active, signedIn = true }: { active: string; signedIn?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(true);
-  const current = (id: string) => active === id ? 'page' as const : undefined;
-  return <aside className={`${styles.side} ${production ? styles.production : ''}`}>
-    <button className={styles.menuToggle} type="button" aria-expanded={menuOpen} aria-controls="admin-menu" onClick={() => setMenuOpen(open => !open)}><Menu aria-hidden="true" />{production ? 'Production menu' : 'Admin menu'}<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
+  const [closed, setClosed] = useState<string[]>([]);
+  const toggle = (id: string) => setClosed(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+  const link = ({ id, href, label, icon: Icon, button }: MenuLink) => <Link key={href} className={button ? styles.add : undefined} href={href} aria-current={id && id === active ? 'page' : undefined} onClick={() => setMenuOpen(false)}><Icon aria-hidden="true" />{label}</Link>;
+
+  return <aside className={styles.side}>
+    <button className={styles.menuToggle} type="button" aria-expanded={menuOpen} aria-controls="admin-menu" onClick={() => setMenuOpen(open => !open)}><Menu aria-hidden="true" />Admin menu<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
     <nav className={styles.sideNav} id="admin-menu" aria-label="Admin and production" data-open={menuOpen}>
-      {production ? <Link href="/"><Compass aria-hidden="true" />Discover</Link> : null}
-      <Link href="/admin/overview" aria-current={current('overview')}><House aria-hidden="true" />Overview</Link>
-      <div className={styles.group}>
-        <button type="button" aria-expanded={adminOpen} aria-controls="admin-group" onClick={() => setAdminOpen(open => !open)}><Settings aria-hidden="true" />Admin<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
-        <div id="admin-group" hidden={!adminOpen}><Link className={styles.child} href="/admin" aria-current={current('videos')}><CirclePlay aria-hidden="true" />Live Hub Videos</Link></div>
-      </div>
-      {TOOL_LINKS.filter(item => production || !item.productionOnly).map(({ id, href, label, icon: Icon }) => <Link key={id} href={href} aria-current={current(id)}><Icon aria-hidden="true" />{label}</Link>)}
-      {signedIn ? <div className={styles.logout}><LogOut aria-hidden="true" /><LogoutButton /></div> : null}
+      {link({ href: '/', label: 'Discover', icon: CirclePlay })}
+      {link({ id: 'overview', href: '/admin/overview', label: 'Overview', icon: House })}
+      {GROUPS.map(({ id, label, icon: Icon, links, more }) => {
+        const open = !closed.includes(id);
+        return <div key={id} className={styles.group} data-group={id}>
+          <button type="button" aria-expanded={open} aria-controls={`menu-${id}`} onClick={() => toggle(id)}><Icon aria-hidden="true" />{label}<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
+          <div className={styles.links} id={`menu-${id}`} hidden={!open}>
+            {links.map(link)}
+            {more ? <div role="group" aria-label={more.label}><p className={styles.subheading} aria-hidden="true">{more.label}</p>{more.links.map(link)}</div> : null}
+          </div>
+        </div>;
+      })}
+      <div className={styles.group}>{link({ href: '/live', label: 'View Live Room', icon: ExternalLink })}</div>
+      {signedIn ? <div className={`${styles.group} ${styles.logout}`}><LogOut aria-hidden="true" /><LogoutButton /></div> : null}
     </nav>
   </aside>;
 }

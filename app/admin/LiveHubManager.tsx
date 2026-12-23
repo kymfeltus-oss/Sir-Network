@@ -2,6 +2,7 @@
 
 import { Archive, ArchiveRestore, ArrowRightLeft, Ellipsis, ExternalLink, Eye, EyeOff, Pencil, Play, Plus, RefreshCw, Search, Star, StarOff, Trash2, X, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import CatalogVideoPlayer from '../live/CatalogVideoPlayer';
 import { adminCatalogMediaUrl } from '@/lib/live/catalog-media-url';
@@ -77,8 +78,10 @@ function VideoRow({ video, selected, busy, actions, onSelect }: { video: Catalog
   </li>;
 }
 
-/** The Live Hub video manager: what plays when no broadcast is on, the whole library, and the add/edit panel. */
-export default function LiveHubManager() {
+/** The Live Hub video manager: what plays when no broadcast is on, the whole library, and the add/edit panel.
+    `adding` opens the form for a new video. */
+export default function LiveHubManager({ adding = false }: { adding?: boolean }) {
+  const router = useRouter();
   const [items, setItems] = useState<CatalogVideo[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -130,6 +133,14 @@ export default function LiveHubManager() {
       panelRef.current?.querySelector<HTMLInputElement>('form input:not([type=file])')?.focus({ preventScroll: true });
     });
   };
+  const openPanelRef = useRef(openPanel);
+  useEffect(() => { openPanelRef.current = openPanel; });
+  useEffect(() => {
+    if (!adding) return;
+    openPanelRef.current(null);
+    // Back to the plain address, so choosing Add Video again opens a fresh form again.
+    router.replace('/admin', { scroll: false });
+  }, [adding, router]);
 
   const change = async (video: CatalogVideo, changes: Partial<CatalogVideo>, done: string) => {
     setBusyId(video.id); setNotice(null);

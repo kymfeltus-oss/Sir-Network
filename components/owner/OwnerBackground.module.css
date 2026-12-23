@@ -5,6 +5,17 @@
   margin-top: 0.5rem;
 }
 
+/* The settings keep to their column: long choices in them would otherwise widen it past the page. */
+.workspace > *,
+.workspace select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workspace section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .stage {
   min-width: 0;
   padding: 0.5rem;
@@ -142,7 +153,8 @@
 
   .stage {
     position: sticky;
-    top: 0;
+    /* Below the header, which stays in view too. */
+    top: calc(62px + env(safe-area-inset-top, 0px));
     z-index: 5;
   }
 

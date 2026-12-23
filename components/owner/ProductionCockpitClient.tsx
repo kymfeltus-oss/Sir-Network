@@ -1,30 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Database,
-  Loader2,
-  Lock,
-  MonitorDot,
-  Play,
-  Radio,
-  RefreshCw,
-  Square,
-  Timer,
-} from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, Clapperboard, Clock, Database, ExternalLink, Info, Loader2, Play, Radio, RefreshCw, Square, TriangleAlert, UserRound } from "lucide-react";
 import {
   decodeGraphicsPresetMetadata,
   formatGraphicsTypeLabel,
   normalizeGraphicsPreset,
   type OwnerGraphicsPreset,
   type OwnerGraphicsTheme,
-  OWNER_GRAPHICS_EVENT_ID,
 } from "@/lib/owner/graphics-data-plane";
 import type { OwnerAudioTelemetry } from "@/lib/owner/audio-contracts";
-import OwnerProductionSideMenu from "@/components/owner/OwnerProductionSideMenu";
+import DirectCameraViewer from "@/app/live/players/DirectCameraViewer";
+import HlsViewer from "@/app/live/players/HlsViewer";
 import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
+import LiveEngagement from "./LiveEngagement";
+import { useLiveMonitor, type LiveMonitor } from "./useLiveMonitor";
+import styles from "./ProductionDashboard.module.css";
 
 type ApiPresetResponse = {
   success: boolean;
@@ -53,17 +45,12 @@ type BroadcastResponse = {
   error?: string;
 };
 
-type DestinationKey = "youtube" | "facebook" | "twitch";
-
-type RestreamDestinations = Record<DestinationKey, boolean>;
-
 type ShowSetupResponse = {
   ok?: boolean;
   state?: {
     showTitle?: string;
     presenterName?: string;
     targetDateTime?: string;
-    restreamDestinations?: Partial<RestreamDestinations>;
   };
   message?: string;
   error?: string;
@@ -76,13 +63,7 @@ type AudioMixStateResponse = {
   error?: string;
 };
 
-const DEFAULT_RESTREAM_DESTINATIONS: RestreamDestinations = {
-  youtube: false,
-  facebook: false,
-  twitch: false,
-};
-
-const DB_STEPS = [0, -6, -12, -18, -24, -30, -36, -42, -48, -54, -60];
+const DB_STEPS = [0, -12, -24, -36, -48, -60];
 
 function sortPresets(presets: OwnerGraphicsPreset[]) {
   return [...presets].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -120,14 +101,13 @@ function secondsUntilTarget(targetIso: string | null, nowMs: number) {
 }
 
 function formatCockpitEventDate(targetIso: string | null) {
-  if (!targetIso) return "Countdown schedule not loaded";
+  if (!targetIso) return "Not scheduled";
   const date = new Date(targetIso);
-  if (Number.isNaN(date.getTime())) return "Countdown schedule unavailable";
+  if (Number.isNaN(date.getTime())) return "Schedule unavailable";
 
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Chicago",
-    weekday: "long",
-    month: "long",
+    month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
@@ -157,257 +137,66 @@ function formatDuration(totalSeconds: number) {
   return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 }
 
-function getTypeAccent(type: OwnerGraphicsPreset["type"]) {
-  if (type === "SCRIPTURE") return "border-amber-300/50 text-amber-200";
-  if (type === "OFFERING") return "border-lime-300/50 text-lime-200";
-  if (type === "TICKER") return "border-orange-300/50 text-orange-200";
-  if (type === "SLATE") return "border-violet-300/50 text-violet-200";
-  return "border-sky-300/50 text-sky-200";
-}
+const METER_SEGMENTS = 20;
+const CONFIRM_STOP_MS = 6_000;
 
-function CockpitPanel({
-  title,
-  children,
-  className = "",
-}: {
-  title?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
+function Meter({ label, levelDb }: { label: string; levelDb: number | null }) {
+  const lit = levelDb == null ? 0 : Math.max(0, Math.min(METER_SEGMENTS, Math.round(((60 + levelDb) / 60) * METER_SEGMENTS)));
   return (
-    <section
-      className={`min-h-0 overflow-hidden rounded-[6px] border border-white/10 bg-[#050814]/94 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_0_28px_rgba(0,168,255,0.08)] ${className}`}
-    >
-      {title ? (
-        <div className="border-b border-white/10 px-2 py-1.5 font-ui text-[0.58rem] font-bold uppercase tracking-[0.1em] text-white/72 sm:text-[0.64rem]">
-          {title}
-        </div>
-      ) : null}
-      {children}
-    </section>
-  );
-}
-
-function MeterRail({ levelDb, side }: { levelDb: number | null; side: "left" | "right" }) {
-  const activeSegments = levelDb == null ? 0 : Math.max(0, Math.min(20, Math.round(((60 + levelDb) / 60) * 20)));
-
-  return (
-    <div className="grid grid-cols-[1.15rem_1fr] items-end gap-1.5">
-      <div className="flex h-28 flex-col justify-between font-ui text-[0.42rem] text-white/45 sm:h-32 xl:h-36">
-        {DB_STEPS.map((step) => (
-          <span key={`${side}-${step}`}>{step}</span>
-        ))}
+    <div className={styles.meter}>
+      <h4>{label}</h4>
+      <div className={styles.scale} aria-hidden="true">{DB_STEPS.map((step) => <span key={step}>{step}</span>)}</div>
+      <div className={styles.rail} aria-hidden="true">
+        {Array.from({ length: METER_SEGMENTS }, (_, index) => <span key={index} data-on={index < lit ? (index >= 17 ? "hot" : index >= 13 ? "warn" : "ok") : undefined} />)}
       </div>
-      <div>
-        <p className="mb-1 text-center font-ui text-[0.55rem] uppercase text-white/70">{side}</p>
-        <div className="flex h-28 w-7 flex-col-reverse gap-0.5 rounded-sm border border-white/10 bg-black/55 p-1 sm:h-32 xl:h-36">
-          {Array.from({ length: 20 }).map((_, index) => {
-            const isHot = index >= 17;
-            const isWarn = index >= 13 && index < 17;
-            const isActive = index < activeSegments;
-            return (
-              <span
-                key={`${side}-segment-${index}`}
-                className={`min-h-0 flex-1 rounded-[1px] ${
-                  isActive
-                    ? isHot
-                      ? "bg-red-500"
-                      : isWarn
-                        ? "bg-yellow-300"
-                        : "bg-emerald-400"
-                    : "bg-white/8"
-                }`}
-              />
-            );
-          })}
-        </div>
-        <p className="mt-2 text-center font-ui text-[0.68rem] font-black text-lime-300">
-          {levelDb == null ? "—" : `${levelDb.toFixed(1)} dB`}
-        </p>
-      </div>
+      <p>{levelDb == null ? "No signal" : `${levelDb.toFixed(1)} dB`}</p>
     </div>
   );
 }
 
-function AudioMonitorPanel({
-  telemetry,
-  loading,
-  error,
-  onRefresh,
-}: {
-  telemetry: OwnerAudioTelemetry | null;
-  loading: boolean;
-  error: string | null;
-  onRefresh: () => void;
-}) {
-  const leftTrack = telemetry?.tracks[0] ?? { id: "program-l", label: "Left", levelDb: null, peakDb: null };
-  const rightTrack = telemetry?.tracks[1] ?? { id: "program-r", label: "Right", levelDb: null, peakDb: null };
-  const status = telemetry?.mediaNodeStatus ?? "offline";
-  const connected = !error && status === "online";
-  const degraded = !error && status === "degraded";
-  const statusLabel = loading
-    ? "X32 SYNCING"
-    : connected
-      ? "X32 CONNECTED (AUTOMATIC)"
-      : degraded
-        ? "X32 DEGRADED"
-        : "X32 OFFLINE";
-  const statusTone = loading
-    ? "text-sky-300"
-    : connected
-      ? "text-lime-300"
-      : degraded
-        ? "text-amber-300"
-        : "text-red-300";
-  const statusDot = loading
-    ? "bg-sky-300"
-    : connected
-      ? "bg-lime-400"
-      : degraded
-        ? "bg-amber-300"
-        : "bg-red-400";
-
+/** The levels come from vMix's master output (app/api/owner/audio/mix-state). */
+function AudioMonitorPanel({ telemetry, loading, error, onRefresh }: { telemetry: OwnerAudioTelemetry | null; loading: boolean; error: string | null; onRefresh: () => void }) {
+  const status = loading ? "loading" : error ? "offline" : telemetry?.mediaNodeStatus ?? "offline";
+  const text = { loading: "Checking vMix…", online: "vMix connected", degraded: "vMix not responding", offline: "vMix offline" }[status];
   return (
-    <CockpitPanel title="AUDIO MONITOR (X32)" className="flex flex-col">
-      <div className="flex min-h-0 flex-1 flex-col p-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className={`inline-flex min-w-0 items-center gap-1.5 truncate font-ui text-[0.5rem] font-black uppercase sm:text-[0.58rem] ${statusTone}`}>
-            <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot} ${connected ? "shadow-[0_0_12px_rgba(132,255,75,0.8)]" : ""}`} />
-            {statusLabel}
-          </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onRefresh}
-            className="grid h-6 w-6 shrink-0 place-items-center rounded border border-white/10 bg-white/5 text-white/70 disabled:cursor-not-allowed disabled:opacity-45"
-            aria-label="Refresh audio telemetry"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-
-        <div className="mt-2 flex-1 rounded-md border border-white/10 bg-black/35 p-2">
-          <div className="mb-2 flex items-center gap-1.5 font-ui text-[0.54rem] font-bold uppercase text-white/70 sm:text-[0.6rem]">
-            <Lock className="h-3.5 w-3.5 text-purple-400" />
-            BUS 15/16 (MAIN)
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <MeterRail side="left" levelDb={leftTrack.levelDb} />
-            <MeterRail side="right" levelDb={rightTrack.levelDb} />
-          </div>
-          <p className="mt-2 text-center font-ui text-[0.5rem] uppercase text-white/60 sm:text-[0.54rem]">
-            USB CH 1-2
-            <br />
-            (BUS 15/16)
-          </p>
-          <p className="mt-1 truncate text-center font-body text-[0.5rem] text-white/45">
-            {error || telemetry?.mediaNodeDetail || "Waiting for audio telemetry."}
-          </p>
-        </div>
-
-        <div className="mt-2 rounded-md border border-lime-300/20 bg-lime-300/8 px-2 py-1.5 text-center font-ui text-[0.48rem] font-black uppercase leading-tight text-lime-300 sm:text-[0.54rem]">
-          MONITOR MIX & HOUSE
-          <br />
-          CONTROLS LOCKED
-        </div>
+    <section className={styles.card} aria-labelledby="audio-monitor-title">
+      <div className={styles.cardHead}>
+        <h3 id="audio-monitor-title">Audio Monitor</h3>
+        <button type="button" className={styles.icon} disabled={loading} onClick={onRefresh} aria-label="Refresh audio levels"><RefreshCw className={loading ? styles.spin : undefined} aria-hidden="true" /></button>
       </div>
-    </CockpitPanel>
+      <p className={styles.source} data-status={status}>{text}<span className={styles.tag}>Monitor only</span></p>
+      <div className={styles.meters}>
+        <Meter label="LEFT" levelDb={telemetry?.tracks[0]?.levelDb ?? null} />
+        <Meter label="RIGHT" levelDb={telemetry?.tracks[1]?.levelDb ?? null} />
+      </div>
+      {status !== "online" && (error || telemetry?.mediaNodeDetail) ? <details className={styles.detail}><summary>Why?</summary>{error || telemetry?.mediaNodeDetail}</details> : null}
+    </section>
   );
 }
 
-function CountdownPanel({
-  seconds,
-  eventName,
-  presenterName,
-  targetDateTime,
-  loading,
-  pending,
-  onAdjust,
-}: {
-  seconds: number;
-  eventName: string;
-  presenterName: string;
-  targetDateTime: string | null;
-  loading: boolean;
-  pending: boolean;
-  onAdjust: (offsetSeconds: number) => void;
-}) {
-  const countdown = getCountdownParts(seconds);
-  const safeEventName = scrubCockpitBranding(eventName);
-  const safePresenterName = scrubCockpitBranding(presenterName);
-  const controls = [
-    { label: "[ +1m ]", offset: 60, tone: "bg-emerald-600 hover:bg-emerald-500" },
-    { label: "[ +5m ]", offset: 300, tone: "bg-emerald-600 hover:bg-emerald-500" },
-    { label: "[ -1m ]", offset: -60, tone: "bg-red-700 hover:bg-red-600" },
-    { label: "[ -5m ]", offset: -300, tone: "bg-red-700 hover:bg-red-600" },
-  ];
+const COUNTDOWN_STEPS = [{ label: "+1m", offset: 60 }, { label: "+5m", offset: 300 }, { label: "-1m", offset: -60 }, { label: "-5m", offset: -300 }];
 
+function CountdownPanel({ seconds, eventName, presenterName, targetDateTime, loading, pending, onAdjust }: { seconds: number; eventName: string; presenterName: string; targetDateTime: string | null; loading: boolean; pending: boolean; onAdjust: (offsetSeconds: number) => void }) {
+  const parts = getCountdownParts(seconds);
   return (
-    <CockpitPanel title="EVENT COUNTDOWN" className="flex flex-col">
-      <div className="flex min-h-0 flex-1 flex-col p-2">
-        <div className="flex items-center gap-2">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-[#00a8ff]/50 bg-black/55 text-center text-[#00a8ff] shadow-[0_0_18px_rgba(0,168,255,0.28)] sm:h-14 sm:w-14">
-            <Timer className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-ui text-[0.58rem] font-black uppercase text-white sm:text-[0.66rem]">
-              {safeEventName || "Not scheduled"}
-            </p>
-            <p className="mt-1 font-body text-[0.5rem] leading-snug text-white/68 sm:text-[0.58rem]">
-              {safePresenterName || "No presenter configured"}
-              <br />
-              {formatCockpitEventDate(targetDateTime)}
-            </p>
-          </div>
-        </div>
-
-        <div className="my-2 h-px bg-white/10" />
-
-        <p className="font-ui text-[0.56rem] uppercase tracking-[0.1em] text-white/55 sm:text-[0.62rem]">
-          COUNTDOWN TO SHOW
-        </p>
-        <div className="mt-1 grid grid-cols-4 gap-1">
-          {[
-            { label: "Days", value: countdown.days },
-            { label: "Hrs", value: countdown.hours },
-            { label: "Mins", value: countdown.minutes },
-            { label: "Secs", value: countdown.seconds },
-          ].map((unit) => (
-            <div key={unit.label} className="rounded-md border border-[#00a8ff]/20 bg-black/25 px-1.5 py-1 text-center">
-              <p className="font-headline text-2xl leading-none tracking-[0.03em] text-[#00a8ff] drop-shadow-[0_0_12px_rgba(0,168,255,0.7)] sm:text-3xl">
-                {loading ? "--" : unit.value.toString().padStart(2, "0")}
-              </p>
-              <p className="mt-0.5 font-ui text-[0.44rem] font-bold uppercase tracking-[0.08em] text-white/58">
-                {unit.label}
-              </p>
-            </div>
+    <section className={styles.card} aria-labelledby="event-countdown-title">
+      <div className={styles.cardHead}><h3 id="event-countdown-title">Event Countdown</h3><Link href="/owner/countdown">Edit</Link></div>
+      <div className={styles.countdown}>
+        <ul>
+          <li><Clapperboard aria-hidden="true" />{eventName || "No event name"}</li>
+          <li><UserRound aria-hidden="true" />{presenterName || "No presenter"}</li>
+          <li><CalendarDays aria-hidden="true" />{formatCockpitEventDate(targetDateTime)}</li>
+        </ul>
+        <div className={styles.clock} role="timer" aria-label="Time until the show">
+          {([["DAYS", parts.days], ["HOURS", parts.hours], ["MINS", parts.minutes], ["SECS", parts.seconds]] as const).map(([label, value]) => (
+            <div key={label}><b>{loading ? "--" : value.toString().padStart(2, "0")}</b><span>{label}</span></div>
           ))}
         </div>
-        <p className="mt-2 rounded border border-[#00a8ff]/20 bg-[#00a8ff]/8 px-2 py-1 text-center font-ui text-[0.48rem] uppercase leading-snug text-[#00a8ff] sm:text-[0.52rem]">
-          Synced from /owner/countdown
-        </p>
-
-        <div className="mt-auto pt-2">
-          <div className="mb-2 h-px bg-white/10" />
-          <p className="mb-2 text-center font-ui text-[0.62rem] uppercase text-white/55">
-            ADJUST COUNTDOWN
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            {controls.map((control) => (
-              <button
-                key={control.label}
-                type="button"
-                disabled={pending}
-                onClick={() => onAdjust(control.offset)}
-                className={`min-h-8 rounded-md px-2 font-ui text-xs font-black text-white transition disabled:cursor-not-allowed disabled:opacity-45 ${control.tone}`}
-              >
-                {pending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : control.label}
-              </button>
-            ))}
-          </div>
+        <div className={styles.adjust} role="group" aria-label="Adjust countdown">
+          {COUNTDOWN_STEPS.map(({ label, offset }) => <button key={label} type="button" data-less={offset < 0} disabled={pending} onClick={() => onAdjust(offset)}>{label}</button>)}
         </div>
       </div>
-    </CockpitPanel>
+    </section>
   );
 }
 
@@ -416,116 +205,74 @@ function graphicBuilderLabel(preset: OwnerGraphicsPreset) {
   return metadata.builderKind === "SANCTUARY_VIDEO" ? "Sanctuary Video" : formatGraphicsTypeLabel(preset.type);
 }
 
-function ProgramReturnPanel({
-  activePresets,
-  theme,
-}: {
-  activePresets: OwnerGraphicsPreset[];
-  theme: OwnerGraphicsTheme | null;
-}) {
-  const renderGraphics = activePresets.map(normalizeGraphicsPreset);
+/** The active graphics, drawn as wide as the window and scaled down to this screen. Their text is sized from the
+    window's width, so drawn straight into the smaller screen it would come out larger than viewers see it. */
+function ScaledGraphics({ graphics, theme }: { graphics: ReturnType<typeof normalizeGraphicsPreset>[]; theme: OwnerGraphicsTheme | null }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const measure = () => setScale(box.clientWidth / window.innerWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  return <div ref={boxRef} className={styles.overlay}>{scale ? <div style={{ transform: `scale(${scale})`, width: `${100 / scale}%`, height: `${100 / scale}%` }}><GraphicsRenderer graphics={graphics} theme={theme} /></div> : null}</div>;
+}
 
+/** What viewers see: the live picture with the active graphics over it. */
+function ProgramScreen({ monitor, activePresets, theme }: { monitor: LiveMonitor; activePresets: OwnerGraphicsPreset[]; theme: OwnerGraphicsTheme | null }) {
+  const graphics = activePresets.map(normalizeGraphicsPreset);
+  const feed = !monitor.live ? null
+    : monitor.cameraChannel ? <DirectCameraViewer channel={monitor.cameraChannel} framed={false} immersive />
+      : monitor.playbackUrl ? <HlsViewer url={monitor.playbackUrl} framed={false} immersive /> : null;
   return (
-    <CockpitPanel className="flex min-h-0 flex-col p-2">
-      <div className="mb-1.5 font-ui text-[0.58rem] font-bold uppercase tracking-[0.08em] text-white/72 sm:text-[0.64rem]">
-        LIVE PROGRAM RETURN (16:9) - TITLE-SAFE LOCKED (5% INSET)
-      </div>
-      <div className="relative min-h-[12rem] flex-1 overflow-hidden rounded-md border border-white/20 bg-black aspect-video">
-        <GraphicsRenderer graphics={renderGraphics} theme={theme} />
-        {!renderGraphics.length ? (
-          <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_18%,rgba(0,168,255,0.24),transparent_24%),linear-gradient(180deg,#10132c_0%,#050710_52%,#010102_100%)] font-ui text-xs font-black uppercase tracking-[0.16em] text-white/60">
-            No live graphics
-          </div>
-        ) : null}
-      </div>
-    </CockpitPanel>
+    <div className={styles.program} data-live={monitor.live}>
+      {/* Picture only: inert keeps the player's own unmute button from echoing the show into the host's microphone. */}
+      {feed ? <div className={styles.feed} inert aria-label="Live picture">{feed}</div> : null}
+      {feed || graphics.length ? null : <p className={styles.empty}>{monitor.live ? "Waiting for video" : "Off air. No live graphics."}</p>}
+      <ScaledGraphics graphics={graphics} theme={theme} />
+      <div className={styles.safe} aria-hidden="true" />
+    </div>
   );
 }
 
-function StreamMatrixPanel({
-  broadcastPending,
-  broadcastMessage,
-  broadcastError,
-  destinations,
-  destinationsLoading,
-  destinationSaving,
-  onGoLive,
-  onGoLiveCamera,
-  onStop,
-  onDestinationChange,
-}: {
-  broadcastPending: boolean;
-  broadcastMessage: string | null;
-  broadcastError: string | null;
-  destinations: RestreamDestinations;
-  destinationsLoading: boolean;
-  destinationSaving: DestinationKey | null;
-  onGoLive: () => void;
-  onGoLiveCamera: () => void;
-  onStop: () => void;
-  onDestinationChange: (destination: DestinationKey, enabled: boolean) => void;
-}) {
-  const destinationRows: Array<{ key: DestinationKey | "instagram"; name: string; on: boolean; disabled?: boolean }> = [
-    { key: "youtube", name: "YouTube", on: destinations.youtube },
-    { key: "facebook", name: "Facebook", on: destinations.facebook },
-    { key: "twitch", name: "Twitch", on: destinations.twitch },
-    { key: "instagram", name: "Instagram", on: true, disabled: true },
-  ];
+/** Going live while off air; stopping, in two steps and away from those buttons, once there is something to stop. */
+function StreamControls({ monitor, unknown, pending, message, error, onGoLive, onGoLiveCamera, onStop }: { monitor: LiveMonitor; unknown: boolean; pending: boolean; message: string | null; error: string | null; onGoLive: () => void; onGoLiveCamera: () => void; onStop: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = window.setTimeout(() => setConfirming(false), CONFIRM_STOP_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirming]);
+  // A show that is starting, or a monitor that cannot be read, must never leave the host without a way to stop.
+  const canStop = monitor.live || Boolean(monitor.sessionId) || unknown;
 
   return (
-    <div className="grid min-h-0 gap-2 sm:grid-cols-[0.48fr_0.52fr]">
-      <CockpitPanel title="STREAM STATUS" className="p-2">
-        <div className="grid h-full grid-rows-[1fr_auto] gap-2">
-          <div className="grid grid-cols-1 gap-2">
-            <button
-              type="button"
-              disabled={broadcastPending}
-              onClick={onGoLive}
-              className="flex min-h-16 items-center justify-center gap-2 rounded-md bg-gradient-to-br from-lime-400 to-green-700 px-3 font-ui text-xl font-black uppercase text-black shadow-[0_0_22px_rgba(85,255,75,0.28)] disabled:cursor-not-allowed disabled:opacity-45 xl:min-h-20 xl:text-2xl"
-            >
-              {broadcastPending ? <Loader2 className="h-6 w-6 animate-spin" /> : <Play className="h-7 w-7 fill-black" />}
-              GO LIVE
-            </button>
-            <button
-              type="button"
-              disabled={broadcastPending}
-              onClick={onGoLiveCamera}
-              className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#00a8ff]/45 bg-[#00a8ff]/12 px-3 font-ui text-sm font-black uppercase text-[#8edcff] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {broadcastPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radio className="h-4 w-4" />}
-              GO LIVE CAMERA
-            </button>
-            <button
-              type="button"
-              disabled={broadcastPending}
-              onClick={onStop}
-              className="flex min-h-11 items-center justify-center gap-2 rounded-md border border-white/10 bg-[#08101f] px-3 font-ui text-[0.62rem] font-bold uppercase text-white/78 disabled:cursor-not-allowed disabled:opacity-45 xl:min-h-14 xl:text-xs"
-            >
-              {broadcastPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
-              STOP STREAMING
-            </button>
-          </div>
-          <div className="min-h-7 rounded-md border border-white/10 bg-black/25 px-2 py-1.5 font-body text-[0.58rem] text-white/65">
-            {broadcastError ? <span className="text-red-200">{broadcastError}</span> : broadcastMessage || "Stream commands ready."}
-          </div>
+    <>
+      {monitor.live ? null : (
+        <div className={styles.go}>
+          <button type="button" className={styles.goLive} disabled={pending} onClick={onGoLive}>{pending ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Play fill="currentColor" aria-hidden="true" />}GO LIVE</button>
+          <button type="button" className={styles.goCamera} disabled={pending} onClick={onGoLiveCamera}><Radio aria-hidden="true" />GO LIVE CAMERA</button>
         </div>
-      </CockpitPanel>
-
-      <CockpitPanel title="DESTINATIONS (RESTREAM)" className="p-2">
-        <div className="space-y-1.5">
-          <p className="rounded-md border border-white/10 bg-black/25 px-2 py-2 font-body text-[0.68rem] leading-relaxed text-white/65">
-            Provider-backed YouTube, TikTok, health, metadata, and delivery controls are in the Live Operations panel below.
-            <a href="#restream-destinations" className="mt-2 inline-flex min-h-9 items-center rounded border border-[#00a8ff]/35 px-2 font-ui text-[0.55rem] font-black uppercase tracking-[0.08em] text-[#8edcff]">
-              Open destination health
-            </a>
-          </p>
+      )}
+      {canStop ? (
+        <div className={styles.stop}>
+          {/* Keep streaming takes the exact place of the first button at every width, so a double click cannot end the show. */}
+          {confirming ? <button key="keep" type="button" className={styles.keep} onClick={() => setConfirming(false)}>KEEP STREAMING</button>
+            : <button key="stop" type="button" disabled={pending} onClick={() => setConfirming(true)}><Square aria-hidden="true" />STOP STREAMING</button>}
+          {confirming ? <button type="button" data-confirm="true" disabled={pending} onClick={() => { setConfirming(false); onStop(); }}><Square aria-hidden="true" />YES, STOP</button> : null}
+          {confirming ? <p role="alert">End the broadcast for everyone watching?</p> : null}
         </div>
-        <div className="mt-2 rounded-md border border-white/10 bg-black/30 px-2 py-1.5 font-body text-[0.68rem] text-white/78">
-          Concurrent Viewers:
-          <span className="ml-2 font-ui font-black text-white">Not available</span>
-        </div>
-      </CockpitPanel>
-    </div>
+      ) : null}
+      <p className={styles.streamNote} data-error={Boolean(error)} role="status">{error || message}</p>
+      <div className={styles.streamLinks}>
+        {monitor.live ? null : <Link href="/owner/control#live-alerts"><Info aria-hidden="true" />Review alert settings before going live</Link>}
+        <a href="#restream-destinations"><ExternalLink aria-hidden="true" />Restream destinations</a>
+      </div>
+    </>
   );
 }
 
@@ -623,328 +370,55 @@ function buildQuickGraphicsSwitches(presets: OwnerGraphicsPreset[]): QuickGraphi
   ];
 }
 
-function QuickGraphicsSwitchBank({
-  switches,
-  mutatingId,
-  clearing,
-  onToggle,
-}: {
-  switches: QuickGraphicsSwitch[];
-  mutatingId: string | null;
-  clearing: boolean;
-  onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void;
-}) {
+function GraphicsRow({ preset, timer, now, mutating, clearing, onToggle }: { preset: OwnerGraphicsPreset; timer: RuntimeTimer | undefined; now: number; mutating: boolean; clearing: boolean; onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void }) {
+  const metadata = decodeGraphicsPresetMetadata(preset);
+  const live = preset.is_active_on_stream;
+  const duration = preset.duration_seconds ?? 0;
+  const remaining = timer ? Math.max(0, timer.durationSeconds - (now - timer.startedAt) / 1000) : duration;
+  const name = scrubCockpitBranding(preset.content_primary) || graphicBuilderLabel(preset);
   return (
-    <div className="border-b border-white/10 bg-[#03101d]/95 p-2">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <p className="font-ui text-[0.56rem] font-black uppercase tracking-[0.1em] text-cyan-100">
-          Quick Switches
-        </p>
-        <p className="font-ui text-[0.48rem] font-bold uppercase tracking-[0.08em] text-white/45">
-          one-tap output
-        </p>
+    <li>
+      <div className={styles.thumb}><GraphicThumbnail preset={preset} /></div>
+      <div className={styles.about}>
+        <strong title={name}>{name}</strong>
+        <span>{scrubCockpitBranding(metadata.secondaryText) || graphicBuilderLabel(preset)}</span>
+        <time><Clock aria-hidden="true" />{duration > 0 ? formatDuration(Math.ceil(remaining)) : "Until removed"}</time>
       </div>
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
-        {switches.map((item) => {
-          const preset = item.preset;
-          const isLive = Boolean(preset?.is_active_on_stream);
-          const isMutating = Boolean(preset && mutatingId === preset.id);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              disabled={!preset || clearing || isMutating}
-              aria-pressed={isLive}
-              onClick={() => {
-                if (preset) onToggle(preset, !isLive);
-              }}
-              className={`min-h-16 rounded-md border px-2 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                isLive
-                  ? "border-emerald-300 bg-emerald-300/16 shadow-[0_0_16px_rgba(16,185,129,0.24)]"
-                  : "border-[#00a8ff]/35 bg-[#00a8ff]/8 hover:border-[#00a8ff]"
-              }`}
-            >
-              <span className="flex items-center justify-between gap-2">
-                <span className="font-ui text-[0.62rem] font-black uppercase tracking-[0.08em] text-white">
-                  {item.label}
-                </span>
-                {isMutating ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-100" />
-                ) : (
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-ui text-[0.46rem] font-black uppercase ${
-                      isLive ? "bg-emerald-300 text-black" : "bg-white/10 text-white/60"
-                    }`}
-                  >
-                    {isLive ? "ON" : "OFF"}
-                  </span>
-                )}
-              </span>
-              <span className="mt-1 block truncate font-body text-[0.56rem] text-white/55">
-                {preset ? preset.content_primary : item.hint}
-              </span>
-            </button>
-          );
+      <button type="button" className={styles.show} data-live={live} disabled={mutating || clearing} onClick={() => onToggle(preset, !live)} aria-label={`${live ? "Remove" : "Display"} ${name}`}>
+        {mutating ? "Saving…" : live ? "Remove" : "Display now"}
+      </button>
+      {live && timer ? <div className={styles.remaining}><span style={{ width: `${Math.min(100, (remaining / timer.durationSeconds) * 100)}%` }} /></div> : null}
+    </li>
+  );
+}
+
+function GraphicsPanel({ presets, loading, runtimeTimers, now, mutatingId, clearing, onRefresh, onToggle }: { presets: OwnerGraphicsPreset[]; loading: boolean; runtimeTimers: Record<string, RuntimeTimer>; now: number; mutatingId: string | null; clearing: boolean; onRefresh: () => void; onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void }) {
+  const switches = useMemo(() => buildQuickGraphicsSwitches(presets), [presets]);
+  return (
+    <section className={`${styles.card} ${styles.graphics}`} aria-labelledby="graphics-playback-title">
+      <div className={styles.cardHead}>
+        <h3 id="graphics-playback-title">Graphics Playback</h3>
+        <button type="button" className={styles.icon} disabled={loading} onClick={onRefresh} aria-label="Refresh graphics"><RefreshCw className={loading ? styles.spin : undefined} aria-hidden="true" /></button>
+      </div>
+      <div className={styles.switches} role="group" aria-label="Quick switches">
+        {switches.map(({ id, label, hint, preset }) => {
+          const live = Boolean(preset?.is_active_on_stream);
+          return <button key={id} type="button" aria-pressed={live} disabled={!preset || clearing || mutatingId === preset.id} title={preset ? scrubCockpitBranding(preset.content_primary) : `None made yet: ${hint}`} onClick={() => { if (preset) onToggle(preset, !live); }}>{label}<i>{live ? "ON" : "OFF"}</i></button>;
         })}
       </div>
-    </div>
+      {presets.length ? (
+        <ul className={styles.queue}>
+          {presets.map((preset) => <GraphicsRow key={preset.id} preset={preset} timer={runtimeTimers[preset.id]} now={now} mutating={mutatingId === preset.id} clearing={clearing} onToggle={onToggle} />)}
+        </ul>
+      ) : <p className={styles.none}>{loading ? "Loading graphics…" : <>No graphics yet. Make them in the <Link href="/owner/graphics">Graphics Studio</Link>.</>}</p>}
+    </section>
   );
 }
 
-function GraphicsRow({
-  preset,
-  index,
-  timer,
-  now,
-  mutating,
-  clearing,
-  onToggle,
-}: {
-  preset: OwnerGraphicsPreset;
-  index: number;
-  timer: RuntimeTimer | undefined;
-  now: number;
-  mutating: boolean;
-  clearing: boolean;
-  onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void;
-}) {
-  const metadata = decodeGraphicsPresetMetadata(preset);
-  const imageUrl = safeCockpitImageUrl(metadata.imageUrl);
-  const isLive = preset.is_active_on_stream;
-  const duration = preset.duration_seconds ?? 0;
-  const hasDurationTimer = duration > 0;
-  const elapsedSeconds = timer ? (now - timer.startedAt) / 1000 : 0;
-  const remainingSeconds = timer ? Math.max(0, timer.durationSeconds - elapsedSeconds) : duration;
-  const progress = timer && timer.durationSeconds > 0 ? Math.max(0, Math.min(100, (remainingSeconds / timer.durationSeconds) * 100)) : isLive ? 100 : 0;
-
-  return (
-    <article
-      className={`relative grid min-h-[3.4rem] grid-cols-[2rem_3.8rem_minmax(0,1fr)_5.8rem] gap-1.5 overflow-hidden rounded-md border bg-black/32 p-1.5 sm:grid-cols-[2rem_4.4rem_minmax(0,1fr)_6rem] ${
-        isLive ? "border-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.28)]" : "border-white/10"
-      }`}
-    >
-      <div className="grid place-items-center rounded bg-[#060b18] font-ui text-[0.58rem] font-black text-white/72">
-        {(index + 1).toString().padStart(3, "0")}
-      </div>
-      <GraphicThumbnail preset={preset} />
-      <div className="min-w-0 rounded border border-white/8 bg-[#050814] px-2 py-1">
-        <div className="flex flex-wrap items-center gap-1">
-          <span className={`inline-flex rounded border px-1.5 py-0.5 font-ui text-[0.5rem] font-black uppercase ${getTypeAccent(preset.type)}`}>
-            {graphicBuilderLabel(preset)}
-          </span>
-          {isLive ? (
-            <span className="inline-flex animate-pulse rounded border border-emerald-300/70 bg-emerald-300/15 px-1.5 py-0.5 font-ui text-[0.48rem] font-black uppercase text-emerald-200">
-              LIVE ON STREAM
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-0.5 truncate font-ui text-[0.62rem] font-black uppercase text-white">
-          {scrubCockpitBranding(preset.content_primary)}
-        </p>
-        <p className="truncate font-body text-[0.62rem] text-white/55">
-          {metadata.mediaUrl || imageUrl || scrubCockpitBranding(metadata.secondaryText) || "No secondary copy"}
-        </p>
-      </div>
-      <button
-        type="button"
-        disabled={mutating || clearing}
-        onClick={() => onToggle(preset, !isLive)}
-        className={`rounded-md px-1.5 py-1 font-ui text-[0.48rem] font-black uppercase leading-tight transition disabled:cursor-not-allowed disabled:opacity-45 ${
-          isLive
-            ? "border border-red-300/70 bg-red-700 text-white shadow-[0_0_14px_rgba(220,38,38,0.35)] hover:bg-red-600"
-            : "border border-[#00a8ff]/60 bg-[#00a8ff] text-black shadow-[0_0_14px_rgba(0,168,255,0.28)] hover:bg-white"
-        }`}
-      >
-        {mutating ? (
-          <Loader2 className="mx-auto h-4 w-4 animate-spin" />
-        ) : isLive ? (
-          <>
-            REMOVE FROM STREAM
-            <span className="block text-[0.48rem] opacity-75">
-              {hasDurationTimer ? formatDuration(Math.ceil(remainingSeconds)) : "MANUAL"}
-            </span>
-          </>
-        ) : (
-          <>
-            DISPLAY NOW
-            <span className="block text-[0.48rem] opacity-75">
-              {hasDurationTimer ? formatDuration(duration) : "MANUAL"}
-            </span>
-          </>
-        )}
-      </button>
-      {isLive ? (
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/10">
-          <div className="h-full bg-lime-300 transition-[width]" style={{ width: `${progress}%` }} />
-        </div>
-      ) : null}
-    </article>
-  );
-}
-
-function GraphicsDeckPanel({
-  presets,
-  loading,
-  error,
-  success,
-  runtimeTimers,
-  now,
-  mutatingId,
-  clearing,
-  onRefresh,
-  onToggle,
-  onClear,
-}: {
-  presets: OwnerGraphicsPreset[];
-  loading: boolean;
-  error: string | null;
-  success: string | null;
-  runtimeTimers: Record<string, RuntimeTimer>;
-  now: number;
-  mutatingId: string | null;
-  clearing: boolean;
-  onRefresh: () => void;
-  onToggle: (preset: OwnerGraphicsPreset, nextActive: boolean) => void;
-  onClear: () => void;
-}) {
-  const quickSwitches = useMemo(() => buildQuickGraphicsSwitches(presets), [presets]);
-
-  return (
-    <CockpitPanel className="grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto]">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-2 py-1.5">
-        <div>
-          <p className="font-ui text-[0.66rem] font-black uppercase tracking-[0.08em] text-white">
-            GRAPHICS PLAYBACK DECK
-          </p>
-          <p className="mt-0.5 inline-flex animate-pulse items-center gap-1 font-ui text-[0.48rem] font-bold uppercase text-[#ff2faf]">
-            <AlertTriangle className="h-3 w-3" />
-            AUTO-CLEAR TIMER ENABLED
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={onRefresh}
-          className="grid h-7 w-7 place-items-center rounded border border-white/10 bg-white/5 text-white/70 disabled:opacity-45"
-          aria-label="Refresh graphics deck"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </button>
-      </div>
-
-      <QuickGraphicsSwitchBank
-        switches={quickSwitches}
-        mutatingId={mutatingId}
-        clearing={clearing}
-        onToggle={onToggle}
-      />
-
-      <div className="min-h-0 space-y-1.5 overflow-y-auto p-2">
-        {error ? (
-          <div className="rounded-md border border-red-500/35 bg-red-500/10 px-3 py-2 font-body text-xs text-red-100">
-            {error}
-          </div>
-        ) : null}
-        {success ? (
-          <div className="rounded-md border border-lime-400/30 bg-lime-400/10 px-3 py-2 font-body text-xs text-lime-100">
-            {success}
-          </div>
-        ) : null}
-        {loading ? (
-          <div className="grid min-h-40 place-items-center rounded-md border border-white/10 bg-black/20 font-body text-sm text-white/60">
-            <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-[#00a8ff]" />
-              Loading live graphics queue...
-            </span>
-          </div>
-        ) : presets.length === 0 ? (
-          <div className="rounded-md border border-dashed border-white/15 bg-black/24 p-5 text-center font-body text-sm text-white/50">
-            No graphics presets are available. Build them in the Graphics Suite, then return to this cockpit.
-          </div>
-        ) : (
-          presets.map((preset, index) => (
-            <GraphicsRow
-              key={preset.id}
-              preset={preset}
-              index={index}
-              timer={runtimeTimers[preset.id]}
-              now={now}
-              mutating={mutatingId === preset.id}
-              clearing={clearing}
-              onToggle={onToggle}
-            />
-          ))
-        )}
-      </div>
-
-      <div className="border-t border-red-300/25 bg-[#210004]/95 p-2">
-        <button
-          type="button"
-          disabled={clearing}
-          onClick={onClear}
-          className="flex min-h-10 w-full items-center justify-center gap-2 rounded-md bg-red-600 px-3 text-center font-ui text-xs font-black uppercase leading-tight text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-55 sm:text-sm"
-        >
-          {clearing ? <Loader2 className="h-5 w-5 animate-spin" /> : <AlertTriangle className="h-5 w-5" />}
-          CLEAR ALL GRAPHICS
-          <span className="hidden sm:inline">(WIPES OUTPUT INSTANTLY)</span>
-        </button>
-      </div>
-    </CockpitPanel>
-  );
-}
-
-function InfrastructureFooter({ synced }: { synced: boolean }) {
-  const checks = [
-    "X32 Mixer: Connected",
-    "OBS Studio: Connected",
-      "Restream: See destination health panel",
-    synced ? "Database: Synced" : "Database: Resyncing",
-  ];
-
-  return (
-    <footer className="grid min-h-0 gap-2 lg:grid-cols-[1.05fr_0.95fr]">
-      <CockpitPanel title="PLUG & PLAY AUTOMATION" className="p-2">
-        <div className="grid h-full gap-2 sm:grid-cols-2">
-          <div className="flex items-center gap-2 rounded-md border border-white/10 bg-black/25 p-2">
-            <MonitorDot className="h-8 w-8 text-white/55" />
-            <div>
-              <p className="font-ui text-[0.58rem] font-black uppercase text-white">X32 Auto-Discovery</p>
-              <p className="mt-1 font-body text-[0.52rem] leading-snug text-white/55 sm:text-[0.58rem]">
-                Auto-connects on USB/LAN. Tracks Bus 15/16 (CH 1-2).
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 rounded-md border border-white/10 bg-black/25 p-2">
-            <Radio className="h-8 w-8 text-white/55" />
-            <div>
-              <p className="font-ui text-[0.58rem] font-black uppercase text-white">OBS Integration</p>
-              <p className="mt-1 font-body text-[0.52rem] leading-snug text-white/55 sm:text-[0.58rem]">
-                Pre-saved profiles and stream keys mapped for show launch.
-              </p>
-            </div>
-          </div>
-        </div>
-      </CockpitPanel>
-
-      <CockpitPanel title="SYSTEM STATUS" className="grid grid-cols-[1fr_7.4rem] gap-2 p-2">
-        <div className="space-y-1">
-          {checks.map((check) => (
-            <p key={check} className="flex items-center gap-1.5 font-body text-[0.58rem] text-white/76 sm:text-xs">
-              <CheckCircle2 className={`h-3.5 w-3.5 ${check.includes("Resyncing") ? "text-amber-300" : "text-lime-300"}`} />
-              {check}
-            </p>
-          ))}
-        </div>
-        <div className="grid place-items-center rounded-md border border-[#00a8ff]/25 bg-black/35 text-center font-headline text-4xl leading-none text-[#00a8ff] drop-shadow-[0_0_16px_rgba(0,168,255,0.8)] sm:text-5xl">
-          <Timer className="h-10 w-10" aria-hidden="true" />
-        </div>
-      </CockpitPanel>
-    </footer>
-  );
-}
-
-/* `lead` is shown above the production deck, beside the side menu. */
-export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) {
+/** The Production Dashboard: the live picture with its graphics, going live, graphics playback, audio, the countdown
+    and the audience. `children` follow below it. */
+export default function ProductionCockpitClient({ children }: { children?: ReactNode }) {
+  const { monitor, loaded: monitorLoaded, error: monitorError, refresh: refreshMonitor, changeGoal } = useLiveMonitor();
   const [presets, setPresets] = useState<OwnerGraphicsPreset[]>([]);
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [runtimeTimers, setRuntimeTimers] = useState<Record<string, RuntimeTimer>>({});
@@ -957,12 +431,12 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
   const [clearing, setClearing] = useState(false);
   const [countdownPending, setCountdownPending] = useState(false);
   const [broadcastPending, setBroadcastPending] = useState(false);
-  const [destinations, setDestinations] = useState<RestreamDestinations>(DEFAULT_RESTREAM_DESTINATIONS);
-  const [destinationsLoading, setDestinationsLoading] = useState(true);
-  const [destinationSaving, setDestinationSaving] = useState<DestinationKey | null>(null);
+  const [setupLoading, setSetupLoading] = useState(true);
   const [audioTelemetry, setAudioTelemetry] = useState<OwnerAudioTelemetry | null>(null);
   const [audioLoading, setAudioLoading] = useState(true);
   const [audioError, setAudioError] = useState<string | null>(null);
+  /** A failed read of the graphics, which the next read clears, apart from a failed command, which stays readable. */
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [graphicsError, setGraphicsError] = useState<string | null>(null);
   const [graphicsSuccess, setGraphicsSuccess] = useState<string | null>(null);
   const [broadcastError, setBroadcastError] = useState<string | null>(null);
@@ -1003,7 +477,7 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
   );
 
   const loadShowSetup = useCallback(async () => {
-    setDestinationsLoading(true);
+    setSetupLoading(true);
 
     try {
       const response = await fetch("/api/owner/show-setup", {
@@ -1019,22 +493,15 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
       setCountdownEventName(scrubCockpitBranding(json.state.showTitle));
       setCountdownPresenterName(scrubCockpitBranding(json.state.presenterName));
       setCountdownTargetIso(json.state.targetDateTime || null);
-      setDestinations({
-        youtube: json.state.restreamDestinations?.youtube ?? DEFAULT_RESTREAM_DESTINATIONS.youtube,
-        facebook: json.state.restreamDestinations?.facebook ?? DEFAULT_RESTREAM_DESTINATIONS.facebook,
-        twitch: json.state.restreamDestinations?.twitch ?? DEFAULT_RESTREAM_DESTINATIONS.twitch,
-      });
-      setBroadcastMessage(json.message || "Show setup loaded.");
     } catch (setupError) {
-      setBroadcastError(setupError instanceof Error ? setupError.message : "Unable to load show setup.");
+      setGraphicsError(setupError instanceof Error ? setupError.message : "Unable to load show setup.");
     } finally {
-      setDestinationsLoading(false);
+      setSetupLoading(false);
     }
   }, []);
 
-  const loadGraphics = useCallback(async () => {
-    setGraphicsLoading(true);
-    setGraphicsError(null);
+  const loadGraphics = useCallback(async (silent = false) => {
+    if (!silent) setGraphicsLoading(true);
 
     try {
       const [presetResponse, themeResponse] = await Promise.all([
@@ -1054,9 +521,10 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
       setPresets(sortPresets(presetJson.presets ?? []));
       setGraphicsTheme(themeJson.theme ?? null);
       setSystemSynced(true);
+      setSyncError(null);
     } catch (loadError) {
       setSystemSynced(false);
-      setGraphicsError(loadError instanceof Error ? loadError.message : "Unable to load graphics cockpit.");
+      setSyncError(loadError instanceof Error ? loadError.message : "Unable to load graphics cockpit.");
     } finally {
       setGraphicsLoading(false);
     }
@@ -1086,7 +554,7 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
   // dependency, so the existing four-second database refresh remains the
   // source of truth without fabricating local state.
   useEffect(() => {
-    const interval = window.setInterval(() => void loadGraphics(), 4_000);
+    const interval = window.setInterval(() => void loadGraphics(true), 4_000);
     return () => window.clearInterval(interval);
   }, [loadGraphics]);
 
@@ -1237,13 +705,14 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
       }
 
       setBroadcastMessage(json.message || "Broadcast command confirmed.");
+      void refreshMonitor();
     } catch (commandError) {
       setBroadcastError(commandError instanceof Error ? commandError.message : "Broadcast command failed.");
       setBroadcastMessage(null);
     } finally {
       setBroadcastPending(false);
     }
-  }, []);
+  }, [refreshMonitor]);
 
   const runGoLiveWithPreflight = useCallback(async (mode: "external_hls" | "browser_camera") => {
     setBroadcastPending(true);
@@ -1290,161 +759,79 @@ export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) 
       }
 
       setBroadcastMessage(goLiveJson.message || "Go-live command confirmed.");
+      void refreshMonitor();
     } catch (goLiveError) {
       setBroadcastError(goLiveError instanceof Error ? goLiveError.message : "Go-live command failed.");
       setBroadcastMessage(null);
     } finally {
       setBroadcastPending(false);
     }
-  }, []);
+  }, [refreshMonitor]);
 
-  const handleDestinationChange = useCallback(
-    async (destination: DestinationKey, enabled: boolean) => {
-      if (destinationSaving) return;
-
-      setDestinationSaving(destination);
-      setBroadcastError(null);
-      const previous = destinations;
-      const nextDestinations = { ...destinations, [destination]: enabled };
-      setDestinations(nextDestinations);
-      setBroadcastMessage(`Saving ${destination} Restream target...`);
-
-      try {
-        const response = await fetch("/api/owner/show-setup", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ restreamDestinations: nextDestinations }),
-        });
-        const json = (await response.json()) as ShowSetupResponse;
-
-        if (!response.ok || !json.state) {
-          throw new Error(json.error || `Unable to save ${destination} Restream target.`);
-        }
-
-        setDestinations({
-          youtube: json.state.restreamDestinations?.youtube ?? nextDestinations.youtube,
-          facebook: json.state.restreamDestinations?.facebook ?? nextDestinations.facebook,
-          twitch: json.state.restreamDestinations?.twitch ?? nextDestinations.twitch,
-        });
-        setBroadcastMessage(json.message || `${destination} Restream target saved.`);
-      } catch (destinationError) {
-        setDestinations(previous);
-        setBroadcastError(
-          destinationError instanceof Error
-            ? destinationError.message
-            : `Unable to save ${destination} Restream target.`,
-        );
-        setBroadcastMessage(null);
-      } finally {
-        setDestinationSaving(null);
-      }
-    },
-    [destinationSaving, destinations],
-  );
+  const error = graphicsError || syncError || monitorError;
 
   return (
-    <main className="min-h-dvh overflow-x-clip bg-[#020203] bg-[radial-gradient(circle_at_22%_0%,rgba(0,168,255,0.13),transparent_28%),radial-gradient(circle_at_78%_4%,rgba(255,47,175,0.15),transparent_30%),linear-gradient(180deg,#050507_0%,#020203_54%,#010102_100%)] px-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-white [&_a]:min-h-11 [&_button]:min-h-11">
-      <div className="mx-auto grid min-h-[calc(100dvh-2.5rem)] w-full max-w-[112rem] gap-2 min-[1200px]:grid-cols-[12rem_minmax(0,1fr)]">
-        <OwnerProductionSideMenu active="cockpit" />
+    <>
+      <header className={styles.head}>
+        <h1>Production Dashboard</h1>
+        <span className={styles.air} data-live={monitor.live}>{monitor.live ? "LIVE" : monitor.sessionId ? "STARTING" : monitorLoaded ? "OFF AIR" : "CHECKING…"}</span>
+        <span className={styles.synced} data-synced={systemSynced}><Database aria-hidden="true" />{systemSynced ? "Database synced" : graphicsLoading ? "Connecting…" : "Database not synced"}</span>
+      </header>
 
-        <div className="flex min-w-0 flex-col gap-2">
-        {lead}
-        <header className="shrink-0 rounded-[6px] border border-white/10 bg-[#050814]/94 px-3 py-2 shadow-[0_0_28px_rgba(0,168,255,0.08)] sm:px-4">
-          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-            <div className="min-w-0">
-              <p className="max-w-full break-words font-headline text-[1.45rem] uppercase leading-none tracking-[0.02em] sm:text-3xl lg:text-4xl">
-                <span className="block text-[#00a8ff] sm:inline">PRODUCTION COCKPIT</span>{" "}
-                <span className="block text-[#ff2faf] sm:inline">EXECUTION DECK</span>
-              </p>
-              <p className="mt-1 font-ui text-[0.56rem] font-semibold uppercase tracking-[0.12em] text-white/72 sm:text-[0.68rem]">
-                LIVE CONTROL / AUDIO MONITOR / GRAPHICS PLAYBACK / AUTO-FIT RESPONSIVE SHELL
-              </p>
-            </div>
+      <div className={styles.deckHead}>
+        <h2>Production <span>Execution Deck</span></h2>
+        {/* Beside the title rather than above the deck, where it would push the buttons down as it comes and goes. */}
+        {error ? <p className={styles.message} data-error="true" role="alert">{error}</p> : graphicsSuccess ? <p className={styles.message} role="status">{graphicsSuccess}</p> : null}
+        <button type="button" className={styles.clear} disabled={clearing} onClick={() => void clearAllGraphics()}>{clearing ? <Loader2 className={styles.spin} aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}Clear All Graphics</button>
+      </div>
 
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
-              <span className="inline-flex items-center gap-1.5 rounded border border-purple-500/40 bg-purple-500/10 px-2 py-1 font-ui text-[0.52rem] font-black uppercase tracking-[0.08em] text-purple-400 sm:text-[0.6rem]">
-                <Timer className="h-3 w-3" />
-                Event Phase: Pre-Show
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded border border-lime-300/35 bg-lime-300/10 px-2 py-1 font-ui text-[0.52rem] font-black uppercase tracking-[0.08em] text-lime-300 sm:text-[0.6rem]">
-                <span className="h-2 w-2 rounded-full bg-lime-300 shadow-[0_0_10px_rgba(132,255,75,0.8)]" />
-                Publish: Encoder Ready
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded border border-[#00a8ff]/35 bg-[#00a8ff]/10 px-2 py-1 font-ui text-[0.52rem] font-black uppercase tracking-[0.08em] text-[#00a8ff] sm:text-[0.6rem]">
-                <Database className="h-3 w-3" />
-                Playback: {systemSynced ? "Database Synced" : "Database Resyncing"}
-              </span>
-              <button
-                type="button"
-                disabled={clearing}
-                onClick={() => void clearAllGraphics()}
-                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-red-600 px-3 font-ui text-[0.58rem] font-black uppercase tracking-[0.1em] text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-55 sm:px-4 sm:text-xs"
-              >
-                {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4" />}
-                Clear All Graphics
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className="grid min-h-0 flex-1 gap-2 xl:grid-cols-[17rem_minmax(0,1fr)_26rem]">
-          <section className="order-1 grid min-h-0 gap-2 xl:order-2 xl:grid-rows-[minmax(0,1fr)_12.5rem]">
-            <ProgramReturnPanel activePresets={activeGraphics} theme={graphicsTheme} />
-            <StreamMatrixPanel
-              broadcastPending={broadcastPending}
-              broadcastMessage={broadcastMessage}
-              broadcastError={broadcastError}
-              destinations={destinations}
-              destinationsLoading={destinationsLoading}
-              destinationSaving={destinationSaving}
+      <div className={styles.deck}>
+        <section className={styles.card} aria-labelledby="program-title">
+          <div className={styles.cardHead}><h3 id="program-title">Program Return · 16:9</h3></div>
+          <div className={styles.programBody}>
+            <ProgramScreen monitor={monitor} activePresets={activeGraphics} theme={graphicsTheme} />
+            <StreamControls
+              monitor={monitor}
+              unknown={Boolean(monitorError)}
+              pending={broadcastPending}
+              message={broadcastMessage}
+              error={broadcastError}
               onGoLive={() => void runGoLiveWithPreflight("external_hls")}
               onGoLiveCamera={() => void runGoLiveWithPreflight("browser_camera")}
               onStop={() => void sendBroadcastCommand("/api/owner/broadcast/end")}
-              onDestinationChange={(destination, enabled) => void handleDestinationChange(destination, enabled)}
             />
-          </section>
+          </div>
+        </section>
 
-          <aside className="order-2 min-h-[24rem] xl:order-3 xl:min-h-0">
-            <GraphicsDeckPanel
-              presets={presets}
-              loading={graphicsLoading}
-              error={graphicsError}
-              success={graphicsSuccess}
-              runtimeTimers={runtimeTimers}
-              now={now}
-              mutatingId={mutatingId}
-              clearing={clearing}
-              onRefresh={() => void loadGraphics()}
-              onToggle={(preset, nextActive) => void togglePreset(preset, nextActive)}
-              onClear={() => void clearAllGraphics()}
-            />
-          </aside>
-
-          <aside className="order-3 grid min-h-0 gap-2 md:grid-cols-2 xl:order-1 xl:grid-cols-1 xl:grid-rows-[minmax(0,1fr)_minmax(0,0.88fr)]">
-            <AudioMonitorPanel
-              telemetry={audioTelemetry}
-              loading={audioLoading}
-              error={audioError}
-              onRefresh={() => void loadAudioTelemetry()}
-            />
-            <CountdownPanel
-              seconds={countdownSeconds}
-              eventName={countdownEventName}
-              presenterName={countdownPresenterName}
-              targetDateTime={countdownTargetIso}
-              loading={destinationsLoading}
-              pending={countdownPending}
-              onAdjust={(offset) => void adjustCountdown(offset)}
-            />
-          </aside>
+        <div className={styles.graphicsColumn}>
+          <GraphicsPanel
+            presets={presets}
+            loading={graphicsLoading}
+            runtimeTimers={runtimeTimers}
+            now={now}
+            mutatingId={mutatingId}
+            clearing={clearing}
+            onRefresh={() => void loadGraphics()}
+            onToggle={(preset, nextActive) => void togglePreset(preset, nextActive)}
+          />
         </div>
 
-        <div className="shrink-0">
-          <InfrastructureFooter synced={systemSynced} />
-        </div>
+        <div className={styles.side}>
+          <AudioMonitorPanel telemetry={audioTelemetry} loading={audioLoading} error={audioError} onRefresh={() => void loadAudioTelemetry()} />
+          <CountdownPanel
+            seconds={countdownSeconds}
+            eventName={countdownEventName}
+            presenterName={countdownPresenterName}
+            targetDateTime={countdownTargetIso}
+            loading={setupLoading}
+            pending={countdownPending}
+            onAdjust={(offset) => void adjustCountdown(offset)}
+          />
         </div>
       </div>
-    </main>
+
+      <LiveEngagement monitor={monitor} onChangeGoal={changeGoal} />
+      {children ? <div className={styles.more}>{children}</div> : null}
+    </>
   );
 }

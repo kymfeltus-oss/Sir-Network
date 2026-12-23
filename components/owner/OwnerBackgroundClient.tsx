@@ -7,7 +7,6 @@ import { errorName, requestCameraStream } from "@/app/owner/publish/camera/captu
 import { placeBackground } from "@/app/owner/publish/camera/virtualBackground/compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
-import OwnerProductionSideMenu from "./OwnerProductionSideMenu";
 import VirtualBackgroundPanel, { AlignmentGuide } from "./VirtualBackgroundPanel";
 import styles from "./OwnerBackground.module.css";
 
@@ -128,11 +127,7 @@ export default function OwnerBackgroundClient() {
   const composited = background.state === "on";
 
   return (
-    <main className="min-h-dvh overflow-x-clip bg-[#020203] px-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-white">
-      <div className="mx-auto grid w-full max-w-[112rem] gap-2 min-[1200px]:grid-cols-[12rem_minmax(0,1fr)]">
-        {/* Wrapped so the menu scrolls away on phones, where the preview is what stays pinned. */}
-        <div className="min-w-0"><OwnerProductionSideMenu active="background" /></div>
-        <div className="min-w-0">
+    <>
           <header className="rounded-[6px] border border-white/10 bg-[#050814]/94 px-3 py-3 sm:px-4">
             <h1 className="font-headline text-[1.45rem] uppercase leading-none tracking-[0.02em] sm:text-3xl">Background</h1>
             <p className="mt-2 max-w-3xl font-body text-sm text-white/72">Choose what appears behind you and line it up before you go live. Only you can see this preview.</p>
@@ -187,8 +182,6 @@ export default function OwnerBackgroundClient() {
               <p className={styles.saved}>Your background and alignment are saved on this device and ready on the camera page. You are not live until you go live there.</p>
             </div>
           </div>
-        </div>
-      </div>
-    </main>
+    </>
   );
 }

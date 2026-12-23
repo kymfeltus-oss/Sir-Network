@@ -89,8 +89,8 @@ export default function AdminDashboard() {
         <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
       <p className={styles.toolLinks}>More production tools: <Link href="/owner/countdown">Countdown</Link></p>
-      <DiscoverPolls refreshToken={catalogRefreshToken} />
-      <div className={styles.grid}>
+      <div id="discover-polls"><DiscoverPolls refreshToken={catalogRefreshToken} /></div>
+      <div className={styles.grid} id="reports">
         <section className={styles.panel} aria-labelledby="reports-title">
           <div><span className={styles.eyebrow}>MODERATION</span><h2 id="reports-title">Content reports</h2></div>
           {snapshot?.reports.length ? <ul className={styles.list}>{snapshot.reports.slice(0, 12).map((row, index) => <li key={String(row.id ?? `${row.record_id ?? 'record'}-${index}`)}><strong>{rowLabel(row, 'Reported record')}</strong><span>Report #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No content reports are currently returned.</p>}

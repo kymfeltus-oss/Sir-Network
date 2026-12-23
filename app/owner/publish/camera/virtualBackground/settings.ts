@@ -16,6 +16,10 @@ export type VirtualBackgroundSettings = {
   personTop: number;
   /** The centre silhouette shown before going live. */
   guide: boolean;
+  /** Vertical guide movement as a fraction of the preview frame. Positive values move the guide up. */
+  guideOffset: number;
+  /** Relative guide size, where 1 is the default silhouette size. */
+  guideScale: number;
 };
 
 const STUDIOS = {
@@ -37,10 +41,26 @@ export function usesPicture(mode: VirtualBackgroundMode) {
 export const MAX_OFFSET = 0.25;
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 2.5;
+export const MAX_GUIDE_OFFSET = 0.25;
+export const MIN_GUIDE_SCALE = 0.75;
+export const MAX_GUIDE_SCALE = 1.25;
+export const DEFAULT_GUIDE_OFFSET = 0;
+export const DEFAULT_GUIDE_SCALE = 1;
 
-export const DEFAULT_SETTINGS: VirtualBackgroundSettings = { mode: "studio", offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5, personTop: 0, guide: true };
+export const DEFAULT_SETTINGS: VirtualBackgroundSettings = {
+  mode: "studio",
+  offsetX: 0,
+  offsetY: 0,
+  zoom: 1,
+  personX: 0.5,
+  personTop: 0,
+  guide: true,
+  guideOffset: DEFAULT_GUIDE_OFFSET,
+  guideScale: DEFAULT_GUIDE_SCALE,
+};
 
 const SETTINGS_KEY = "sir.owner-camera.virtual-background.v1";
+const SETTINGS_EVENT = "sir.owner-camera.virtual-background.settings";
 const MODES: VirtualBackgroundMode[] = ["off", "blur", "studio", "network", "society", "custom"];
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number) {
@@ -58,6 +78,8 @@ export function loadSettings(): VirtualBackgroundSettings {
       personX: clampNumber(saved?.personX, 0, 1, 0.5),
       personTop: clampNumber(saved?.personTop, 0, 1, 0),
       guide: typeof saved?.guide === "boolean" ? saved.guide : true,
+      guideOffset: clampNumber(saved?.guideOffset, -MAX_GUIDE_OFFSET, MAX_GUIDE_OFFSET, DEFAULT_GUIDE_OFFSET),
+      guideScale: clampNumber(saved?.guideScale, MIN_GUIDE_SCALE, MAX_GUIDE_SCALE, DEFAULT_GUIDE_SCALE),
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -70,6 +92,15 @@ export function saveSettings(settings: VirtualBackgroundSettings) {
   } catch {
     // Storage blocked or full: the choice still applies until the page closes.
   }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SETTINGS_EVENT));
+}
+
+/** Lets the guide overlay react immediately to settings changed by its sibling panel in this tab. */
+export function subscribeSettings(listener: () => void) {
+  if (typeof window === "undefined") return () => undefined;
+  const handle = () => listener();
+  window.addEventListener(SETTINGS_EVENT, handle);
+  return () => window.removeEventListener(SETTINGS_EVENT, handle);
 }
 
 const DB_NAME = "sir-owner-camera";

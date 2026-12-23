@@ -1,7 +1,7 @@
 /* Shared stage for the viewer room and Streamer POV: edge to edge, no frame. It follows the stream's shape
    (data-orientation on .canvas, read from the video by useStreamOrientation in streamStage.tsx):
-   - landscape (a desktop webcam): the whole 16:9 picture over a blurred copy of itself where it leaves space; on
-     phones it fills the screen like a phone stream, cropped evenly at the sides;
+   - landscape (a desktop webcam): the whole 16:9 picture over a blurred copy of itself where it leaves space; never
+     cropped, on phones too (a wide picture made to fill a tall screen is zoomed in almost four times);
    - portrait (a phone): full-bleed 100vw x 100dvh (cover) on phones, and on wider screens a centred 9:16 column at
      full height over the blurred copy;
    - split (host and guest side by side): each half fills its space. */
@@ -70,12 +70,31 @@
   }
 }
 
+/* Phones. The video is taken out of the player's own grid, which otherwise grows it past the screen, and the player's black
+   is cleared so the blurred copy shows around the picture. */
 @media (max-width: 700px), (max-height: 520px) {
-  .canvas[data-orientation='landscape'] .video video {
-    object-fit: cover;
+  .canvas[data-orientation='landscape'] .video > :has(video) {
+    background: transparent;
   }
 
-  .canvas[data-orientation='landscape'] .backdrop {
-    display: none;
+  .canvas[data-orientation='landscape'] .video video {
+    position: absolute;
+    inset: 0;
+    background: transparent;
+  }
+}
+
+/* An upright phone. A wide picture is whole, edge to edge, between the host's name and the broadcast graphics: the video's
+   own box is placed there, not the picture inside it, because the gift effects find faces from that box. An upright
+   phone's picture (data-picture) fills the screen. */
+@media (max-width: 700px) and (min-height: 521px) {
+  .canvas[data-orientation='landscape']:not([data-picture='portrait']) .video video {
+    --picture-top: calc(env(safe-area-inset-top, 0px) + 96px);
+    top: var(--picture-top);
+    height: calc(100% - var(--picture-top) - var(--graphics-bottom, 0px) - 52px);
+  }
+
+  .canvas[data-picture='portrait'] .video video {
+    object-fit: cover;
   }
 }

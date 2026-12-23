@@ -306,9 +306,9 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
     const split = Boolean(hostPlayer && guestChannel);
-    // Phones fill the screen with the stream; wider screens show it whole, over a blurred copy of itself where its shape leaves space.
+    // One stream is always shown whole, over a blurred copy of itself where its shape leaves space; upright phone streams fill a phone.
     const video = <>
-      <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"}>
+      <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"} data-picture={split ? undefined : orientation}>
         <StreamBackdrop containerRef={stageRef} className={frameStyles.backdrop} />
         <div className={`${styles.liveVideo} ${frameStyles.video}`}>
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}

@@ -243,8 +243,6 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, [mediaLive]);
 
-  if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
-
   const requestedCatalogId = Number(searchParams.get("catalog"));
   const queryCatalog = Number.isSafeInteger(requestedCatalogId) && requestedCatalogId > 0 ? catalogVideos.find((video) => video.id === requestedCatalogId) : undefined;
   const chosenCatalog = selectedCatalogId ? catalogVideos.find((video) => video.id === selectedCatalogId) : queryCatalog;
@@ -269,6 +267,8 @@ export default function LiveRoom({ streamerPovAllowed = false }: { streamerPovAl
   const catalogVideoId = catalogVideo?.id;
   useEffect(() => { setSoundStart(0); }, [catalogVideoId]);
   const onReplayReady = useReplayView(catalogVideoId);
+  // After every hook: the lock can change while the room is open, and React crashes if that changes the hook count.
+  if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
   if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
 
   // Live players fill the stage edge to edge (immersive); the HUD is a sibling layer, not a child of the player.

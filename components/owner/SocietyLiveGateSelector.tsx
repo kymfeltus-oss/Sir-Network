@@ -10,9 +10,9 @@ const labels: Record<number, string> = {
   3: "Founding Socialite only",
 };
 
-type Props = { requestRank?: number; requestKey?: number };
-
-export default function SocietyLiveGateSelector({ requestRank, requestKey = 0 }: Props) {
+/* The only control in the camera tools that changes who can watch: it reads and saves society_live_gate through
+   /api/society/live. Choosing a background never changes it. */
+export default function SocietyLiveGateSelector() {
   const [rank, setRank] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -55,12 +55,6 @@ export default function SocietyLiveGateSelector({ requestRank, requestKey = 0 }:
       .catch(() => { if (!cancelled) setMessage("Current audience access could not be loaded."); });
     return () => { cancelled = true; };
   }, []);
-
-  useEffect(() => {
-    if (requestKey > 0 && requestRank !== undefined) void save(requestRank);
-    // requestKey changes only when the streamer explicitly selects a Society background.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey]);
 
   const current = rank ?? 0;
   return (

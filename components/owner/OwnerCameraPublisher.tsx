@@ -178,7 +178,6 @@ export default function OwnerCameraPublisher({
   const [hostChatMessage, setHostChatMessage] = useState("");
   const [giftDrawerOpen, setGiftDrawerOpen] = useState(false);
   const [backgroundPanelOpen, setBackgroundPanelOpen] = useState(false);
-  const [societyGateRequest, setSocietyGateRequest] = useState(0);
 
   const signalingActive = status === "starting" || status === "live";
   const getPeerConnections = useCallback(
@@ -1059,11 +1058,10 @@ export default function OwnerCameraPublisher({
               onChooseImage={background.chooseImage}
               onCenter={background.centerPerson}
               onRetry={background.retry}
-              onSocietySelected={() => setSocietyGateRequest((value) => value + 1)}
               showAudience={false}
               onClose={() => setBackgroundPanelOpen(false)}
             />
-            <SocietyLiveGateSelector requestRank={2} requestKey={societyGateRequest} />
+            <SocietyLiveGateSelector />
           </>
         ) : background.state === "failed" && background.notice ? (
           <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}</p>

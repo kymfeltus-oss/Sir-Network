@@ -46,7 +46,6 @@ type Props = {
   onChooseImage: (file: File) => Promise<void>;
   onCenter: () => void;
   onRetry: () => void;
-  onSocietySelected?: () => void;
   showAudience?: boolean;
   /** Floats over the camera with a close button; without it the controls sit in the page. */
   onClose?: () => void;
@@ -54,9 +53,8 @@ type Props = {
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
 
-export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, onSocietySelected, showAudience = true, onClose }: Props) {
+export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, showAudience = true, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [societyGateRequest, setSocietyGateRequest] = useState(0);
   const hasPicture = usesPicture(settings.mode);
   const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1 && settings.personX === 0.5;
   const guideAligned = settings.guideOffset === DEFAULT_GUIDE_OFFSET && settings.guideScale === DEFAULT_GUIDE_SCALE;
@@ -77,14 +75,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             aria-pressed={settings.mode === mode}
             onClick={() => {
               if (mode === "custom" && !hasCustomImage) fileRef.current?.click();
-              else {
-                const changingToSociety = mode === "society" && settings.mode !== "society";
-                onChange({ mode });
-                if (changingToSociety) {
-                  setSocietyGateRequest((value) => value + 1);
-                  onSocietySelected?.();
-                }
-              }
+              else onChange({ mode });
             }}
           >
             <strong>{name}</strong>
@@ -106,7 +97,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
       />
       {settings.mode === "custom" ? <button type="button" className={styles.textButton} onClick={() => fileRef.current?.click()}>Replace image</button> : null}
 
-      {showAudience ? <SocietyLiveGateSelector requestRank={2} requestKey={societyGateRequest} /> : null}
+      {showAudience ? <SocietyLiveGateSelector /> : null}
 
       <div role="status">
         {state === "loading" ? <p className={styles.notice}>Loading the background…</p> : null}

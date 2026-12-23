@@ -20,21 +20,30 @@
 .tickerWindow:hover .tickerLoop, .tickerWindow:focus-within .tickerLoop { animation-play-state: paused; }
 @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
-/* The hero: the photo keeps its own shape, anchored right so its lime panel stays in frame, and melts into the canvas
-   on the left where the headline sits. */
-.stage { position: relative; isolation: isolate; display: grid; height: clamp(380px, 38vw, 640px); overflow: hidden; background: var(--obsidian); }
-.stageImage { position: absolute; top: 0; right: -9vw; z-index: -2; width: auto; max-width: none; height: 100%; aspect-ratio: 1449 / 631; object-fit: cover; -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%); mask-image: linear-gradient(90deg, transparent, #000 26%); }
-.stage::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, #09090bb3 20%, transparent 46%), linear-gradient(0deg, #09090b 1%, transparent 18%); }
-.stageCopy { display: grid; align-content: center; justify-items: start; gap: 20px; padding-inline: var(--gut); }
-.stage h1 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-weight: 900; letter-spacing: -.025em; }
-.stage h1 { font-size: clamp(48px, 6.8vw, 112px); line-height: .96; text-shadow: 0 2px 26px rgb(0 0 0 / 60%); }
+/* The hero: headline on the left, and the whole photo beside it at its own shape, so all three portraits stay clear. */
+.stage { position: relative; isolation: isolate; display: grid; height: clamp(348px, 29vw, 480px); overflow: hidden; background: var(--obsidian); }
+.stageImage { position: absolute; top: 0; right: 0; z-index: -2; width: auto; max-width: none; height: 100%; aspect-ratio: 1449 / 631; object-fit: cover; -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%); mask-image: linear-gradient(90deg, transparent, #000 9%); }
+.stageTag { position: absolute; top: 16px; right: 16px; padding: 7px 12px; border: 1px solid #ffffff40; border-radius: 999px; background: #000000a6; color: #fff; font-size: 12px; font-weight: 700; }
+.stageCopy { display: grid; align-content: center; justify-items: start; gap: 15px; padding-inline: var(--gut); }
+.stage h1 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-weight: 900; font-size: clamp(60px, 5.1vw, 92px); line-height: .98; letter-spacing: -.025em; }
 .stage h1 em { color: var(--lime); }
-.stageCopy p { max-width: 32ch; color: #ececee; font-size: 17px; text-shadow: 0 1px 10px #000; }
-.stageCopy .heroJoin { min-height: 58px; padding-inline: 38px; font-size: 17px; font-weight: 900; letter-spacing: .04em; }
-.heroJoin svg { width: 22px; height: 22px; }
+.stageCopy p { max-width: 32ch; color: #ececee; font-size: 16px; line-height: 1.5; }
+.stageActions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.stageActions svg { width: 18px; height: 18px; }
+.kicker { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; padding-inline: var(--gut); border-bottom: 1px solid var(--hair); color: var(--lime); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+.kicker span:last-child { color: #a9a9ae; }
+
+/* One slim line under the photo: what to watch now. */
+.nowLine { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 8px var(--gut); border-block: 1px solid var(--hair); background: #111113; color: var(--paper); font-size: 15px; text-decoration: none; }
+.nowLabel { flex: none; padding: 5px 11px; border: 1px solid var(--brushed); border-radius: 999px; color: var(--brushed); font-size: 12px; font-weight: 800; }
+.nowLive .nowLabel { border-color: var(--lime); background: var(--lime); color: #000; }
+.nowLine strong { overflow: hidden; min-width: 0; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.nowLine svg { flex: none; width: 18px; height: 18px; margin-left: auto; color: var(--brushed); }
+.nowLine:hover strong { color: var(--lime); }
+.nowLine:focus-visible { outline-offset: -3px; }
 
 /* Welcome, beside the live room's card. */
-.launch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; margin-inline: var(--gut); padding-block: clamp(36px, 4vw, 60px); border-top: 1px solid var(--hair); }
+.launch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; margin-inline: var(--gut); padding-block: clamp(30px, 2.8vw, 42px); }
 .launchCopy { display: grid; justify-items: start; gap: 18px; min-width: 0; padding-right: clamp(24px, 4vw, 60px); }
 .launch h2 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(38px, 4.4vw, 66px); font-weight: 800; line-height: 1.02; letter-spacing: -.02em; text-wrap: balance; }
 .launchLead { max-width: 56ch; color: #cfcfd3; font-size: 17px; line-height: 1.6; }
@@ -64,13 +73,20 @@
 .districts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-inline: var(--gut); border-block: 1px solid var(--hair); scroll-margin-top: 96px; }
 .districts a { display: grid; grid-template-columns: auto auto auto; align-items: center; justify-content: center; gap: 18px; min-width: 0; padding: 22px 12px; color: var(--paper); text-decoration: none; }
 .districts svg { width: 30px; height: 30px; color: var(--brushed); }
+.districts a > span { display: grid; gap: 4px; }
+.districts small { color: #a9a9ae; font-size: 12px; font-weight: 700; }
+/* The three signs keep their colours: rose, citron and paper. */
+.districts a { --sign: #ff6b88; box-shadow: inset 0 3px 0 var(--sign); }
+.districts a:nth-child(2) { --sign: var(--lime); }
+.districts a:nth-child(3) { --sign: var(--paper); }
+.districts a > svg:first-child, .districts a small { color: var(--sign); }
 .districts svg:last-child { width: 20px; height: 20px; }
 .districts a + a { border-left: 1px solid var(--hair-strong); }
 .districts strong { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(22px, 2.2vw, 32px); font-weight: 700; line-height: 1.12; }
 .districts a:hover strong { color: var(--lime); }
 
-.discoverSection, .replays { margin-inline: var(--gut); padding-block: clamp(44px, 5.4vw, 80px); }
-.discoverSection { display: grid; gap: 28px; }
+.discoverSection, .replays { margin-inline: var(--gut); padding-block: clamp(30px, 3.5vw, 52px); }
+.discoverSection { display: grid; gap: 22px; }
 .discoverSection + .discoverSection, .discoverSection + .replays, .replays ~ .discoverSection { border-top: 1px solid var(--hair); }
 .sectionHead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .sectionHead h2 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(34px, 4vw, 54px); font-weight: 800; line-height: 1.02; letter-spacing: -.02em; }
@@ -113,12 +129,13 @@
 .voiceBio { display: -webkit-box; overflow: hidden; color: #c6c6ca; font-size: 14px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 @media (min-width: 1200px) { .wrap { padding-bottom: 60px; } }
-/* Below desktop width the banner is a full-width photo with the headline and JOIN LIVE under it, clear of the faces. */
-@media (max-width: 1023px) {
-  .stage { display: block; height: auto; }
-  .stageImage { position: relative; right: auto; z-index: auto; display: block; width: 100%; height: auto; -webkit-mask-image: linear-gradient(0deg, transparent, #000 22%); mask-image: linear-gradient(0deg, transparent, #000 22%); }
-  .stage::after { content: none; }
-  .stageCopy { gap: 14px; padding-block: 8px 32px; }
+/* Below desktop width the photo runs full width and the headline sits over its lower edge, clear of the faces. */
+@media (max-width: 1199px) {
+  .stage { display: block; height: auto; padding-bottom: 28px; }
+  .stageImage { position: relative; right: auto; display: block; width: 100%; height: auto; aspect-ratio: 1449 / 590; object-position: 50% 0; -webkit-mask-image: linear-gradient(0deg, transparent, #000 58%); mask-image: linear-gradient(0deg, transparent, #000 58%); }
+  .stageCopy { gap: 12px; margin-top: clamp(-96px, -9vw, -42px); }
+  .stageCopy > span { text-shadow: 0 0 10px #000, 0 1px 3px #000; }
+  .stage h1 { font-size: clamp(46px, 8vw, 80px); text-shadow: 0 2px 18px #000000b3; }
 }
 @media (max-width: 900px) {
   .launch { grid-template-columns: 1fr; gap: 36px; }
@@ -136,17 +153,22 @@
   .tickerLabel { padding: 0 12px 0 var(--gut); font-size: 12px; }
   .tickerTrack a { min-height: 40px; }
   .tickerLoop { animation-duration: 34s; }
-  .stage h1 { font-size: clamp(54px, 17vw, 84px); }
-  .stageCopy p { font-size: 16px; }
-  .stageCopy .heroJoin { width: 100%; }
-  .launch h2 { font-size: 38px; }
+  .kicker { min-height: 30px; font-size: 10px; letter-spacing: .08em; }
+  /* A taller crop that still holds all three faces. */
+  .stageImage { aspect-ratio: 390 / 216; object-position: 0 0; }
+  .stageTag { top: 10px; right: 10px; padding: 5px 10px; font-size: 11px; }
+  .stage { padding-bottom: 22px; }
+  .stageCopy p { font-size: 15px; }
+  .stageActions :global(.sir-pill) { padding-inline: 20px; }
+  .nowLine { gap: 10px; font-size: 14px; }
+  .launch h2 { font-size: 34px; }
   .launchLead { font-size: 16px; }
   .playButton { width: 64px; height: 64px; }
   .playButton svg { width: 24px; height: 24px; }
   .districts { grid-template-columns: 1fr; }
   .districts a { grid-template-columns: 30px minmax(0, 1fr) auto; justify-content: stretch; padding: 18px 0; }
   .districts a + a { border-top: 1px solid var(--hair); border-left: 0; }
-  .discoverSection { gap: 22px; }
   .voices { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .tickerLoop { animation: none; } .poster { transition: none; } }
+@media (max-width: 374px) { .kicker { gap: 8px; letter-spacing: 0; } }

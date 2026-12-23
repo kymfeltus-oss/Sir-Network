@@ -9,7 +9,7 @@ import { useSirSession } from './_sir/session';
 import CatalogVideoPlayer from './live/CatalogVideoPlayer';
 import { impressionRef } from '@/lib/live/track-views';
 import DiscoverPollCard, { ProfileByline, type DiscoverPoll, type ProfileSummary } from './DiscoverPollCard';
-import DiscoverReplays from './DiscoverReplays';
+import DiscoverReplays, { watchHref, type Replay } from './DiscoverReplays';
 import styles from './EntryShell.module.css';
 
 type FeedItem = { id: number; owner_name?: string; owner_handle?: string; owner_avatar?: string; title?: string; body?: string; extra?: Record<string, unknown>; social?: { format?: string; media?: string; media_ids?: string[] }; created?: number; likes?: number; comments?: number };
@@ -114,6 +114,7 @@ export default function CityHome() {
   // The founder's existing profile (GET /api/discovery `founder`), linked from the welcome section.
   const [founder, setFounder] = useState<ProfileSummary | null>(null);
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const [latestReplay, setLatestReplay] = useState<Replay | null>(null);
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [viewers, setViewers] = useState<number | null>(null);
@@ -208,6 +209,7 @@ export default function CityHome() {
       <SiteHeader session={session} menuItems={discoverMenuItems} brandLogo={discoverBrandLogo} accountInMenu />
       <main className={styles.wrap} id="main" tabIndex={-1}>
         <div className={styles.shell}>
+          <p className={styles.kicker}><span>Culture in motion</span><span>The city of culture / 01</span></p>
           <div className={styles.ticker}>
             <div className={styles.tickerLabel}>{latest && latest.length ? 'LATEST' : 'EXPLORE'}</div>
             <div className={styles.tickerWindow} tabIndex={0} aria-label={latest && latest.length ? 'Latest published content' : 'Network destinations'}>
@@ -221,19 +223,29 @@ export default function CityHome() {
               className={styles.stageImage}
               src="/assets/city-stage-wide-1449.webp"
               srcSet="/assets/city-stage-wide-725.webp 725w, /assets/city-stage-wide-1087.webp 1087w, /assets/city-stage-wide-1449.webp 1449w"
-              sizes="(max-width: 1023px) 100vw, 1449px"
+              sizes="(max-width: 700px) 130vw, (max-width: 1199px) 100vw, 1102px"
               alt="Sir William G. McCray III, founding personality"
               width={1449}
               height={631}
               fetchPriority="high"
             />
+            <span className={styles.stageTag}>01 / Spotlight</span>
             <div className={styles.stageCopy}>
               <span className={styles.meta}>The SIR Network / Founder</span>
               <h1>Culture.<br /><em>Unfiltered.</em></h1>
               <p>Independent voices. One network. Live, publish, connect, earn.</p>
-              <Link className={`sir-pill ${styles.heroJoin}`} href="/live/join"><Radio aria-hidden="true" />JOIN LIVE</Link>
+              <div className={styles.stageActions}>
+                <Link className="sir-pill" href="/live/join"><Radio aria-hidden="true" />JOIN LIVE</Link>
+                <Link className="sir-pill sir-pill-gold" href="/live/hub"><Play aria-hidden="true" />Watch replays</Link>
+              </div>
             </div>
           </section>
+          {/* What to watch right now: the broadcast when one is on, otherwise the newest replay. */}
+          <Link className={`${styles.nowLine} ${onAir ? styles.nowLive : ''}`} href={liveLocked ? '/society' : onAir ? '/live' : latestReplay ? watchHref(latestReplay) : '/live'}>
+            <span className={styles.nowLabel}>{onAir ? 'Live now' : latestReplay ? 'Latest replay' : 'Live room'}</span>
+            <strong>{liveLocked ? societyLiveLabel(spotlight?.minTierRank) : onAir ? spotlightTitle : latestReplay ? latestReplay.title : 'Step inside and join the conversation'}</strong>
+            <ChevronRight aria-hidden="true" />
+          </Link>
 
           <section className={styles.launch} aria-labelledby="live-room-title">
             <div className={styles.launchCopy}>
@@ -267,9 +279,9 @@ export default function CityHome() {
 
           {/* #network is where other pages' "Explore all network pages" lands: the three ways into the network. */}
           <nav className={styles.districts} id="network" aria-label="Ways into the network">
-            <Link href="/live"><Radio aria-hidden="true" /><strong>The live room.</strong><ChevronRight aria-hidden="true" /></Link>
-            <Link href="/social?view=feed"><UsersRound aria-hidden="true" /><strong>The social strip.</strong><ChevronRight aria-hidden="true" /></Link>
-            <Link href="/social?view=feed&compose=1"><Send aria-hidden="true" /><strong>Own your voice.</strong><ChevronRight aria-hidden="true" /></Link>
+            <Link href="/live"><Radio aria-hidden="true" /><span><small>01 / Live district</small><strong>The live room.</strong></span><ChevronRight aria-hidden="true" /></Link>
+            <Link href="/social?view=feed"><UsersRound aria-hidden="true" /><span><small>02 / Social strip</small><strong>The social strip.</strong></span><ChevronRight aria-hidden="true" /></Link>
+            <Link href="/social?view=feed&compose=1"><Send aria-hidden="true" /><span><small>03 / Create</small><strong>Own your voice.</strong></span><ChevronRight aria-hidden="true" /></Link>
           </nav>
 
           <section className={styles.discoverSection} aria-labelledby="latest-title">
@@ -300,7 +312,7 @@ export default function CityHome() {
             )}
           </section>
 
-          <DiscoverReplays className={styles.replays} />
+          <DiscoverReplays className={styles.replays} onLatest={setLatestReplay} />
 
           {/* Shown only when there are creators to point to: "Own your voice" above already invites new ones. */}
           {voices.length ? (

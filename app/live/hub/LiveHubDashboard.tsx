@@ -165,7 +165,7 @@ export default function LiveHubDashboard() {
           <span className={`${styles.status} ${liveStatus === 'live' ? styles.statusLive : ''}`} role="status"><i aria-hidden="true" />{statusText}</span>
           <h1 id="live-hub-title">The city,<br /><em>on demand</em>.</h1>
           <p>{liveLocked ? `${societyLabel}. Membership unlocks the live broadcast.` : 'Find a previous stream, revisit a conversation, or jump into the room when we are live.'}</p>
-          <Link className="sir-pill" href={liveLocked ? '/society' : '/live/stream'}>{liveLocked ? 'Open SIR Society' : liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'}</Link>
+          <div className={styles.heroActions}><Link className="sir-pill" href={liveLocked ? '/society' : '/live/stream'}>{liveLocked ? 'Open SIR Society' : liveStatus === 'live' ? 'Join the live stream' : 'Open live stream'}</Link><Link className="sir-pill sir-pill-gold" href="/live">Back to the live room</Link></div>
         </div>
       </section>
 

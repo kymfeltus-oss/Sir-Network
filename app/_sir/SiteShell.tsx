@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SirIcon, type SirIconName } from './icons';
 import LogoutButton from './LogoutButton';
+import ProfileCircle from './ProfileCircle';
 import { canAdmin, type SirSession } from './session';
 import styles from './SiteShell.module.css';
 
@@ -15,7 +16,7 @@ function accountHref(session: SirSession, returnTo: string) {
 }
 
 /**
- * The shared SIR. NETWORK header: wordmark, optional section content, and the secondary-link drawer.
+ * The shared SIR. NETWORK header: wordmark, optional section content, search, the profile circle, and the secondary-link drawer.
  * The five primary destinations live in SiteNav so the header stays compact at every viewport.
  */
 export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = false, menuItems, menuLabel = 'Explore all network pages', brandLogo, accountInMenu = false, children }: { session: SirSession; returnTo?: string; tone?: 'dark' | 'light'; flush?: boolean; menuItems?: SiteMenuItem[]; menuLabel?: string; brandLogo?: SiteBrandLogo; accountInMenu?: boolean; children?: ReactNode }) {
@@ -39,6 +40,8 @@ export function SiteHeader({ session, returnTo = '/', tone = 'dark', flush = fal
         </Link>
         {children ? <div className={styles.extra}>{children}</div> : null}
         <div className={styles.headtools}>
+          <Link className={styles.iconbtn} href="/social?view=people" aria-label="Search" title="Search"><SirIcon name="search" /></Link>
+          <ProfileCircle session={session} href={accountLink.href} />
           <details className={styles.menu}>
             <summary className={`${styles.iconbtn} ${styles.menuToggle}`} aria-label={menuLabel} title={menuLabel}><span className={styles.hamburger} aria-hidden="true"><i /><i /><i /></span></summary>
             <div className={styles.menuPanel}>

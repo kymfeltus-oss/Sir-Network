@@ -36,6 +36,11 @@
 .dot { display: inline-block; width: .21em; height: .21em; margin-left: .025em; overflow: hidden; border-radius: 50%; background: var(--rose); color: transparent; vertical-align: baseline; }
 .extra { display: flex; flex: 1; justify-content: center; min-width: 0; }
 .headtools { display: flex; align-items: center; gap: 9px; min-width: 0; }
+/* The account button (ProfileCircle.tsx), the same size as the round icon buttons beside it. */
+.profileCircle { display: grid; flex: none; place-items: center; width: 44px; height: 44px; overflow: hidden; border: 2px solid #d4af37; border-radius: 50%; background: #18181b; color: #f3e3b0; font-size: 17px; font-weight: 800; text-decoration: none; }
+.profileCircle img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.signIn { display: inline-flex; flex: none; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid #d4af37; border-radius: 999px; color: inherit; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.profileCircle:hover, .signIn:hover { border-color: var(--citron); }
 .menu { position: relative; flex: none; }
 .menu summary { list-style: none; cursor: pointer; }
 .menu summary::-webkit-details-marker { display: none; }

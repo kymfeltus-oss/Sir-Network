@@ -9,6 +9,7 @@
 .hero h1 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(50px, 7vw, 108px); font-weight: 900; line-height: .98; letter-spacing: -.025em; }
 .hero h1 em { color: var(--lime); }
 .hero p { max-width: 50ch; color: #e2e2e5; font-size: 17px; line-height: 1.55; }
+.heroActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .status { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 14px; border-radius: 999px; background: #000000b3; font-size: 13px; font-weight: 700; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--brushed); }
 .statusLive { background: var(--lime); color: #000; box-shadow: 0 0 22px rgb(198 248 50 / 50%); }

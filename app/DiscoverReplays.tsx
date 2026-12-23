@@ -6,7 +6,7 @@ import { ArrowRight, Play } from 'lucide-react';
 import styles from './DiscoverReplays.module.css';
 
 /** A published row of the Live Hub replay library (GET /api/live/catalog, managed in /admin). */
-type Replay = {
+export type Replay = {
   id: number;
   title: string;
   category: string;
@@ -21,7 +21,7 @@ const SHELF_SIZE = 6;
 const CHANNEL = 'SIR. NETWORK';
 const CROWN = '/assets/sir-network-gold-crown-logo.webp';
 
-const watchHref = (replay: Replay) => `/live/stream?catalog=${encodeURIComponent(String(replay.id))}`;
+export const watchHref = (replay: Replay) => `/live/stream?catalog=${encodeURIComponent(String(replay.id))}`;
 /** What a screen reader hears for a card: the title first, then the kind of replay, its date and its length. */
 function watchLabel(replay: Replay) {
   return [`Watch the replay: ${replay.title}`, replay.featured ? 'featured' : '', whenLabel(replay.publishedAt), replay.durationLabel].filter(Boolean).join(', ');
@@ -74,7 +74,7 @@ function Thumbnail({ replay, priority = false }: { replay: Replay; priority?: bo
  * Past streams on Discover: the newest replay large, then a shelf of the next ones (a swipeable row on phones).
  * Each opens the replay in the live room. The section is left out when the library is empty or unavailable.
  */
-export default function DiscoverReplays({ className = '' }: { className?: string }) {
+export default function DiscoverReplays({ className = '', onLatest }: { className?: string; /** Told the newest replay once the library loads. */ onLatest?: (replay: Replay | null) => void }) {
   const [replays, setReplays] = useState<Replay[] | null>(null);
 
   useEffect(() => {
@@ -92,6 +92,9 @@ export default function DiscoverReplays({ className = '' }: { className?: string
       .catch(() => { /* Keep the last rendered replay shelf during a transient API failure. */ });
     return () => { cancelled = true; };
   }, []);
+
+  const newest = replays?.[0] || null;
+  useEffect(() => { onLatest?.(newest); }, [newest, onLatest]);
 
   if (replays && !replays.length) return null;
   const [hero, ...rest] = replays || [];

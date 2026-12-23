@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Coins, Gift, Landmark, Send } from 'lucide-react';
+import { ArrowLeft, Coins, Gift, Landmark, Send } from 'lucide-react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo } from '../_sir/SiteShell';
 import { canAdmin, useSirSession } from '../_sir/session';
 import styles from './Wallet.module.css';
@@ -152,6 +152,7 @@ export default function WalletClient() {
     <SiteHeader session={session} returnTo="/wallet" brandLogo={BRAND_LOGO} />
     <main className={styles.main} id="main" tabIndex={-1}>
       <header className={styles.hero}>
+        <Link className={styles.back} href="/live"><ArrowLeft aria-hidden="true" />Back to the live room</Link>
         <h1>Creator Wallet</h1>
         <CrownCoin />
         <dl className={styles.readout}>

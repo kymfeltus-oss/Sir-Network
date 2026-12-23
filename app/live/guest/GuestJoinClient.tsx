@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import GuestPublisher from "./GuestPublisher";
+import StageTile from "../StageTile";
+import { useStage } from "../useStage";
 
 type InvitePreview = {
   inviteId: string;
@@ -124,7 +126,7 @@ export default function GuestJoinClient() {
           }
           if (event.type === "live.guest.admitted") {
             setViewState("admitted");
-            setMessage("The host admitted you. Keep this window open while the host connects your guest stage.");
+            setMessage("The host admitted you. You are on stage: keep this page open.");
           } else if (event.type === "live.guest.audio_mute_changed") {
             const muted = event.payload?.muted === true;
             streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
@@ -219,22 +221,34 @@ export default function GuestJoinClient() {
     stopPreview();
   }, [stopPreview]);
 
+  const onStage = viewState === "admitted";
+  const stage = useStage(onStage, true);
+  const otherGuests = stage.guests.filter((guest) => guest.id !== participant?.id);
+
   const isTerminal = ["removed", "ended", "invalid", "error"].includes(viewState);
 
   return (
     <main className="min-h-dvh bg-[#090a0e] px-4 py-8 text-white sm:px-6">
       <div className="mx-auto grid w-full max-w-3xl gap-5">
-        <header>
+        <header hidden={onStage}>
           <p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.22em] text-[#00a8ff]">SIR. NETWORK LIVE</p>
           <h1 className="mt-2 font-headline text-4xl uppercase leading-none tracking-[0.04em] sm:text-6xl">Guest stage</h1>
           <p className="mt-3 max-w-xl font-body text-sm leading-6 text-white/60">Use the private invite from the host. Your camera preview stays local until you choose to join.</p>
         </header>
 
-        {preview ? <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4"><p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">You are joining</p><h2 className="mt-1 font-headline text-2xl uppercase">{preview.title}</h2><p className="mt-2 font-body text-sm text-white/50">Invite expires {formatDate(preview.expiresAt)} · session {preview.status}</p></section> : null}
+        {preview && !onStage ? <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4"><p className="font-ui text-[0.58rem] font-bold uppercase tracking-[0.16em] text-white/45">You are joining</p><h2 className="mt-1 font-headline text-2xl uppercase">{preview.title}</h2><p className="mt-2 font-body text-sm text-white/50">Invite expires {formatDate(preview.expiresAt)} · session {preview.status}</p></section> : null}
+
+        {onStage ? (
+          <section className="grid gap-2" aria-label="On stage with you">
+            {stage.hostChannel ? <StageTile key={stage.hostChannel} label="Host" channel={stage.hostChannel} className="aspect-video" /> : <p className="rounded-xl border border-white/10 bg-white/[0.035] p-4 font-body text-sm text-white/70" role="status">Connecting you to the host…</p>}
+            {otherGuests.length ? <div className="grid grid-cols-3 gap-2">{otherGuests.map((guest) => <StageTile key={guest.id} label={guest.displayName} channel={guest.mediaChannel} className="aspect-[4/3]" />)}</div> : null}
+            <p className="font-body text-sm text-white/60">You hear the host and the other guests here. Headphones keep the sound clean. Close the live page if you have it open, or you will hear everything twice.</p>
+          </section>
+        ) : null}
 
         <section className="overflow-hidden rounded-xl border border-white/10 bg-black shadow-[0_0_35px_rgba(0,168,255,0.08)]">
-          <div className="relative aspect-[9/16] max-h-[70vh] min-h-[360px] bg-[#05060a] sm:aspect-video">
-            <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover" aria-label="Local camera preview" />
+          <div className={`relative bg-[#05060a] ${onStage ? "h-[200px]" : "aspect-[9/16] max-h-[70vh] min-h-[360px] sm:aspect-video"}`}>
+            <video ref={videoRef} autoPlay muted playsInline className={`h-full w-full ${onStage ? "object-contain" : "object-cover"}`} aria-label="Local camera preview" />
             {!cameraReady ? <div className="absolute inset-0 grid place-items-center px-6 text-center"><div><p className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.16em] text-white/45">Camera preview</p><p className="mt-2 font-body text-sm text-white/60">Enable your camera and microphone to check framing before joining.</p></div></div> : null}
             <span className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/65 px-3 py-1 font-ui text-[0.58rem] font-bold uppercase tracking-[0.14em] text-white/75">{viewState === "admitted" ? "Admitted" : viewState === "waiting" ? "Waiting" : "Private preview"}</span>
           </div>

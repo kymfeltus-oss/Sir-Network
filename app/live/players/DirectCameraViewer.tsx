@@ -30,7 +30,8 @@ const VIEWER_DISCONNECT_GRACE_MS = 15_000;
 /* At most one early live-status recheck per window while the signaling channel refuses this viewer. */
 const CHANNEL_RECHECK_MS = 10_000;
 /* Signal checks once the video plays. A guest's are rarer: every guest adds them for every viewer, and the page itself
-   already notices when a guest leaves. */
+   already notices when a guest leaves. Never use it for the host's channel: the camera page drops a viewer that is
+   silent for 10 seconds (LIVE_SIGNAL_PEER_TTL_MS). */
 const CONNECTED_POLL_MS = 3_000;
 const GUEST_CONNECTED_POLL_MS = 6_000;
 type QueuedIce = { candidate: RTCIceCandidateInit; offerId?: string };

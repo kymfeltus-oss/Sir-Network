@@ -28,6 +28,8 @@ import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
+import StageTile from "@/app/live/StageTile";
+import { useStage } from "@/app/live/useStage";
 import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
@@ -918,6 +920,7 @@ export default function OwnerCameraPublisher({
   const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
   const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
+  const { guests } = useStage(status === "live" && broadcastIsLive);
   const sendHostChat = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const body = hostComposer.trim();
@@ -993,6 +996,12 @@ export default function OwnerCameraPublisher({
         </header>
 
         {signalingActive ? <GiftAnimationLayer gifts={hostFeed.gifts} reactions={hostFeed.reactions} ready={hostFeed.available} /> : null}
+
+        {guests.length ? (
+          <section className={publisherStyles.stageGuests} aria-label="Guests on stage">
+            {guests.map((guest) => <StageTile key={guest.id} label={guest.displayName} channel={guest.mediaChannel} className={publisherStyles.stageGuest} />)}
+          </section>
+        ) : null}
 
         <div className={publisherStyles.publisherInfoRail}>
           <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">

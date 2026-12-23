@@ -281,6 +281,8 @@ export class VirtualBackgroundEngine {
       zoom: settings.zoom,
     } : null;
 
+    // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the 1.5px
+    // post-upscale erosion, while Studio Blur remains limited to the background layer.
     compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.

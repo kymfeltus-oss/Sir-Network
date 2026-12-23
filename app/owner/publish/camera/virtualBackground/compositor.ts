@@ -138,7 +138,10 @@ void main() {
     min(texture(uAlpha, person + vec2(uTrim.x, 0.0)).r, texture(uAlpha, person - vec2(uTrim.x, 0.0)).r),
     min(texture(uAlpha, person + vec2(0.0, uTrim.y)).r, texture(uAlpha, person - vec2(0.0, uTrim.y)).r)
   );
-  float alpha = filmed ? smoothstep(0.48, 0.62, min(level, inner)) : 0.0;
+  // Threshold only after the refined mask has been upscaled. Semi-transparent room pixels below 0.42
+  // become fully transparent instead of leaving a gray edge around the face and jaw.
+  float maskValue = min(level, inner);
+  float alpha = filmed ? smoothstep(0.42, 0.62, maskValue) : 0.0;
   vec2 side = person.x < 0.5 ? uSides.xy : uSides.zw;
   float fromSide = min(person.x, 1.0 - person.x);
   if (side.y > 0.0 && fromSide < uCorner.x && person.y > side.x - 0.1) {
@@ -270,7 +273,9 @@ export class VirtualBackgroundCompositor {
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskSize, maskSize, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
 
-    this.alpha = this.ensureTarget(this.alpha, width >> 1, height >> 1);
+    // Keep the refined mask at target resolution. The compose shader's 1.5px trim then erodes the
+    // already-upscaled mask in camera pixels instead of eroding a 256px model mask.
+    this.alpha = this.ensureTarget(this.alpha, width, height);
     this.use(this.programs.refine, this.alpha);
     this.bind(this.programs.refine, "uCamera", 0, this.camera);
     this.bind(this.programs.refine, "uMask", 1, this.mask);

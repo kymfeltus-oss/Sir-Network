@@ -2,7 +2,7 @@
 
 import { VolumeX } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DIAGNOSTICS_TARGET, candidateInfo, createDirectCameraClientId, createDirectCameraPeer, createRtcLogger, createSignalCursor, describeIceServers, instrumentPeer, loadIceServers, shortId, type DirectCameraSignal, type StoredCameraSignal } from "@/lib/live/direct-camera";
+import { DIAGNOSTICS_TARGET, VIEWER_KEY_HEADER, candidateInfo, createDirectCameraClientId, createDirectCameraPeer, createRtcLogger, createSignalCursor, describeIceServers, instrumentPeer, loadIceServers, shortId, viewerPageKey, type DirectCameraSignal, type StoredCameraSignal } from "@/lib/live/direct-camera";
 import styles from "./players.module.css";
 import type { PlayerHealth } from "./playerHealth";
 import { useFitStage } from "./useFitStage";
@@ -77,7 +77,7 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
     const cursor = createSignalCursor();
     const video = videoRef.current;
     const post = async (senderId: string, payload: DirectCameraSignal, targetId: string | null) => {
-      const response = await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel, senderId, targetId, payload }) });
+      const response = await fetch("/api/live/signaling", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", [VIEWER_KEY_HEADER]: viewerPageKey() }, body: JSON.stringify({ channel, senderId, targetId, payload }) });
       return response.ok;
     };
     const log = createRtcLogger("viewer", () => attempt?.viewerId ?? "viewer-pending", (payload) => { void post(attempt?.viewerId ?? "viewer-pending", payload, DIAGNOSTICS_TARGET).catch(() => false); }, 200);
@@ -217,7 +217,7 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
       const current = attempt;
       if (current) {
         try {
-          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { cache: "no-store" });
+          const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(current.viewerId)}&after=${cursor.after()}`, { headers: { [VIEWER_KEY_HEADER]: viewerPageKey() }, cache: "no-store" });
           if (response.status !== lastPollStatus) { lastPollStatus = response.status; log("signal-poll-status", { status: response.status }); }
           // 403: the server no longer accepts this camera channel (broadcast ended or camera stopped). Ask the page to
           // recheck live status now rather than at its next 30-second refresh; if it is still live, nothing changes.

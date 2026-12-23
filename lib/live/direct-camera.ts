@@ -75,6 +75,19 @@ export function createDirectCameraClientId(prefix: string): string {
   return `${prefix}-${random}`;
 }
 
+/** Carries viewerPageKey() to /api/live/signaling. */
+export const VIEWER_KEY_HEADER = "x-sir-viewer-key";
+let pageKey: string | null = null;
+
+/** Proves to the server that this page's signaling requests come from one viewer. Never part of a signal, so other
+    viewers and the camera page do not see it. */
+export function viewerPageKey(): string {
+  pageKey ??= typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return pageKey;
+}
+
 /** Short, non-sensitive form of a client id for logs. */
 export function shortId(id: string | null | undefined): string {
   if (!id) return "-";

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentUser, requestCookie } from "@/lib/auth";
 import { activeCameraChannel, isVerifiedPublisherSession, readSignals, storeSignal } from "@/lib/live/broadcast";
+import { VIEWER_KEY_HEADER } from "@/lib/live/direct-camera";
 import { isActiveGuestMediaChannel, isVerifiedGuestPublisher } from "@/lib/live/session";
 import { societyLiveAccess, societyRequiredBody } from "@/lib/live/society-gate";
 import { noteLiveSignalPeer, revokeLiveSignalPeer, takeRevokedLiveSignalPeers } from "@/lib/live/signal-peers";
@@ -12,14 +13,22 @@ function safeString(value: unknown, max = 200) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max ? value.trim() : null;
 }
 
+/** A key the viewer page makes up once and sends with every request. The cookie alone is not enough: the first requests
+    of a new visitor leave together, before there is one, and some browsers never keep it. */
+function viewerPageKey(request: Request) {
+  const key = request.headers.get(VIEWER_KEY_HEADER) ?? "";
+  return /^[\w-]{32,64}$/.test(key) ? key : null;
+}
+
 function viewerIdentity(request: Request, user: Awaited<ReturnType<typeof currentUser>>) {
   const existing = requestCookie(request, "sir_live_viewer");
-  const anonymousToken = existing || randomUUID();
+  const pageKey = viewerPageKey(request);
+  const anonymousToken = pageKey ? `page:${pageKey}` : existing || randomUUID();
   return {
     userId: user?.id ?? null,
     key: user ? `user:${user.id}` : `anonymous:${anonymousToken}`,
     cookieValue: anonymousToken,
-    setCookie: !existing,
+    setCookie: !existing && !pageKey,
   };
 }
 

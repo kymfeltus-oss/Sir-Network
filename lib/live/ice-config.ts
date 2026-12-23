@@ -7,7 +7,10 @@ export type TurnStatus = "issued" | "not-live" | "not-configured" | "provider-er
 
 const DEFAULT_STUN_URL = "stun:stun.l.google.com:19302";
 const CLOUDFLARE_DEFAULT_TTL_SECONDS = 86_400;
-const CLOUDFLARE_TIMEOUT_MS = 5_000;
+/** A login normally takes well under a second. One that hangs is asked for again, at most three times: without it,
+    viewers on other networks get no video. */
+const CLOUDFLARE_TIMEOUT_MS = 3_000;
+const CLOUDFLARE_ATTEMPTS = 3;
 /** Reuse one generated Cloudflare login for at most this long, so every browser gets one with plenty of life left. */
 const CLOUDFLARE_REUSE_MAX_MS = 60 * 60 * 1000;
 
@@ -71,6 +74,30 @@ function normalizeIceServers(value: unknown): IceServer[] {
 let cloudflareCache: { servers: IceServer[]; reuseUntil: number } | null = null;
 let cloudflareInFlight: Promise<IceServer[] | null> | null = null;
 
+type CloudflareConfig = NonNullable<ReturnType<typeof cloudflareConfig>>;
+
+/** One request for a login. `retry` is false when asking again would give the same answer, such as a refused key. */
+async function requestCloudflareLogin(config: CloudflareConfig): Promise<{ servers: IceServer[] | null; problem: string; retry: boolean }> {
+  try {
+    const response = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(config.keyId)}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${config.keySecret}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: config.ttlSeconds }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(CLOUDFLARE_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) return { servers: null, problem: `HTTP ${response.status}`, retry: response.status === 429 || response.status >= 500 };
+    const servers = normalizeIceServers(((await response.json()) as { iceServers?: unknown }).iceServers);
+    if (!servers.some((server) => server.urls.some((url) => /^turns?:/i.test(url)))) return { servers: null, problem: "no TURN entry", retry: false };
+    return { servers, problem: "", retry: false };
+  } catch (error) {
+    return { servers: null, problem: error instanceof Error ? error.name : "unknown", retry: true };
+  }
+}
+
 /**
  * Cloudflare Realtime TURN: CLOUDFLARE_TURN_KEY_ID + CLOUDFLARE_TURN_KEY_SECRET (+ optional CLOUDFLARE_TURN_TTL seconds).
  * POST https://rtc.live.cloudflare.com/v1/turn/keys/{id}/credentials/generate-ice-servers returns short-lived logins.
@@ -83,29 +110,15 @@ async function cloudflareIceServers(): Promise<IceServer[] | null> {
 
   cloudflareInFlight = (async () => {
     try {
-      const response = await fetch(
-        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(config.keyId)}/credentials/generate-ice-servers`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${config.keySecret}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ ttl: config.ttlSeconds }),
-          cache: "no-store",
-          signal: AbortSignal.timeout(CLOUDFLARE_TIMEOUT_MS),
-        },
-      );
-      if (!response.ok) {
-        console.warn(`[ice-servers] Cloudflare TURN returned HTTP ${response.status}`);
-        return null;
+      for (let attempt = 1; attempt <= CLOUDFLARE_ATTEMPTS; attempt += 1) {
+        const result = await requestCloudflareLogin(config);
+        if (result.servers) {
+          cloudflareCache = { servers: result.servers, reuseUntil: Date.now() + Math.min((config.ttlSeconds * 1000) / 2, CLOUDFLARE_REUSE_MAX_MS) };
+          return result.servers;
+        }
+        console.warn(`[ice-servers] Cloudflare TURN attempt ${attempt} of ${CLOUDFLARE_ATTEMPTS} failed: ${result.problem}`);
+        if (!result.retry) break;
       }
-      const servers = normalizeIceServers(((await response.json()) as { iceServers?: unknown }).iceServers);
-      if (!servers.some((server) => server.urls.some((url) => /^turns?:/i.test(url)))) {
-        console.warn("[ice-servers] Cloudflare TURN response had no TURN entry");
-        return null;
-      }
-      cloudflareCache = { servers, reuseUntil: Date.now() + Math.min((config.ttlSeconds * 1000) / 2, CLOUDFLARE_REUSE_MAX_MS) };
-      return servers;
-    } catch (error) {
-      console.warn("[ice-servers] Cloudflare TURN request failed:", error instanceof Error ? error.name : "unknown");
       return null;
     } finally {
       cloudflareInFlight = null;

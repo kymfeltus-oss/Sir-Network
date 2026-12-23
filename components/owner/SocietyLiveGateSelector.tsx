@@ -47,13 +47,16 @@ export default function SocietyLiveGateSelector() {
 
   useEffect(() => {
     let cancelled = false;
-    void fetch("/api/society/live", { credentials: "include", cache: "no-store" })
+    const read = () => void fetch("/api/society/live", { credentials: "include", cache: "no-store" })
       .then((response) => response.json().catch(() => ({})))
       .then((body: { minTierRank?: unknown }) => {
         if (!cancelled && Number.isInteger(Number(body.minTierRank))) setRank(Number(body.minTierRank));
       })
       .catch(() => { if (!cancelled) setMessage("Current audience access could not be loaded."); });
-    return () => { cancelled = true; };
+    read();
+    // It goes back to public after a broadcast, which may have ended since this page was opened.
+    window.addEventListener("focus", read);
+    return () => { cancelled = true; window.removeEventListener("focus", read); };
   }, []);
 
   const current = rank ?? 0;
@@ -66,7 +69,7 @@ export default function SocietyLiveGateSelector() {
           {[0, 2, 3, current].filter((value, index, values) => values.indexOf(value) === index).map((value) => <option key={value} value={value}>{labels[value]}</option>)}
         </select>
       </label>
-      <p id="society-live-gate-status" className={styles.gateStatus} role="status">{saving ? "Saving audience access…" : message || (rank === null ? "Reading the server-confirmed setting…" : `Saved: ${labels[current]}`)}</p>
+      <p id="society-live-gate-status" className={styles.gateStatus} role="status">{saving ? "Saving audience access…" : message || (rank === null ? "Reading the server-confirmed setting…" : current > 0 ? `Saved: ${labels[current]}. This broadcast only; it returns to public when the broadcast ends.` : `Saved: ${labels[current]}`)}</p>
     </div>
   );
 }

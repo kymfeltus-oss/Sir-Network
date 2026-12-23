@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { currentUser } from "@/lib/auth";
 import { dbAll, dbRun, type DbRow } from "@/lib/db";
 import { DIAGNOSTICS_TARGET, PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
+import { expireSocietyLiveGate, resetSocietyLiveGate } from "@/lib/live/gate-reset";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
 import { LIVE_STREAM_STATE_ID, type LiveStreamState, type OwnerPublisherSession, type PreflightCheck, type PublishMode } from "@/lib/live/types";
 import { createLiveSession, endActiveLiveSession, endLapsedBrowserCameraBroadcast, isActiveGuestMediaChannel, transitionLiveSession } from "@/lib/live/session";
@@ -166,6 +167,7 @@ export async function runGoLive(mode: GoLiveMode, actor: string): Promise<{ ok: 
     }
   }
 
+  await expireSocietyLiveGate();
   const session = await createLiveSession(actor, state.concert_title, mode);
   try {
     const next = await updateLiveState({
@@ -209,6 +211,8 @@ export async function endBroadcast(actor: string): Promise<LiveStreamState> {
     updated_by: actor,
   });
   await endActiveLiveSession(actor);
+  // Not only when `state` was live: the camera page closes its camera session, which takes it off air, just before this.
+  await resetSocietyLiveGate();
   return next;
 }
 

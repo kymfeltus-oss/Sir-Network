@@ -12,6 +12,7 @@ import {
   ensureDatabaseSchema,
   type DbRow
 } from '@/lib/db';
+import { expireSocietyLiveGate } from '@/lib/live/gate-reset';
 import { createNotice, isBlocked, listThread, markThreadRead } from '@/lib/social';
 
 export type SocietyTier = 'visitor' | 'free' | 'socialite' | 'premier' | 'founder' | 'admin';
@@ -1053,10 +1054,9 @@ export async function advanceBenefit(id:number){
 
 export async function societyLiveState(request:Request,user:UserRow|null,societyId:number){
   const context=await societyViewerContext(request,user,societyId);
-  const [gate,live]=await Promise.all([
-    dbGet<{min_tier_rank:number}>('SELECT min_tier_rank FROM society_live_gate WHERE id=?',['current']),
-    dbGet<DbRow>('SELECT is_live,current_state,playback_url,publish_status,playback_status FROM live_stream_state ORDER BY updated_at DESC LIMIT 1')
-  ]);
+  const live=await dbGet<DbRow>('SELECT is_live,current_state,playback_url,publish_status,playback_status FROM live_stream_state ORDER BY updated_at DESC LIMIT 1');
+  if(!live?.is_live) await expireSocietyLiveGate();
+  const gate=await dbGet<{min_tier_rank:number}>('SELECT min_tier_rank FROM society_live_gate WHERE id=?',['current']);
   const minTierRank=Number(gate?.min_tier_rank||0),isLive=Boolean(live?.is_live);
   return {isLive,minTierRank,allowed:isLive&&context.tierRank>=minTierRank,requiredTier:tierForRank(minTierRank),viewerUrl:'/live/stream',hubUrl:'/live/hub',state:String(live?.current_state||'offline')};
 }

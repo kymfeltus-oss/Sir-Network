@@ -339,8 +339,17 @@ export async function isVerifiedPublisherSession(request: Request, sessionId: st
   );
 }
 
+/* Old signals are cleared at most this often per server instance: viewers joining send many signals at once, and each
+   clear reads the whole table. */
+const SIGNAL_CLEANUP_INTERVAL_MS = 30_000;
+let lastSignalCleanup = 0;
+
 export async function storeSignal(id: string, channel: string, senderId: string, targetId: string | null, payload: unknown): Promise<void> {
-  await dbRun("DELETE FROM live_camera_signals WHERE created < ?", [Date.now() - 10 * 60 * 1000]);
+  const nowMs = Date.now();
+  if (nowMs - lastSignalCleanup >= SIGNAL_CLEANUP_INTERVAL_MS) {
+    lastSignalCleanup = nowMs;
+    await dbRun("DELETE FROM live_camera_signals WHERE created < ?", [nowMs - 10 * 60 * 1000]);
+  }
   await dbRun("INSERT INTO live_camera_signals(id,channel,sender_id,target_id,payload,created) VALUES(?,?,?,?,?,?)", [id, channel, senderId, targetId, JSON.stringify(payload), Date.now()]);
 }
 

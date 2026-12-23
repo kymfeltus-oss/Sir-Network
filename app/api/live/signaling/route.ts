@@ -60,6 +60,9 @@ export async function POST(request: Request) {
   const targetId = safeString(body?.targetId, 160);
   const sessionId = safeString(body?.sessionId, 160);
   if (!channel || !senderId || !body?.payload || typeof body.payload !== "object") return NextResponse.json({ error: "Invalid camera signal." }, { status: 400 });
+  // Pages opened before diagnostics became opt-in still send one per camera event: accept them without touching the database.
+  const signal = body.payload as { type?: unknown; debug?: unknown };
+  if (signal.type === "diag" && signal.debug !== true) return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   try {
     const user = await currentUser(request);
     const identity = viewerIdentity(request, user);

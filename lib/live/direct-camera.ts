@@ -5,7 +5,7 @@ export type DirectCameraSignal =
   | { type: "offer"; viewerId: string; publisherId: string; offerId?: string; sdp: RTCSessionDescriptionInit }
   | { type: "answer"; viewerId: string; publisherId: string; offerId?: string; sdp: RTCSessionDescriptionInit }
   | { type: "ice"; targetId: string; senderId: string; offerId?: string; candidate: RTCIceCandidateInit }
-  | { type: "diag"; role: "publisher" | "viewer"; clientId: string; event: string; data?: Record<string, unknown>; at: number };
+  | { type: "diag"; role: "publisher" | "viewer"; clientId: string; event: string; data?: Record<string, unknown>; at: number; debug?: true };
 
 export type StoredCameraSignal = { id: string; senderId: string; targetId: string | null; payload: DirectCameraSignal; created: number };
 
@@ -134,17 +134,19 @@ export function createSignalCursor(overlapMs = 5000) {
 export type RtcLog = (event: string, data?: Record<string, unknown>) => void;
 
 /**
- * Temporary WebRTC diagnostics: logs to the console and, up to `remoteLimit` records per page, to the signaling
- * store under DIAGNOSTICS_TARGET so a two-device test can be read back from the server.
+ * WebRTC diagnostics: logs to the console and, only on a page opened with ?camera-debug, up to `remoteLimit` records
+ * per page to the signaling store under DIAGNOSTICS_TARGET, so a two-device test can be read back from the server.
+ * Never on by default: it is one request per event, and a few viewers joining at once overloaded the live database.
  */
 export function createRtcLogger(role: "publisher" | "viewer", clientId: () => string, post: (payload: DirectCameraSignal) => void, remoteLimit = 0): RtcLog {
   let sent = 0;
+  const remote = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("camera-debug");
   return (event, data) => {
     console.info(`[sir-webrtc] ${role} ${event}`, data ?? {});
-    if (sent >= remoteLimit) return;
+    if (!remote || sent >= remoteLimit) return;
     sent += 1;
     try {
-      post({ type: "diag", role, clientId: clientId(), event, data, at: Date.now() });
+      post({ type: "diag", role, clientId: clientId(), event, data, at: Date.now(), debug: true });
     } catch {
       // Diagnostics must never affect the media path.
     }

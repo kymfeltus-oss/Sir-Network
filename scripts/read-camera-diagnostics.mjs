@@ -1,3 +1,4 @@
+// Only pages opened with ?camera-debug in the address (e.g. /live/stream?camera-debug) store diagnostics.
 // Read-only: prints the temporary browser-camera WebRTC diagnostics stored in live_camera_signals.
 // Usage:  node scripts/read-camera-diagnostics.mjs [channel] [--minutes=10]
 //   With DATABASE_URL set it reads that Postgres database; otherwise the local SQLite file (SIR_DB or data/sir.sqlite3).

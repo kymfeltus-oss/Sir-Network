@@ -3,6 +3,7 @@
 .dialog h2 { margin: 0 0 12px; font-size: 20px; font-weight: 800; }
 .dialog p { margin: 0; color: #d6d6da; font-size: 14px; line-height: 1.5; }
 .summary { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.dialog .download { margin-bottom: 14px; color: #d9ff5a; }
 .summary img { width: 128px; max-height: 128px; border-radius: 10px; object-fit: contain; background: #000; }
 
 .form { display: grid; gap: 12px; color: #fff; font-size: 14px; }

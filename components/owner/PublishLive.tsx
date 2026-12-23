@@ -10,7 +10,7 @@ const STAGES: Record<PublishStep["stage"], string> = { preparing: "Getting the v
 const MEMBERS: Record<number, string> = { 1: "Paid Society members", 2: "Premier and Founding Socialites", 3: "Founding Socialites" };
 
 /** Publish one saved live: its title, who can watch, and the progress of the upload. */
-export function PublishForm({ live, onPublished, onLater, laterLabel }: { live: SavedLive; onPublished: (live: SavedLive) => void; onLater: () => void; laterLabel: string }) {
+export function PublishForm({ live, onPublished, onLater, laterLabel, downloaded = false }: { live: SavedLive; onPublished: (live: SavedLive) => void; onLater: () => void; laterLabel: string; downloaded?: boolean }) {
   const [title, setTitle] = useState(live.title);
   const [rank, setRank] = useState(live.minTierRank);
   const [step, setStep] = useState<PublishStep | null>(null);
@@ -67,19 +67,26 @@ export function PublishForm({ live, onPublished, onLater, laterLabel }: { live: 
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     <div className={styles.actions}>
       <button className={styles.primary} type="button" disabled={busy || copying} onClick={() => void publish()}>{busy ? "Publishing…" : "Publish"}</button>
-      {busy ? null : <button className={styles.primary} type="button" disabled={copying} onClick={() => void publish(true)}>Publish and save a copy</button>}
+      {busy || downloaded ? null : <button className={styles.primary} type="button" disabled={copying} onClick={() => void publish(true)}>Publish and save a copy</button>}
       {busy
         ? <button className={styles.secondary} type="button" onClick={() => abort.current?.abort()}>Stop upload</button>
         : <button className={styles.secondary} type="button" onClick={onLater}>{laterLabel}</button>}
-      <button className={styles.secondary} type="button" disabled={busy || copying} onClick={() => void copy()}><Download size={16} aria-hidden="true" />{copying ? "Preparing…" : "Save a copy"}</button>
+      <button className={styles.secondary} type="button" disabled={busy || copying} onClick={() => void copy()}><Download size={16} aria-hidden="true" />{copying ? "Preparing…" : downloaded ? "Download again" : "Save a copy"}</button>
     </div>
   </div>;
 }
 
-/** Asked on the camera page as soon as a live ends. */
+/** Opens on the camera page as soon as a live ends: downloads it, and asks whether to publish it. */
 export default function PublishLiveDialog({ live, onClose }: { live: SavedLive; onClose: () => void }) {
   const [published, setPublished] = useState(false);
   const [picture, setPicture] = useState("");
+  const [download, setDownload] = useState<"preparing" | "done" | "failed">("preparing");
+  const downloadStarted = useRef(false);
+  useEffect(() => {
+    if (downloadStarted.current) return;
+    downloadStarted.current = true;
+    downloadLive(live).then(() => setDownload("done"), () => setDownload("failed"));
+  }, [live]);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
   useEffect(() => {
@@ -101,9 +108,10 @@ export default function PublishLiveDialog({ live, onClose }: { live: SavedLive; 
       <h2 id="publish-live-title">Publish this live to your video library?</h2>
       <div className={styles.summary}>
         {picture ? <img src={picture} alt="" /> : null}
-        <p>Saved on this device: {clock(live.durationMs)}, {megabytes(live.bytes)}. If you choose not now, you can publish it later from Live Hub in the admin hub, on this same device and browser.</p>
+        <p>{clock(live.durationMs)}, {megabytes(live.bytes)}. If you choose not now, you can publish it later from Live Hub in the admin hub, on this same device and browser.</p>
       </div>
-      <PublishForm live={live} laterLabel="Not now" onLater={onClose} onPublished={() => setPublished(true)} />
+      <p className={styles.download} role="status">{download === "preparing" ? "Getting your download ready…" : download === "done" ? "Your copy is going to your Downloads folder. If your browser asks, choose Allow." : "The automatic download did not work. Use Download again below."}</p>
+      <PublishForm live={live} downloaded laterLabel="Not now" onLater={onClose} onPublished={() => setPublished(true)} />
     </>}
   </dialog>;
 }

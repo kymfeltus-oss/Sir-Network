@@ -205,7 +205,7 @@ function CountdownPanel({ seconds, eventName, presenterName, targetDateTime, loa
 
 function graphicBuilderLabel(preset: OwnerGraphicsPreset) {
   const metadata = decodeGraphicsPresetMetadata(preset);
-  return metadata.builderKind === "SANCTUARY_VIDEO" ? "Sanctuary Video" : formatGraphicsTypeLabel(preset.type);
+  return metadata.builderKind === "SANCTUARY_VIDEO" ? "Roll-in Video" : formatGraphicsTypeLabel(preset.type);
 }
 
 /** The active graphics, drawn as wide as the window and scaled down to this screen. Their text is sized from the
@@ -370,7 +370,7 @@ function buildQuickGraphicsSwitches(presets: OwnerGraphicsPreset[]): QuickGraphi
     {
       id: "video",
       label: "Video",
-      hint: "Sanctuary / roll-in playback",
+      hint: "Roll-in playback",
       preset: presets.find((preset) => isVideoPreset(preset)) ?? null,
     },
     {
@@ -380,9 +380,9 @@ function buildQuickGraphicsSwitches(presets: OwnerGraphicsPreset[]): QuickGraphi
       preset: presets.find((preset) => preset.type === "LOWER_THIRD") ?? null,
     },
     {
-      id: "offering",
-      label: "Offering",
-      hint: "Giving prompt",
+      id: "donation",
+      label: "Donation",
+      hint: "Donation prompt",
       preset: presets.find((preset) => preset.type === "OFFERING") ?? null,
     },
     {

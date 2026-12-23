@@ -11,7 +11,7 @@ import {
 } from "react";
 import {
   BadgeIcon,
-  BookOpen,
+  Quote,
   Film,
   HeartHandshake,
   Loader2,
@@ -51,7 +51,7 @@ const BUILDER_KINDS = [...GRAPHICS_PRESET_TYPES, "SANCTUARY_VIDEO"] as const;
 const TYPE_ICONS: Record<GraphicsBuilderKind, typeof BadgeIcon> = {
   LOWER_THIRD: BadgeIcon,
   OFFERING: HeartHandshake,
-  SCRIPTURE: BookOpen,
+  SCRIPTURE: Quote,
   SLATE: Square,
   TICKER: Ticket,
   SANCTUARY_VIDEO: Film,
@@ -63,7 +63,7 @@ const LAYOUT_OPTIONS: Array<{ value: GraphicLayoutMode; label: string }> = [
   { value: "partial", label: "Partial" },
   { value: "ticker", label: "Ticker" },
   { value: "corner_bug", label: "Corner Bug" },
-  { value: "sanctuary_video", label: "Sanctuary Video" },
+  { value: "sanctuary_video", label: "Roll-in Video" },
 ];
 
 const POSITION_OPTIONS: Array<{ value: GraphicPositionAnchor; label: string }> = [
@@ -79,14 +79,14 @@ const UPLOAD_SLOTS = [
   {
     key: "logo",
     label: "Logo",
-    description: "Main event or ministry mark",
+    description: "Main event or brand mark",
     accept: "image/png,image/jpeg,image/webp",
     target: "image",
   },
   {
-    key: "offering-logo",
-    label: "Offering Logo",
-    description: "Giving, seed, QR, or offering art",
+    key: "donation-logo",
+    label: "Donation Logo",
+    description: "Donation, QR, or campaign art",
     accept: "image/png,image/jpeg,image/webp",
     target: "image",
   },
@@ -98,7 +98,7 @@ const UPLOAD_SLOTS = [
     target: "image",
   },
   {
-    key: "sanctuary-video",
+    key: "roll-in-video",
     label: "Video",
     description: "MP4 or WEBM for full-screen stream playback",
     accept: "video/mp4,video/webm",
@@ -134,8 +134,8 @@ type ApiAssetResponse = {
 type UploadedSlotAssets = Partial<Record<(typeof UPLOAD_SLOTS)[number]["key"], { label: string; url: string }>>;
 
 const DEFAULT_FORM = {
-  primary: "PASTOR IAN CRAIG",
-  secondary: "LEAD PASTOR",
+  primary: "GUEST NAME",
+  secondary: "TITLE / ROLE",
   customDuration: 45,
 };
 
@@ -151,7 +151,7 @@ function getDurationSeconds(mode: DurationMode, customDuration: number) {
 }
 
 function builderLabel(kind: GraphicsBuilderKind) {
-  return kind === "SANCTUARY_VIDEO" ? "Sanctuary Video" : formatGraphicsTypeLabel(kind as GraphicsPresetType);
+  return kind === "SANCTUARY_VIDEO" ? "Roll-in Video" : formatGraphicsTypeLabel(kind as GraphicsPresetType);
 }
 
 function getBuilderHelp(kind: GraphicsBuilderKind) {
@@ -159,8 +159,8 @@ function getBuilderHelp(kind: GraphicsBuilderKind) {
     return {
       primary: "Video Title",
       secondary: "Production Notes",
-      placeholderPrimary: "SANCTUARY SCREEN ROLL-IN",
-      placeholderSecondary: "Mirror the house-screen video to stream",
+      placeholderPrimary: "VIDEO ROLL-IN",
+      placeholderSecondary: "Play a full-screen video on stream",
     };
   }
 
@@ -622,7 +622,7 @@ export default function GraphicsSuitePrepClient() {
                     <input
                       value={mediaUrl}
                       onChange={(event) => setMediaUrl(event.target.value)}
-                      placeholder="/videos/sanctuary-roll-in.mp4 or https://..."
+                      placeholder="/videos/roll-in.mp4 or https://..."
                       className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
                     />
                   </label>
@@ -699,7 +699,7 @@ export default function GraphicsSuitePrepClient() {
                   <input
                     value={imageUrl}
                     onChange={(event) => setImageUrl(event.target.value)}
-                    placeholder="/branding/awakening-lockup.png or https://..."
+                    placeholder="/images/logo.png or https://..."
                     className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
                   />
                 </label>
@@ -1041,7 +1041,7 @@ export default function GraphicsSuitePrepClient() {
       <div className="grid gap-3 rounded-[6px] border border-white/10 bg-[#050814]/94 p-4 sm:grid-cols-3">
         {[
           ["Position controls", "Save X/Y placement, size, anchor, and layer for every graphic."],
-          ["Sanctuary video", "Pre-build a video roll-in that can be displayed on stream from the Cockpit deck."],
+          ["Roll-in video", "Pre-build a video roll-in that can be displayed on stream from the Cockpit deck."],
           ["Duration timers", "Manual, 15s, 30s, and custom durations are saved with every preset."],
         ].map(([title, copy]) => (
           <div key={title} className="rounded-[6px] border border-white/10 bg-white/[0.03] p-4">

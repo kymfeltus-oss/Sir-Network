@@ -488,7 +488,10 @@ export function sortGraphicsForRender(graphics: GraphicsRenderModel[]): Graphics
   });
 }
 
+/** OFFERING and SCRIPTURE are the names saved in the database; people see Donation and Quote. */
 export function formatGraphicsTypeLabel(type: GraphicsPresetType): string {
+  if (type === "OFFERING") return "Donation";
+  if (type === "SCRIPTURE") return "Quote";
   return type
     .split("_")
     .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
@@ -506,29 +509,29 @@ export function getGraphicsTypeHelp(type: GraphicsPresetType): {
       return {
         primary: "Main Text",
         secondary: "Subtitle / Role",
-        placeholderPrimary: "PASTOR IAN CRAIG",
-        placeholderSecondary: "LEAD PASTOR",
+        placeholderPrimary: "GUEST NAME",
+        placeholderSecondary: "TITLE / ROLE",
       };
     case "OFFERING":
       return {
-        primary: "Offering Callout",
-        secondary: "Giving Details",
-        placeholderPrimary: "WAYS TO GIVE",
-        placeholderSecondary: 'TEXT "300" TO 77977',
+        primary: "Donation Callout",
+        secondary: "Donation Details",
+        placeholderPrimary: "WAYS TO DONATE",
+        placeholderSecondary: "YOURWEBSITE.COM/DONATE",
       };
     case "SCRIPTURE":
       return {
-        primary: "Scripture Reference",
-        secondary: "Scripture Text",
-        placeholderPrimary: "JOHN 3:16",
-        placeholderSecondary: "For God so loved the world...",
+        primary: "Quote Source",
+        secondary: "Quote Text",
+        placeholderPrimary: "SPEAKER OR SOURCE",
+        placeholderSecondary: "Add the quote here...",
       };
     case "SLATE":
       return {
         primary: "Slate Headline",
         secondary: "Slate Support Copy",
         placeholderPrimary: "STARTING SOON",
-        placeholderSecondary: "Service begins in moments",
+        placeholderSecondary: "The show begins in moments",
       };
     case "TICKER":
       return {

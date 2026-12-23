@@ -1,6 +1,6 @@
 'use client';
 
-import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import CommunityPoll, { communityPollCopy } from './CommunityPoll';
 import { MediaFallback, SafeImage, mediaUrl, postMedia, reducedMotion, type FeedItem, type FeedUser } from './SocialShared';
 import { SocialIcon } from './SocialIcons';
@@ -51,7 +51,8 @@ export function VideoStage({ src, alt, canLike, onLike, className = '', children
   const video = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [paused, setPaused] = useState(true);
-  const [wide, setWide] = useState(false);
+  const [shape, setShape] = useState(0);
+  const [fills, setFills] = useState(false);
   const isMuted = useMuted();
   const { like, heart } = useLikeBurst(canLike, onLike);
 
@@ -80,9 +81,23 @@ export function VideoStage({ src, alt, canLike, onLike, className = '', children
     return () => observer.disconnect();
   }, [src, failed]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div className={`${css.stage} ${className}`} {...taps}>
+  // Shows the whole video. It fills the space only when that trims a little off the sides, never the top or bottom.
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !shape) return;
+    const fit = () => {
+      const space = element.clientWidth / Math.max(1, element.clientHeight);
+      setFills(space <= shape && space / shape >= 0.85);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [shape, src, failed]);
+
+  return <div className={`${css.stage} ${className}`} style={shape ? { '--shape': Math.min(1.91, Math.max(9 / 16, shape)) } as CSSProperties : undefined} {...taps}>
     {!src || failed ? <MediaFallback label="Video unavailable" /> : <>
-      <video ref={video} className={wide ? css.fitContain : ''} src={src} aria-label={alt} muted={isMuted} loop playsInline preload="metadata" onLoadedMetadata={event => setWide(event.currentTarget.videoWidth > event.currentTarget.videoHeight * 1.05)} onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onError={() => setFailed(true)} />
+      <video ref={video} className={fills ? '' : css.fitContain} src={src} aria-label={alt} muted={isMuted} loop playsInline preload="metadata" onLoadedMetadata={event => setShape(event.currentTarget.videoWidth / event.currentTarget.videoHeight || 0)} onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onError={() => setFailed(true)} />
       {paused ? <button type="button" className={css.playButton} onClick={play} aria-label="Play video"><SocialIcon name="play" /></button> : <button type="button" className={css.pauseButton} onClick={() => video.current?.pause()}>Pause</button>}
       <button type="button" className={css.soundButton} onClick={() => setMuted(!isMuted)} aria-pressed={!isMuted} aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'}><SocialIcon name={isMuted ? 'soundOff' : 'soundOn'} /></button>
     </>}
@@ -110,7 +125,7 @@ export default function PostMedia({ item, me, signInHref, onLike, onVote, eager 
   const pollCopy = format === 'poll' && options.length ? communityPollCopy(item.extra) : null;
   if (pollCopy) return <CommunityPoll postId={item.id} copy={pollCopy} question={title} body={body} options={options} votes={options.map((_, index) => Number(item.social?.votes?.[index] || 0))} myVote={item.social?.my_vote ?? null} signedIn={Boolean(me)} signInHref={signInHref} onVote={onVote} />;
 
-  if (ids.length && (format === 'video' || format === 'reel')) return <VideoStage className={css.frame} src={mediaUrl(ids[0])} alt={title || `Video from @${handle}`} canLike={Boolean(me)} onLike={onLike} />;
+  if (ids.length && (format === 'video' || format === 'reel')) return <VideoStage className={`${css.frame} ${css.frameVideo}`} src={mediaUrl(ids[0])} alt={title || `Video from @${handle}`} canLike={Boolean(me)} onLike={onLike} />;
 
   if (ids.length && format !== 'audio') {
     const go = (index: number) => carousel.current?.scrollTo({ left: index * carousel.current.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' });

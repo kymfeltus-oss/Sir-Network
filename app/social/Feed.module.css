@@ -73,6 +73,8 @@
 .stage { position: relative; overflow: hidden; background: #050505; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .frame { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: #050505; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .frameSquare { aspect-ratio: 1; }
+/* A video keeps its own shape, and always fits on screen between the bars. */
+.frameVideo { width: 100%; aspect-ratio: var(--shape, 9 / 16); max-height: calc(100dvh - var(--header) - var(--bars) - 48px); }
 .frame > img, .stage > video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .stage > video.fitContain { object-fit: contain; }
 .mediaFallback { display: grid; place-items: center; width: 100%; height: 100%; padding: 12px; background: #19191b; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; }
@@ -292,7 +294,7 @@
 .lightboxMedia { display: flex; flex-direction: column; justify-content: safe center; min-width: 0; overflow-y: auto; background: #050505; }
 @media (min-width: 901px) {
   /* Beside the comments the media fills the pane whole instead of keeping the feed's crop. */
-  .lightboxMedia > .frame { flex: 1; min-height: 0; aspect-ratio: auto; }
+  .lightboxMedia > .frame { flex: 1; width: auto; min-height: 0; max-height: none; aspect-ratio: auto; }
   .lightboxMedia .frame img, .lightboxMedia .frame video { object-fit: contain; }
   .lightboxMedia > .dots { flex: none; margin: 0; padding: 10px; }
 }

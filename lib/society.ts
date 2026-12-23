@@ -551,10 +551,8 @@ export async function defaultSociety() {
   return society;
 }
 
-const FREE_TIER_DEF = { key: 'free' as const, rank: 0, title: 'Free membership', monthly: 0, description: 'Follow SIR. Society for free: public and free-member posts, new-post alerts and creator updates.' };
-
 async function ensureSocietyTiers(societyId: number) {
-  for (const def of [FREE_TIER_DEF, ...TIER_DEFS]) {
+  for (const def of TIER_DEFS) {
     const existing = await dbGet<{ id: number }>('SELECT id FROM society_tiers WHERE society_id=? AND tier_rank=? ORDER BY id LIMIT 1', [societyId, def.rank]);
     if (existing) continue;
     const prefix = `society_${def.key}`;
@@ -759,7 +757,10 @@ export async function listSocietyPosts(request: Request, user: UserRow | null, s
       minTierRank:minRank, membersOnly, oneTimePriceCents: row.one_time_price_cents == null ? null : Number(row.one_time_price_cents),
       isPinned:Boolean(row.is_pinned), collectionId, collectionSlug:String(row.collection_slug||''), created:Number(row.created),
       likesCount:Number(row.likes_count||0), commentsCount:Number(row.comments_count||0), likedByMe:Boolean(row.liked_by_me), savedByMe:Boolean(row.saved_by_me),
-      unlocked, hasMedia: unlocked && Boolean(row.media_id),
+      unlocked,
+      // True on a locked post too, so the page can show a locked preview. The file itself stays behind requirePostAccess and
+      // societyMediaForPost.
+      hasMedia: Boolean(row.media_id),
       poll: type === 'poll' && unlocked ? await pollOutput(postId, user?.id || null) : null,
       comments: unlocked ? await commentOutputs(postId) : []
     };
@@ -803,9 +804,8 @@ export async function createSocietyPost(user: UserRow, societyId: number, input:
   const teaser = String(input.teaser || '').trim();
   const body = String(input.body || '').trim();
   if (!title || title.length > 180 || body.length > 30_000 || teaser.length > 500) throw new ApiError('Invalid post content.', 400);
-  const minTierRank = Math.max(0, Math.min(3, Math.trunc(Number(input.minTierRank || 0))));
-  // Free-member posts (Patreon's "free members" audience): level 0, but only for members, free or paid.
-  const membersOnly = minTierRank === 0 && input.membersOnly === true;
+  // Audiences are Public (0) or a paid level. An old members-only request goes to the first paid level, never to Public.
+  const minTierRank = Math.max(input.membersOnly === true ? 1 : 0, Math.min(3, Math.trunc(Number(input.minTierRank || 0))));
   const price = input.oneTimePriceCents == null || input.oneTimePriceCents === '' ? null : Number(input.oneTimePriceCents);
   if (price != null && (!Number.isInteger(price) || price < 100 || price > 100_000)) throw new ApiError('One-time price must be between $1 and $1,000.', 400);
   const collectionId = input.collectionId ? Number(input.collectionId) : null;
@@ -813,7 +813,7 @@ export async function createSocietyPost(user: UserRow, societyId: number, input:
   const mediaId = input.mediaId ? String(input.mediaId) : null;
   if (mediaId && !await dbGet('SELECT 1 AS ok FROM society_media WHERE id=? AND owner=?', [mediaId, user.id])) throw new ApiError('Media upload unavailable.', 404);
   return dbTransaction(async () => {
-    const id = await dbInsert('INSERT INTO society_posts(society_id,collection_id,type,title,teaser,min_tier_rank,members_only,notified,one_time_price_cents,is_pinned,scheduled_for,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [societyId, collectionId, type, title, teaser, minTierRank, membersOnly ? 1 : 0, scheduledFor <= now() ? 1 : 0, price, dbBool(Boolean(input.isPinned)), scheduledFor, 'published', now(), now()]);
+    const id = await dbInsert('INSERT INTO society_posts(society_id,collection_id,type,title,teaser,min_tier_rank,members_only,notified,one_time_price_cents,is_pinned,scheduled_for,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [societyId, collectionId, type, title, teaser, minTierRank, 0, scheduledFor <= now() ? 1 : 0, price, dbBool(Boolean(input.isPinned)), scheduledFor, 'published', now(), now()]);
     await dbRun('INSERT INTO society_post_payloads(post_id,body,media_id) VALUES(?,?,?)', [id, body, mediaId]);
     if (type === 'poll') {
       const options = Array.isArray(input.pollOptions) ? input.pollOptions.map(v => String(v).trim()).filter(Boolean).slice(0, 10) : [];
@@ -834,9 +834,10 @@ export async function updateSocietyPost(user: UserRow, postId: number, input: Re
   if (typeof input.teaser === 'string') await dbRun('UPDATE society_posts SET teaser=?,updated=? WHERE id=?', [input.teaser.trim().slice(0,500), now(), postId]);
   if (typeof input.body === 'string') await dbRun('UPDATE society_post_payloads SET body=? WHERE post_id=?', [input.body.trim().slice(0,30_000), postId]);
   if (input.minTierRank !== undefined) {
-    const rank = Math.trunc(Number(input.minTierRank));
-    if (!Number.isInteger(rank) || rank < 0 || rank > 3) throw new ApiError('Invalid audience.', 400);
-    await dbRun('UPDATE society_posts SET min_tier_rank=?,members_only=?,updated=? WHERE id=?', [rank, rank === 0 && input.membersOnly === true ? 1 : 0, now(), postId]);
+    const requested = Math.trunc(Number(input.minTierRank));
+    if (!Number.isInteger(requested) || requested < 0 || requested > 3) throw new ApiError('Invalid audience.', 400);
+    const rank = input.membersOnly === true ? Math.max(1, requested) : requested;
+    await dbRun('UPDATE society_posts SET min_tier_rank=?,members_only=?,updated=? WHERE id=?', [rank, 0, now(), postId]);
   }
   return { updated:true };
 }
@@ -901,13 +902,10 @@ export async function notifyEligibleMembers(societyId:number, actorId:number, mi
   for(const row of rows){ if(Number(row.user_id)===actorId) continue; await dbRun('INSERT INTO social_notices(recipient,actor,kind,object_id,created) VALUES(?,?,?,?,?)',[row.user_id,actorId,kind,objectId,now()]); }
 }
 
-/** A creator update to members. It comes from the Society owner's account, so members find it in their thread with the creator. */
-/** Creator-update audiences, as on Patreon: everyone, paid members, free members, or one level and up. */
+/** Creator-update audiences: every paid member (Socialite and up), Premier and up, or Founding only. */
 const MASS_AUDIENCE: Record<string,string> = {
-  all: `(status IN ${PAID_STATUS_SQL} OR status='free')`,
-  paid: `status IN ${PAID_STATUS_SQL} AND tier_rank>=1`,
-  free: "status='free'",
-  socialite: `status IN ${PAID_STATUS_SQL} AND tier_rank=1`,
+  all: `status IN ${PAID_STATUS_SQL} AND tier_rank>=1`, // What the API uses when no audience is given.
+  socialite: `status IN ${PAID_STATUS_SQL} AND tier_rank>=1`,
   premier: `status IN ${PAID_STATUS_SQL} AND tier_rank>=2`,
   founder: `status IN ${PAID_STATUS_SQL} AND tier_rank>=3`
 };
@@ -1010,7 +1008,6 @@ export async function createSocietyCollection(societyId:number,input:Record<stri
 
 /** What each level includes until the creator edits it in Creator Studio. Higher levels include everything below them. */
 export const SOCIETY_BENEFITS = [
-  { rank: 0, items: ['Public and free-member posts', 'Alerts when new posts go up', 'Creator updates in your inbox'] },
   { rank: 1, items: ['Member-only feed and Socialite posts', 'Society discussion rooms', 'Member Live access', 'Direct messages with the creator'] },
   { rank: 2, items: ['Everything in Socialite', 'Premier posts and collections', 'Private drops and Premier Live', 'Premier Socialite Digital Drop'] },
   { rank: 3, items: ['Everything in Premier', 'Founding Socialite badge', 'Private Q&A and the Founder Room', 'Founding Socialite Welcome Pack'] }
@@ -1095,7 +1092,7 @@ export async function societyState(request:Request){
       id:Number(t.id),title:String(t.title),description:String(t.description),tierRank:rank,benefits:tierBenefits(t),
       // What Stripe charges when its prices are configured; the stored amount otherwise (checkout is closed then).
       amountCents:price?.monthly??Number(t.amount_cents||0),annualCents:price?.annual??null,
-      ...(context.isCreator?{welcomeNote:String(t.welcome_note||''),defaultWelcome:defaultWelcome(rank,String(t.title))}:{})
+      ...(context.isCreator?{welcomeNote:String(t.welcome_note||''),defaultWelcome:defaultWelcome(String(t.title))}:{})
     };
   });
   const paidTiers=tiers.filter(t=>t.tierRank>=1);
@@ -1169,13 +1166,11 @@ export async function grantMembership(input:MembershipInput){
     const given=await dbGet('SELECT 1 AS ok FROM society_benefit_fulfillments WHERE user_id=? AND society_id=? AND benefit_label=?',[input.userId,input.societyId,label]);
     if(!given) await dbInsert('INSERT INTO society_benefit_fulfillments(society_id,user_id,tier,benefit_label,status,due_at,updated) VALUES(?,?,?,?,?,?,?)',[input.societyId,input.userId,tier,label,'pending',now()+14*86400,now()]);
   }
-  if(paid||input.status==='free') await sendWelcomeNote(input.userId,input.societyId,rank);
+  if(paid) await sendWelcomeNote(input.userId,input.societyId,rank);
 }
 
-function defaultWelcome(rank:number,title:string){
-  return rank>=1
-    ? `Welcome to ${title}! Thank you for joining SIR. Society. Your member posts, rooms and benefits are open now, and you can message me here any time.`
-    : 'Welcome to SIR. Society! As a free member you will hear about new posts and creator updates. Join a paid level any time for member posts, rooms and Live.';
+function defaultWelcome(title:string){
+  return `Welcome to ${title}! Thank you for joining SIR. Society. Your member posts, rooms and benefits are open now, and you can message me here any time.`;
 }
 
 /** The level's welcome note, sent once from the creator when someone joins it or moves up to it (Patreon's welcome notes). */
@@ -1187,7 +1182,7 @@ async function sendWelcomeNote(userId:number,societyId:number,rank:number){
   const ownerId=await societyOwnerId(societyId);
   if(ownerId===userId||await isBlocked(ownerId,userId)) return;
   const tierRow=await dbGet<DbRow>('SELECT title,welcome_note FROM society_tiers WHERE society_id=? AND tier_rank=? ORDER BY id LIMIT 1',[societyId,rank]);
-  const note=String(tierRow?.welcome_note||'').trim()||defaultWelcome(rank,String(tierRow?.title||SOCIETY_TIER_NAME[tierForRank(rank)]));
+  const note=String(tierRow?.welcome_note||'').trim()||defaultWelcome(String(tierRow?.title||SOCIETY_TIER_NAME[tierForRank(rank)]));
   const id=await dbInsert('INSERT INTO direct_messages(sender,recipient,body,created,kind,media,shared_record_id) VALUES(?,?,?,?,?,?,?)',[ownerId,userId,note,now(),'text','',null]);
   await createNotice(userId,ownerId,'message',id);
 }

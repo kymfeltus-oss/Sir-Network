@@ -111,6 +111,7 @@
 .billingPanel h3 { margin: 6px 0; font-size: 32px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; }
 .billingPanel code { display: block; margin-top: 6px; color: var(--soft); word-break: break-all; }
 .billingPanel.warn { margin: 0 0 24px; padding: 0; border: 0; }
+.main .copyRss { margin-top: 12px; }
 .warn p { color: #f0d778; line-height: 1.55; }
 .warnText { color: #ff9db1; }
 .statusLine { color: var(--body); line-height: 1.6; }
@@ -166,6 +167,18 @@ video.mediaFill { object-fit: contain; }
 .pinned .postHead > span::before { content: 'Pinned · '; }
 .post video, .post > img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; object-fit: contain; }
 .post audio { display: block; width: 100%; }
+/* A locked photo, video or audio post: 16:9, and taller only if its words and buttons need the room. */
+.lockedMediaPreview { position: relative; isolation: isolate; display: grid; align-content: center; justify-items: center; gap: 14px; aspect-ratio: 16 / 9; padding: 16px; border: 1px solid rgb(212 175 55 / 55%); border-radius: 12px; background: var(--obsidian); text-align: center; }
+.lockedBackdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; }
+.lockedBackdrop img { display: block; width: 100%; height: 100%; object-fit: cover; filter: blur(18px) saturate(1.1); transform: scale(1.15); }
+.lockedBackdrop::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at center, rgb(9 9 11 / 74%), rgb(9 9 11 / 36%)); }
+.lockedBadge { display: grid; justify-items: center; gap: 3px; }
+.lockedBadge > span { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 5px; border: 1px solid var(--brushed); border-radius: 50%; background: var(--obsidian); color: var(--brushed); }
+.lockedBadge svg { width: 20px; height: 20px; }
+.lockedBadge b { color: #f3e3b0; font-size: 19px; line-height: 1.25; }
+.lockedBadge small { color: var(--body); font-size: 14px; }
+.lockedActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.main .lockedBuy { background: rgb(9 9 11 / 80%); }
 .postBody h3 { margin: 16px 0 8px; font-size: 28px; line-height: 1.1; font-weight: 800; letter-spacing: -.035em; }
 .postBody p { max-width: 65ch; color: var(--body); line-height: 1.6; }
 .postActions { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 0 -14px; }
@@ -309,6 +322,9 @@ video.mediaFill { object-fit: contain; }
   .tileLock { bottom: 6px; left: 6px; padding: 3px 8px; font-size: 12px; }
   .mediaText { padding: 10px; }
   .mediaArt .quote { font-size: 13px; -webkit-line-clamp: 3; }
+  .lockedMediaPreview { gap: 10px; padding: 12px; }
+  .lockedBadge > span { width: 40px; height: 40px; margin-bottom: 2px; }
+  .lockedBadge b { font-size: 17px; }
   .main .filters input { flex-basis: 100%; margin-left: 0; }
   .threadForm, .creatorForm, .setup li, .invoiceTable > div, .perks > div { grid-template-columns: minmax(0, 1fr); }
   .collections article, .lock, .liveNow { flex-direction: column; align-items: flex-start; }

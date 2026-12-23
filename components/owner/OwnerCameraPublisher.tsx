@@ -27,6 +27,7 @@ import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settin
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
+import LiveShareButton from "@/components/live-social/LiveShareButton";
 import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
@@ -178,6 +179,7 @@ export default function OwnerCameraPublisher({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickLive, setQuickLive] = useState(false);
   const [quickMessage, setQuickMessage] = useState("");
+  const [shareMessage, setShareMessage] = useState("");
   const [hostComposer, setHostComposer] = useState("");
   const [hostChatBusy, setHostChatBusy] = useState(false);
   const [hostChatMessage, setHostChatMessage] = useState("");
@@ -931,6 +933,11 @@ export default function OwnerCameraPublisher({
   const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
   const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
+  useEffect(() => {
+    if (!shareMessage) return;
+    const timer = window.setTimeout(() => setShareMessage(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [shareMessage]);
   const [guestPanelOpen, setGuestPanelOpen] = useState(false);
   const guestRoster = useGuestRoster(status === "live" && broadcastIsLive);
   const guests = guestRoster.participants.filter((person) => person.status === "connected" && person.mediaChannel);
@@ -1080,6 +1087,8 @@ export default function OwnerCameraPublisher({
             <Users size={20} aria-hidden="true" />
             {waitingGuests ? <span className={publisherStyles.waitingCount} aria-hidden="true">{waitingGuests}</span> : null}
           </button>
+          <LiveShareButton variant="rail" className={publisherStyles.shareLive} disabled={!broadcastIsLive} onStatus={setShareMessage} />
+          {shareMessage ? <span className={publisherStyles.shareStatus} role="status">{shareMessage}</span> : null}
         </div>
 
         {guestPanelOpen ? <GuestPanel roster={guestRoster} live={status === "live" && broadcastIsLive} onClose={() => setGuestPanelOpen(false)} /> : null}

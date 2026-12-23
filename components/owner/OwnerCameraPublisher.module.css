@@ -192,6 +192,41 @@
   box-shadow: 0 6px 22px rgb(0 0 0 / 45%);
 }
 
+/* Share Live: works once the broadcast is on. */
+.shareLive {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 60%);
+  color: white;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+}
+
+.shareLive svg { width: 17px; height: 17px; }
+.shareLive:disabled { opacity: 0.4; }
+
+.shareStatus {
+  position: absolute;
+  right: calc(100% + 0.6rem);
+  bottom: 0.6rem;
+  width: max-content;
+  max-width: 12rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 80%);
+  color: white;
+  font-size: 0.75rem;
+}
+
 .publisherCameraRail {
   position: absolute;
   top: 50%;
@@ -483,6 +518,11 @@
     width: min(72vw, 20rem);
     max-width: min(72vw, 20rem);
   }
+}
+
+/* A phone on its side: keep the five buttons clear of the Control Room link. */
+@media (max-height: 480px) {
+  .publisherCameraRail { gap: 0.25rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

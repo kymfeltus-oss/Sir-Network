@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
 import { dbAll, dbGet, dbInsert, dbRun, ensureDatabaseSchema } from '@/lib/db';
-import { authRequired, bool, handleError, readJson, text } from '@/lib/http';
+import { ApiError, authRequired, bool, handleError, readJson, text } from '@/lib/http';
+import { catalogMediaResponse } from '@/lib/live/catalog-media';
+import { recordingStorageReady } from '@/lib/live/recordings';
+import { mediaIdsOf, removeUnusedMedia } from '@/lib/social-storage';
 import {
   accountCard,
   analytics,
@@ -50,6 +53,15 @@ function id(value: string | undefined) {
   return parsed;
 }
 
+/** Deletes an unpublished post and the files only it used. */
+async function deleteDraft(recordId: number, owner: number) {
+  const draft = await dbGet<{ extra: unknown }>('SELECT extra FROM records WHERE id=? AND owner=? AND state=?', [recordId, owner, 'draft']);
+  if (!draft) return;
+  await dbRun('DELETE FROM social_details WHERE record_id=?', [recordId]);
+  await dbRun('DELETE FROM records WHERE id=? AND owner=? AND state=?', [recordId, owner, 'draft']);
+  await removeUnusedMedia(mediaIdsOf(draft.extra));
+}
+
 async function bodyJson(request: Request) {
   return readJson(request);
 }
@@ -78,8 +90,12 @@ export async function GET(request: Request, context: Context) {
       return NextResponse.json(await listThread(viewer, id(path[1]), Number(params.get('before') || 0), Number(params.get('limit') || 50)));
     }
     if (path[0] === 'media' && path[1]) {
-      const row = await mediaForUser(path[1], user);
-      return new Response(Buffer.from(row.data as Uint8Array), { headers: { 'Content-Type': String(row.mime), 'Content-Length': String(row.bytes), 'Cache-Control': 'private, max-age=300' } });
+      const media = await mediaForUser(path[1], user);
+      if (media.link) return new Response(null, { status: 302, headers: { 'Cache-Control': 'private, no-store', Location: media.link } });
+      // Older media: answers the part requests that Safari needs to play a video.
+      const response = catalogMediaResponse(request, media.row!);
+      response.headers.set('Cache-Control', 'private, max-age=300');
+      return response;
     }
     if (path[0] === 'stories' && path[1] === 'archive') return NextResponse.json({ items: await storyArchive(authRequired(user)) });
     if (path[0] === 'stories') {
@@ -159,6 +175,8 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json({ id: messageId }, { status: 201 });
     }
     if (path[0] === 'media') {
+      // Only a site without a Blob store (a local copy, the tests) still keeps posted files in the database.
+      if (recordingStorageReady()) throw new ApiError('Uploading has changed. Refresh the page and try again.', 409);
       const form = await request.formData();
       const file = form.get('file');
       if (!(file instanceof File)) throw new Error('Multipart media upload required.');
@@ -289,12 +307,12 @@ export async function DELETE(request: Request, context: Context) {
       return NextResponse.json({ removed: true });
     }
     if (path[0] === 'drafts' && path[1]) {
-      await dbRun('DELETE FROM records WHERE id=? AND owner=? AND state=?', [id(path[1]), user.id, 'draft']);
+      await deleteDraft(id(path[1]), Number(user.id));
       return NextResponse.json({ deleted: true });
     }
     if (path[0] === 'schedule' && path[1]) {
       await dbRun('DELETE FROM social_schedule WHERE record_id IN (SELECT id FROM records WHERE id=? AND owner=?)', [id(path[1]), user.id]);
-      await dbRun('DELETE FROM records WHERE id=? AND owner=? AND state=?', [id(path[1]), user.id, 'draft']);
+      await deleteDraft(id(path[1]), Number(user.id));
       return NextResponse.json({ deleted: true });
     }
     if (path[0] === 'stories' && path[1]) {

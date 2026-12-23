@@ -3,6 +3,8 @@ import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ens
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
 import { commentOutput, extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
+import type { CatalogMediaRow } from './live/catalog-media';
+import { ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
 import { CYCLE_COMMENT_TEMPLATES, CYCLE_POST_TEMPLATES, CYCLE_STORY_TEMPLATES, insertOfficialRecord, officialArtDataUri } from './official-social.mjs';
 
 export const SOCIAL_PAGE_LIMIT = 24;
@@ -237,21 +239,37 @@ export async function createMedia(user: UserRow, file: File) {
   return { id, name: file.name.slice(0, 180), mime: file.type, bytes: data.length, url: `/api/social/media/${id}` };
 }
 
+/** Whether this viewer may see a post that shows the file. Public posts are open; others follow the post's own rules. */
+async function canSeeMedia(id: string, viewer: UserRow | null) {
+  const rows = databaseMode() === 'postgres'
+    ? await dbAll<{ id: number; visibility: string }>('SELECT r.id,r.visibility FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->\'media_ids\')=\'array\' THEN r.extra->\'media_ids\' ELSE \'[]\'::jsonb END) media(value) WHERE media.value=?))', ['published', id, id])
+    : await dbAll<{ id: number; visibility: string }>('SELECT r.id,r.visibility FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,\'$.media_ids\'))=\'array\' THEN json_extract(r.extra,\'$.media_ids\') ELSE \'[]\' END) WHERE value=?))', ['published', id, id]);
+  if (rows.some(row => row.visibility === 'public')) return true;
+  if (!viewer) return false;
+  for (const row of rows) if (await findRecord(Number(row.id), viewer)) return true;
+  return false;
+}
+
+/** One file, for a viewer who may see it: a link into the Blob store, or the bytes of older media kept in the database. */
 export async function mediaForUser(id: string, viewer: UserRow | null) {
-  const row = await dbGet<DbRow>('SELECT id,owner,name,mime,bytes,data FROM social_media WHERE id=?', [id]);
+  const stored = await storedMedia(id);
+  const owner = stored ? stored.owner : (await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]))?.owner;
+  if (owner == null || ((!viewer || Number(owner) !== Number(viewer.id)) && !await canSeeMedia(id, viewer))) throw new ApiError('Media unavailable.', 404);
+  if (stored) return { link: await storedMediaLink(stored) };
+  const row = await dbGet<CatalogMediaRow>('SELECT id,mime,bytes,data FROM social_media WHERE id=?', [id]);
   if (!row) throw new ApiError('Media unavailable.', 404);
-  const publicUse = databaseMode() === 'postgres'
-    ? await dbGet('SELECT 1 AS ok FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND r.visibility=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->\'media_ids\')=\'array\' THEN r.extra->\'media_ids\' ELSE \'[]\'::jsonb END) media(value) WHERE media.value=?))', ['published', 'public', id, id])
-    : await dbGet('SELECT 1 AS ok FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND r.visibility=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,\'$.media_ids\'))=\'array\' THEN json_extract(r.extra,\'$.media_ids\') ELSE \'[]\' END) WHERE value=?))', ['published', 'public', id, id]);
-  if ((!viewer || Number(row.owner) !== viewer.id) && !publicUse) throw new ApiError('Media unavailable.', 404);
-  return row;
+  return { row };
 }
 
 export async function deleteMedia(user: UserRow, id: string) {
-  const row = await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]);
+  const stored = await storedMedia(id);
+  const row = stored || await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]);
   if (!row) throw new ApiError('Media unavailable.', 404);
-  if (Number(row.owner) !== user.id) throw new ApiError('Only the owner may delete this media.', 403);
-  await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+  if (Number(row.owner) !== Number(user.id)) throw new ApiError('Only the owner may delete this media.', 403);
+  if (stored) {
+    await removeUnusedMedia([id]);
+    if (await storedMedia(id)) throw new ApiError('This file is still used in a post.', 409);
+  } else await dbRun('DELETE FROM social_media WHERE id=?', [id]);
   return { deleted: true };
 }
 
@@ -266,7 +284,7 @@ export async function createSocialRecord(user: UserRow, input: { title?: unknown
   if (!state) throw new ApiError('Invalid state.', 400);
   const media = mediaIdList(input.media);
   for (const id of media) {
-    const owned = await dbGet('SELECT 1 AS ok FROM social_media WHERE id=? AND owner=?', [id, user.id]);
+    const owned = await ownsStoredMedia(id, Number(user.id)) || await dbGet('SELECT 1 AS ok FROM social_media WHERE id=? AND owner=?', [id, user.id]);
     if (!owned) throw new ApiError('Media is not owned by this account.', 403);
   }
   if (['photo', 'video', 'audio', 'story', 'reel'].includes(format) && !media.length) throw new ApiError('Upload media before publishing this format.', 400);
@@ -284,7 +302,9 @@ export async function createSocialRecord(user: UserRow, input: { title?: unknown
   }
   const created = now();
   const extra = { format, media: media[0] || '', media_ids: media, source: typeof input.source === 'string' ? input.source.slice(0, 500) : '', options };
-  const id = await dbInsert('INSERT INTO records(kind,owner,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', ['post', user.id, title, body, JSON.stringify(extra), visibility, state, created, created]);
+  // Membership belongs to a channel, so a members-only post must name the author's for members to see it.
+  const channel = visibility === 'members' ? await dbGet<{ id: number }>('SELECT id FROM channels WHERE owner=?', [user.id]) : null;
+  const id = await dbInsert('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)', ['post', user.id, channel?.id || null, title, body, JSON.stringify(extra), visibility, state, created, created]);
   await dbRun('INSERT INTO social_details(record_id,format,media,source,options,expires,circle_id) VALUES(?,?,?,?,?,?,?)', [id, format, media[0] || '', extra.source, JSON.stringify(options), format === 'story' ? created + 86400 : 0, circleId]);
   if (input.due != null) await dbRun('INSERT INTO social_schedule(record_id,due,status,created) VALUES(?,?,?,?)', [id, Number(input.due), 'pending', created]);
   await notifyMentions(body, user, id);

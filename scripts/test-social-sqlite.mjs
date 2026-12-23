@@ -80,7 +80,7 @@ async function startLocalServer() {
   server = spawn(win ? (process.env.ComSpec || 'cmd.exe') : process.execPath, win ? ['/d', '/c', command] : [nextBin, 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
     cwd: process.cwd(),
     // Keep Next's .env.local deployment URL from replacing the disposable SQLite database in this contract test.
-    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_DB: dbPath, DATABASE_URL: '', DATABASE_URL_DATABASE_URL: '', DATABASE_URL_POSTGRES_URL: '', POSTGRES_URL: '', VERCEL: '', VERCEL_ENV: '' },
+    env: { ...process.env, NODE_ENV: 'test', SKIP_TEST_EMAILS: '1', DEV_AUTH_BYPASS: '0', SIR_LOCAL_AUTH_BYPASS: '0', SIR_DB: dbPath, DATABASE_URL: '', DATABASE_URL_DATABASE_URL: '', DATABASE_URL_POSTGRES_URL: '', POSTGRES_URL: '', BLOB_READ_WRITE_TOKEN: '', BLOB_STORE_ID: '', VERCEL: '', VERCEL_ENV: '' },
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
     windowsVerbatimArguments: win

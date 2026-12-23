@@ -2,6 +2,7 @@ import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, databaseMode, type DbRow 
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
 import { officialBadgeText } from './official-social.mjs';
+import { mediaIdsOf, removeUnusedMedia } from './social-storage';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -272,7 +273,7 @@ export function commentOutput(row: CommentRow) {
 
 export async function deleteOwnedRecord(recordId: number, user: UserRow, expectedKind?: string) {
   if (!Number.isSafeInteger(recordId) || recordId < 1) throw new ApiError('Invalid content.', 400);
-  const record = await dbGet<{ id: number; owner: number; kind: string; state: string }>('SELECT id,owner,kind,state FROM records WHERE id=?', [recordId]);
+  const record = await dbGet<{ id: number; owner: number; kind: string; state: string; extra: unknown }>('SELECT id,owner,kind,state,extra FROM records WHERE id=?', [recordId]);
   if (!record) throw new ApiError('Content unavailable.', 404);
   if (expectedKind && record.kind !== expectedKind) throw new ApiError('Content unavailable.', 404);
   if (Number(record.owner) !== Number(user.id)) throw new ApiError('Only the owner may delete this content.', 403);
@@ -284,7 +285,7 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
     [recordId, recordId]
   );
 
-  return dbTransaction(async () => {
+  const result = await dbTransaction(async () => {
     if (evidence) {
       await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND owner=?', ['archived', now(), recordId, user.id]);
       await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete.archived', recordId, now()]);
@@ -303,6 +304,9 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
     await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete', recordId, now()]);
     return { id: recordId, deleted: true, archived: false };
   });
+  // An archived post is kept as evidence, with its files.
+  if (result.deleted) await removeUnusedMedia(mediaIdsOf(record.extra));
+  return result;
 }
 
 // Mirrors the legacy access() rules: owners see their own records; a collab is visible only to

@@ -197,9 +197,6 @@ export default function CityHome() {
   const lead = poll ? undefined : posts.slice(0, 5).find(item => imageFor(item)) || posts[0];
   const leadImage = lead ? imageFor(lead) : '';
   const headlines = poll ? posts.slice(0, 4) : posts.filter(item => item !== lead).slice(0, 3);
-  // Trending: the posts already loaded for the ticker, most liked and discussed first. Nothing with no response is "trending".
-  const heat = (item: FeedItem) => Number(item.likes || 0) + Number(item.comments || 0);
-  const trending = (latest || []).filter(item => heat(item) > 0).sort((left, right) => heat(right) - heat(left)).slice(0, 8);
   const latestLoading = latest === null || channels === null;
   const voices = (channels || []).slice(0, 4);
 
@@ -217,11 +214,6 @@ export default function CityHome() {
               <div className={styles.tickerLoop}>{renderTickerTrack()}{renderTickerTrack(true)}</div>
             </div>
           </div>
-
-          {/* Phones open on the spotlight (this heading and the live card below) instead of the hero banner. */}
-          <header className={styles.spotHead}>
-            <h1>Culture in Motion</h1>
-          </header>
 
           <section className={styles.stage} aria-label="Founding personality">
             {/* sizes is the width the whole picture is drawn at (see .stageImage). */}
@@ -254,20 +246,20 @@ export default function CityHome() {
               <Link className="sir-pill" href="/live"><Video aria-hidden="true" />Enter the live room</Link>
             </div>
             <aside className={styles.liveScreen}>
-              <span className={`${styles.meta} ${styles.liveKicker}`} aria-live="polite">{liveStatus}</span>
+              <span className={styles.meta} aria-live="polite">{liveStatus}</span>
               {liveLocked ? <Link className={styles.liveFrame} href="/society" aria-label={`${societyLiveLabel(spotlight?.minTierRank)}. Open SIR Society`}>
-                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={`${styles.livePill} ${styles.goldPill}`}>Society live</span>
+                {poster}<span className={`${styles.livePill} ${styles.goldPill}`}>Society live</span>
               </Link> : featuredVideo && playing ? <div className={styles.liveFrame} aria-label={`Featured video: ${spotlightTitle}`}>
                 <CatalogVideoPlayer url={spotlight.playback_url!} sourceType={spotlight.source_type} title={spotlightTitle} />
               </div> : featuredVideo ? <button className={styles.liveFrame} type="button" onClick={() => setPlaying(true)} aria-label={`Play the featured video: ${spotlightTitle}`}>
-                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
+                {poster}<span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
               </button> : <Link className={styles.liveFrame} href="/live" aria-label={onAir ? `Watch live now: ${spotlightTitle}` : 'Open the live room'}>
-                {poster}<span className={styles.frameTitle}>{spotlightTitle}</span><span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
+                {poster}<span className={styles.playButton} aria-hidden="true"><Play fill="currentColor" /></span>
                 {onAir ? <span className={styles.livePill}><Radio aria-hidden="true" />Live now</span> : null}
                 {onAir && viewers !== null ? <span className={styles.viewers}><Eye aria-hidden="true" />{viewers.toLocaleString()} watching</span> : null}
               </Link>}
               <div className={styles.liveCopy}>
-                <strong className={featuredVideo && playing ? undefined : styles.wideTitle}>{spotlightTitle}</strong>
+                <strong>{spotlightTitle}</strong>
                 {featuredVideo ? null : <p>{liveCopy}</p>}
               </div>
             </aside>
@@ -280,19 +272,7 @@ export default function CityHome() {
             <Link href="/social?view=feed&compose=1"><Send aria-hidden="true" /><strong>Own your voice.</strong><ChevronRight aria-hidden="true" /></Link>
           </nav>
 
-          {trending.length ? <section className={styles.trending} aria-labelledby="trending-title">
-            <h2 id="trending-title"><Link href="/social?view=feed">Trending Now<ChevronRight aria-hidden="true" /></Link></h2>
-            <ul>{trending.map(item => {
-              const image = imageFor(item);
-              return <li key={item.id}><Link href={routeFor(item)}>
-                <span className={styles.trendMedia}>{image ? <img src={image} alt="" loading="lazy" onError={() => setBrokenMedia(current => new Set(current).add(item.id))} /> : <span aria-hidden="true">{excerpt(cleanTitle(item.title || item.body), 60) || 'SIR.'}</span>}</span>
-                <strong>{excerpt(cleanTitle(item.title || item.body), 60) || untitled(item)}</strong>
-                <small>@{item.owner_handle || 'sirnetwork'}</small>
-              </Link></li>;
-            })}</ul>
-          </section> : null}
-
-          <section className={`${styles.discoverSection} ${styles.latestSection}`} aria-labelledby="latest-title">
+          <section className={styles.discoverSection} aria-labelledby="latest-title">
             <div className={styles.sectionHead}>
               <div><h2 id="latest-title">The latest.</h2><p className={styles.sectionDek}>What the community is posting right now.</p></div>
               <Link href="/social?view=feed">Open the feed<ArrowRight aria-hidden="true" /></Link>

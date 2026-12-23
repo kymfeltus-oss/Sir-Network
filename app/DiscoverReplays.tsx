@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ArrowRight, ChevronRight, Play } from 'lucide-react';
+import { ArrowRight, Play } from 'lucide-react';
 import styles from './DiscoverReplays.module.css';
 
 /** A published row of the Live Hub replay library (GET /api/live/catalog, managed in /admin). */
@@ -99,7 +99,7 @@ export default function DiscoverReplays({ className = '' }: { className?: string
 
   return <section className={`${styles.section} ${className}`} aria-labelledby="replays-title">
     <div className={styles.head}>
-      <div><h2 id="replays-title"><span className={styles.wideTitle}>Past streams.</span><Link className={styles.phoneTitle} href="/live/hub">Watch the Replay<ChevronRight aria-hidden="true" /></Link></h2><p className={styles.dek}>Catch up on previous live shows and conversations.</p></div>
+      <div><h2 id="replays-title">Past streams.</h2><p className={styles.dek}>Catch up on previous live shows and conversations.</p></div>
       <Link className={styles.all} href="/live/hub">All replays<ArrowRight aria-hidden="true" /></Link>
     </div>
     {!hero ? <p className="sir-muted" role="status">Loading past streams…</p> : <>
@@ -112,9 +112,8 @@ export default function DiscoverReplays({ className = '' }: { className?: string
           <span className="sir-pill"><Play fill="currentColor" aria-hidden="true" />Watch replay</span>
         </span>
       </Link>
-      {/* On phones the newest replay leads the shelf instead of having its own showcase. */}
-      <ul className={styles.shelf} aria-label="More past streams">
-        {[hero, ...shelf].map(replay => <li key={replay.id} className={replay === hero ? styles.phoneOnly : undefined}>
+      {shelf.length ? <ul className={styles.shelf} aria-label="More past streams">
+        {shelf.map(replay => <li key={replay.id}>
           <Link className={styles.card} href={watchHref(replay)} aria-label={watchLabel(replay)}>
             <Thumbnail replay={replay} />
             <span className={styles.cardText}>
@@ -123,7 +122,7 @@ export default function DiscoverReplays({ className = '' }: { className?: string
             </span>
           </Link>
         </li>)}
-      </ul>
+      </ul> : null}
     </>}
   </section>;
 }

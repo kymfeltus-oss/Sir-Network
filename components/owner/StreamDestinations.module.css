@@ -10,7 +10,11 @@
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .name strong { font-size: 16px; }
 .name span { padding: 3px 9px; border: 1px solid rgb(255 255 255 / 35%); border-radius: 999px; color: #c8c8ce; font-size: 12px; font-weight: 700; }
-.name span[data-on="true"] { border-color: #8bd8ff; color: #8bd8ff; }
+.name span[data-status="standby"] { border-color: #8bd8ff; color: #8bd8ff; }
+.name span[data-status="connecting"] { border-color: #ffd27a; color: #ffd27a; }
+.name span[data-status="live"] { border-color: #c6ff1a; background: #c6ff1a; color: #080808; }
+.name span[data-status="error"] { border-color: #ff8a8a; color: #ffb3b3; }
+.panel .problem { color: #ffb3b3; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .panel button { min-height: 44px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 35%); border-radius: 999px; background: none; color: #fff; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
 .panel button.primary { border-color: #c6ff1a; background: #c6ff1a; color: #080808; }

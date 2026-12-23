@@ -2,9 +2,19 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { DESTINATION_TITLE_MAX, STREAM_PLATFORMS, type StreamDestination, type StreamDestinationsState, type StreamPlatform } from "@/lib/live/destination-platforms";
+import { RELAY_POLL_LIVE_MS, type RelaySnapshot } from "@/lib/live/relay-types";
 import styles from "./StreamDestinations.module.css";
 
 type Draft = { id: number | null; platform: StreamPlatform; serverUrl: string; streamKey: string; title: string; perShow: boolean };
+
+const IDLE_POLL_MS = 15_000;
+const STATUS_TEXT = { standby: "Standby", connecting: "Connecting", live: "Live", error: "Error" };
+
+function noticeFor(relay: RelaySnapshot | null) {
+  if (relay?.blocked === "not-configured") return "Setup only for now: LiveKit is not set up on this server, so nothing is sent to these platforms.";
+  if (relay?.blocked === "members-only") return "This live is members-only, so it is not sent to other platforms.";
+  return "Going live from the camera page sends the show to every platform turned on here. Members-only lives stay on this site.";
+}
 
 const platformOf = (id: StreamPlatform) => STREAM_PLATFORMS.find((item) => item.id === id) ?? STREAM_PLATFORMS[0];
 const labelOf = (item: StreamDestination) => platformOf(item.platform).label;
@@ -18,6 +28,7 @@ function newDraft(id: StreamPlatform): Draft {
    Broadcast Manager. A key goes to the server once, when saved; only its last characters ever come back. */
 export default function StreamDestinations() {
   const [state, setState] = useState<StreamDestinationsState | null>(null);
+  const [relay, setRelay] = useState<RelaySnapshot | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,6 +47,30 @@ export default function StreamDestinations() {
   useEffect(() => {
     void send("GET").catch((error: unknown) => setMessage({ text: error instanceof Error ? error.message : "Stream destinations are unavailable.", error: true }));
   }, [send]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      let next: RelaySnapshot | null = null;
+      try {
+        const response = await fetch("/api/owner/relay", { credentials: "include", cache: "no-store" });
+        if (response.ok) next = await response.json() as RelaySnapshot;
+      } catch { /* the last known status stays until the next check */ }
+      if (cancelled) return;
+      if (next) setRelay(next);
+      timer = window.setTimeout(() => void poll(), next?.blocked === "not-live" || next?.blocked === "not-configured" ? IDLE_POLL_MS : RELAY_POLL_LIVE_MS);
+    };
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, []);
+
+  const statusOf = (item: StreamDestination) => {
+    if (!item.active) return { id: "off", text: "Off", detail: "" };
+    const target = relay?.targets.find((entry) => entry.id === item.id);
+    const id = target?.status ?? (relay && !relay.blocked && (relay.phase === "starting" || relay.phase === "waiting") ? "connecting" : "standby");
+    return { id, text: STATUS_TEXT[id], detail: target?.detail ?? "" };
+  };
 
   const run = async (done: string, method: "POST" | "PATCH" | "DELETE", body: object) => {
     setBusy(true); setMessage(null);
@@ -102,7 +137,8 @@ export default function StreamDestinations() {
         </div>
         {draft ? null : <button type="button" className={styles.primary} disabled={!state || busy} onClick={() => { setMessage(null); setRemoving(null); setDraft(newDraft("youtube")); }}>Add destination</button>}
       </header>
-      <p className={styles.notice}>Setup only for now: going live does not send video to these platforms yet.</p>
+      <p className={styles.notice}>{noticeFor(relay)}</p>
+      {relay?.detail ? <p className={styles.notice} role="alert">{relay.detail}</p> : null}
       {state && !state.keyStorageReady ? <p className={styles.notice} role="alert">Stream keys cannot be saved yet: STREAM_KEY_ENCRYPTION_KEY is not set up on this server.</p> : null}
       {draft?.id === null ? form : null}
       {!state ? <p className={styles.empty}>{message?.error ? "Not loaded." : "Loading destinations…"}</p> : state.destinations.length === 0 && !draft ? <p className={styles.empty}>No destinations yet.</p> : (
@@ -111,8 +147,9 @@ export default function StreamDestinations() {
             <li key={item.id}>
               {draft?.id === item.id ? form : <>
                 <div className={styles.about}>
-                  <div className={styles.name}><strong>{labelOf(item)}</strong><span data-on={item.active}>{item.active ? "Standby" : "Off"}</span></div>
+                  <div className={styles.name}><strong>{labelOf(item)}</strong><span data-status={statusOf(item).id}>{statusOf(item).text}</span></div>
                   {item.title ? <p>{item.title}</p> : null}
+                  {statusOf(item).detail ? <p className={styles.problem}>{statusOf(item).detail}</p> : null}
                   <small>{item.serverUrl}</small>
                   <small>Key {item.keyEnding ? `ending ${item.keyEnding}` : "saved"}{item.perShow ? " · replace it before each show" : ""}</small>
                 </div>

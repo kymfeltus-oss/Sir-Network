@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { livekitUrl } from '@/lib/live/livekit-url';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -14,6 +15,15 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 // face model from storage.googleapis.com (connect-src), and 'wasm-unsafe-eval' allows compiling WebAssembly only;
 // JavaScript eval stays blocked in production.
 // Saved lives upload from the owner's browser straight to the Vercel Blob API (connect-src).
+// The camera page joins a LiveKit room to reach YouTube and the other platforms; LiveKit Cloud picks a server near it.
+function livekitSources() {
+  const url = livekitUrl();
+  if (!url) return '';
+  const { protocol, host } = new URL(url);
+  const name = host.endsWith('.livekit.cloud') ? '*.livekit.cloud' : host;
+  return ` ${protocol}//${name} ${protocol.replace('ws', 'http')}//${name}`;
+}
+
 function contentSecurityPolicy(production: boolean) {
   const scriptSrc = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", 'https://cdn.jsdelivr.net', ...(production ? [] : ["'unsafe-eval'"])];
   return [
@@ -22,7 +32,7 @@ function contentSecurityPolicy(production: boolean) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "media-src 'self' https: blob:",
-    "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com https://vercel.com/api/blob https://vercel.com/api/blob/",
+    "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com https://vercel.com/api/blob https://vercel.com/api/blob/" + livekitSources(),
     "frame-src 'self' https://youtube.com https://www.youtube.com https://youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",

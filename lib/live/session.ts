@@ -406,6 +406,9 @@ async function endSessionRow(session: SessionRow, actorUserId: number | null, pa
     await closeOpenGiftBroadcasts(now);
     await publishLiveEvent(String(session.id), "live.session.ended", actorUserId, null, payload);
   });
+  // Every way a live can end comes through here: the owner, a closed camera page, a lapsed lease.
+  const { stopRelay } = await import("@/lib/live/relay");
+  await stopRelay(String(session.id));
 }
 
 export async function endActiveLiveSession(actorEmail: string) {

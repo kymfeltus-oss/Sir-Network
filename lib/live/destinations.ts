@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, type DbRow } from "@/lib/db";
 import { DESTINATION_TITLE_MAX, MAX_DESTINATIONS, STREAM_PLATFORMS, type StreamDestination, type StreamDestinationsState, type StreamPlatform } from "@/lib/live/destination-platforms";
-import { sealSecret, secretBoxReady } from "@/lib/live/secret-box";
+import { openSecret, sealSecret, secretBoxReady } from "@/lib/live/secret-box";
 
 export const STREAM_KEY_PURPOSE = "stream-destination-key";
 const URL_MAX = 500;
@@ -126,4 +126,20 @@ export async function deleteDestination(actorId: number, id: unknown) {
     await dbRun("DELETE FROM stream_destinations WHERE id=?", [Number(row.id)]);
     await audit(actorId, "deleted", Number(row.id));
   });
+}
+
+/** Full addresses with their stream keys, for the relay only. Never send these to a browser or a log.
+    `ready` are the active ones; `unreadable` are active but their key cannot be opened. */
+export async function destinationUrls() {
+  const rows = await dbAll<Row>("SELECT * FROM stream_destinations ORDER BY id");
+  const all = rows.map((row) => {
+    let url: string | null = null;
+    try { url = `${row.server_url.replace(/\/+$/, "")}/${openSecret(row.key_sealed, STREAM_KEY_PURPOSE)}`; } catch { /* reported as unreadable */ }
+    return { id: Number(row.id), active: Number(row.active) === 1, url };
+  });
+  return {
+    all,
+    ready: all.flatMap(({ id, active, url }) => active && url ? [{ id, url }] : []),
+    unreadable: all.filter(({ active, url }) => active && !url).map(({ id }) => id),
+  };
 }

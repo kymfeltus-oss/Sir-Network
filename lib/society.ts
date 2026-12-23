@@ -13,6 +13,7 @@ import {
   type DbRow
 } from '@/lib/db';
 import { expireSocietyLiveGate } from '@/lib/live/gate-reset';
+import { stopRelay } from '@/lib/live/relay';
 import { createNotice, isBlocked, listThread, markThreadRead } from '@/lib/social';
 
 export type SocietyTier = 'visitor' | 'free' | 'socialite' | 'premier' | 'founder' | 'admin';
@@ -1063,6 +1064,8 @@ export async function setSocietyLiveGate(user:UserRow,minTierRank:number){
   const previous=await dbGet<{min_tier_rank:number}>('SELECT min_tier_rank FROM society_live_gate WHERE id=?',['current']);
   if(Number(previous?.min_tier_rank ?? 0)===minTierRank) return {minTierRank};
   await dbRun('INSERT INTO society_live_gate(id,min_tier_rank,updated_by,updated) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET min_tier_rank=excluded.min_tier_rank,updated_by=excluded.updated_by,updated=excluded.updated',['current',minTierRank,user.id,now()]);
+  // A live that becomes members-only leaves YouTube and the other platforms at once.
+  if(minTierRank>0) await stopRelay();
   if(minTierRank>0){const society=await defaultSociety(); await notifyEligibleMembers(society.id,user.id,minTierRank,'society_live',0);}
   return {minTierRank};
 }

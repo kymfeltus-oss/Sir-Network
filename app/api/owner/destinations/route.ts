@@ -1,11 +1,33 @@
 import { NextResponse } from "next/server";
 import { ownerResponse, requireOwner } from "@/lib/live/auth";
 import { createDestination, deleteDestination, DestinationError, listDestinations, updateDestination } from "@/lib/live/destinations";
+import { RelayError, relayIsUsing, syncRelayDestinations } from "@/lib/live/relay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
+
+const ON_AIR = "This platform is on air. Turn it off first, then change it.";
+
+/** Turning a platform on or off takes effect at once, also during a live. Its address and key stay as they are while it is on air. */
+async function changeDestination(actorId: number, body: Record<string, unknown>) {
+  if ((body.serverUrl !== undefined || body.streamKey) && await relayIsUsing(Number(body.id))) throw new DestinationError(ON_AIR, 409);
+  await updateDestination(actorId, body);
+  if (typeof body.active !== "boolean") return;
+  try {
+    await syncRelayDestinations(body.active);
+  } catch (error) {
+    // The switch must show what is really being sent.
+    await updateDestination(actorId, { id: body.id, active: !body.active });
+    throw new DestinationError(error instanceof RelayError ? error.message : "The platform could not be switched during the live.", 502);
+  }
+}
+
+async function removeDestination(actorId: number, body: Record<string, unknown>) {
+  if (await relayIsUsing(Number(body.id))) throw new DestinationError(ON_AIR, 409);
+  await deleteDestination(actorId, body.id);
+}
 
 /* The platforms a live is sent to. Every answer is the whole list, and never holds a stream key. */
 async function answer(request: Request, change?: (actorId: number, body: Record<string, unknown>) => Promise<void>) {
@@ -28,5 +50,5 @@ async function answer(request: Request, change?: (actorId: number, body: Record<
 
 export const GET = (request: Request) => answer(request);
 export const POST = (request: Request) => answer(request, createDestination);
-export const PATCH = (request: Request) => answer(request, updateDestination);
-export const DELETE = (request: Request) => answer(request, (actorId, body) => deleteDestination(actorId, body.id));
+export const PATCH = (request: Request) => answer(request, changeDestination);
+export const DELETE = (request: Request) => answer(request, removeDestination);

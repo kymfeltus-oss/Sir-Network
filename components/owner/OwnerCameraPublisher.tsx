@@ -21,6 +21,7 @@ import {
 import { errorName, requestCameraStream, type FacingMode } from "@/app/owner/publish/camera/capture";
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
+import { useStageRelay } from "@/app/owner/publish/camera/useStageRelay";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settings";
@@ -33,6 +34,7 @@ import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
 import PublishLiveDialog from "./PublishLive";
+import type { StageSource } from "@/app/owner/publish/camera/liveRecording/StageMixer";
 import { WEIGHTS, type Activity } from "@/app/owner/publish/camera/liveRecording/moments";
 import { useLiveRecording } from "@/app/owner/publish/camera/liveRecording/useLiveRecording";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
@@ -220,13 +222,20 @@ export default function OwnerCameraPublisher({
     ...hostFeed.items.flatMap((item) => item.kind === "event" || item.author === ownName ? [] : [{ id: item.id, weight: WEIGHTS[item.kind], at: item.at }]),
     ...hostFeed.reactions.map((item) => ({ id: `reaction-${item.id}`, weight: WEIGHTS.reaction, at: item.at })),
   ] : null, [hostFeed.available, hostFeed.items, hostFeed.reactions, ownName]);
-  const liveRecording = useLiveRecording(status === "live" && broadcastLive, {
+  const stageSource: StageSource = {
     host: () => streamRef.current,
     guests: () => Array.from(guestStageRef.current?.querySelectorAll<HTMLElement>('[role="group"]') ?? []).flatMap((tile) => {
       const video = tile.querySelector("video");
       return video ? [{ name: tile.getAttribute("aria-label") ?? "Guest", video }] : [];
     }),
-  }, activity);
+  };
+  const liveRecording = useLiveRecording(status === "live" && broadcastLive, stageSource, activity);
+  const relay = useStageRelay(status === "live" && broadcastLive, { sessionId, channel: liveChannel }, stageSource);
+  const relayTargets = relay.snapshot?.blocked ? [] : relay.snapshot?.targets ?? [];
+  const relayErrors = relayTargets.filter((target) => target.status === "error").length;
+  const relayText = relay.problem || relay.snapshot?.detail
+    || (relayTargets.length ? `${relayTargets.filter((target) => target.status === "live").length} of ${relayTargets.length} platforms live${relayErrors ? `, ${relayErrors} with an error` : ""}` : "");
+  const relayStopped = Boolean(relay.problem) || relay.snapshot?.phase === "failed" || (relay.snapshot?.phase === "ended" && !relay.snapshot.blocked);
   const quality = useSendQuality(getPeerConnections, signalingActive);
 
   // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes
@@ -1067,6 +1076,7 @@ export default function OwnerCameraPublisher({
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
             <div className={publisherStyles.statusBelow}>
+            {relayText || relayStopped ? <span className={`rounded-full bg-black/55 px-2.5 py-1 text-xs ${relayStopped || relayErrors ? "text-amber-200" : "text-white/85"}`} role="status">{relayText || "Not sending to other platforms"}{relayStopped ? <button className="ml-2 min-h-6 font-bold underline" type="button" onClick={() => void relay.retry()}>Try again</button> : null}</span> : null}
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
             {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
             </div>

@@ -27,6 +27,8 @@
     "@vercel/blob": "^3.0.1",
     "bcryptjs": "^3.0.2",
     "hls.js": "1.6.16",
+    "livekit-client": "^2.26.3",
+    "livekit-server-sdk": "^2.21.0",
     "lucide-react": "^1.17.0",
     "mediabunny": "^1.66.8",
     "next": "16.5.1",

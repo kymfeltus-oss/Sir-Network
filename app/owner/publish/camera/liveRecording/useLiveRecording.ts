@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StageRecorder, recorderType, type StageSource } from "./StageRecorder";
+import type { StageSource } from "./StageMixer";
+import { StageRecorder, recorderType } from "./StageRecorder";
 import { Moments, type Activity } from "./moments";
 import type { SavedLive } from "./store";
 

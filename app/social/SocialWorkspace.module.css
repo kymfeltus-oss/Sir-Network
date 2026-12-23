@@ -31,6 +31,9 @@
 .moduleBar a[aria-current='page'] svg { stroke-width: 2.5; }
 .moduleBar :focus-visible { outline-offset: -4px; }
 
+/* The site-wide header, navigation and footer. The wrapper adds no box of its own; phones hide it. */
+.siteChrome { display: contents; }
+
 .page { width: 100%; max-width: 1080px; min-width: 0; margin: 0 auto; padding: 16px 16px calc(var(--bars) + 24px); }
 .page:focus { outline: none; }
 .eyebrow { color: var(--citron); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
@@ -73,11 +76,12 @@
   .side { position: static; }
 }
 @media (max-width: 700px) {
-  .app { --global-bar: calc(63px + env(safe-area-inset-bottom, 0px)); --header: 69px; }
-}
-@media (max-width: 640px) {
+  /* Phones work like an app: one bar on top, and the module bar alone at the bottom. */
+  .app { --global-bar: 0px; --module-bar: calc(52px + env(safe-area-inset-bottom, 0px)); --header: 0px; min-height: 100dvh; }
+  .siteChrome { display: none; }
+  .moduleBar { padding-bottom: env(safe-area-inset-bottom, 0px); background: rgba(16, 16, 18, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
   .page { padding: 0 0 calc(var(--bars) + 20px); }
-  .page > footer { margin-inline: 12px; }
+  .appMessages .page { padding-bottom: var(--bars); }
   .layout { padding: 14px 12px 0; }
 }
 .appReels .page { padding: 0; }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
+import LogoutButton from '../_sir/LogoutButton';
 import { GridSkeleton, MediaGrid, PostCard, PostLightbox, PostSkeleton, ProfileHeader, StoriesTray, StoryViewer, groupStories } from './FeedParts';
 import { CommentSheet } from './SocialComments';
 import SocialComposer, { type ComposerMode, type ComposerResult } from './SocialComposer';
@@ -277,10 +278,29 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const gridItems = view === 'people' && mediaItems.length ? mediaItems : items;
   const grid = (label: string, none: string) => !listReady ? (failure ? null : <GridSkeleton />) : gridItems.length ? <><MediaGrid items={gridItems} label={label} onOpen={item => setLightboxId(item.id)} />{more}</> : empty(none);
 
+  // Phones hide the site header, so what only its menu reached opens from this one.
+  const phoneMenu = <details className={css.phoneMenu}>
+    <summary className={css.iconButton} aria-label="More of SIR Social"><SocialIcon name="more" /></summary>
+    <div className={css.phoneMenuPanel} onClick={event => { if ((event.target as HTMLElement).closest('a')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
+      {tabs.filter(([key]) => !['feed', 'reels', 'people'].includes(key)).map(([key, label]) => <Link key={key} href={tabHref(key)} aria-current={view === key ? 'page' : undefined}>{label}</Link>)}
+      <Link href="/">SIR. NETWORK home</Link>
+      <Link href="/account?mode=settings">Settings</Link>
+      {me ? <LogoutButton /> : <a href={signInHref}>Sign in</a>}
+    </div>
+  </details>;
+  const goBack = () => { if (window.history.length > 1) router.back(); else router.push('/social?view=feed'); };
+  const ownProfile = view === 'profile' && Boolean(account) && account?.id === me?.id;
+  const barTitle = view === 'profile' ? account?.handle || profileHandle : view === 'post' ? 'Post' : view === 'scheduling' ? 'Scheduled' : tabs.find(([key]) => key === view)?.[1];
+  // The feed has its own bar; Reels, search and messages start with their own first row.
+  const phoneBar = ['feed', 'reels', 'people', 'messages'].includes(view) ? null : <div className={`${css.feedBar} ${css.phoneOnly}`}>
+    {ownProfile ? null : <button type="button" className={css.iconButton} onClick={goBack} aria-label="Back"><SocialIcon name="left" /></button>}
+    <strong>{barTitle}{view === 'profile' && account && isFounder(account.handle) ? <> <FounderBadge /></> : null}</strong>{phoneMenu}
+  </div>;
+
   const content = (() => {
     if (view === 'feed') return <div className={css.column}>
       <h1 className={css.srOnly}>SIR Social feed</h1>
-      <div className={css.feedBar}><strong>SIR Social</strong><Link className={css.iconButton} href="/social?view=activity" aria-label="Activity"><SocialIcon name="activity" /></Link><Link className={css.iconButton} href="/social/dm" aria-label="Direct messages"><SocialIcon name="share" /></Link></div>
+      <div className={css.feedBar}><Link className={`${css.iconButton} ${css.phoneOnly}`} href="/" aria-label="Back to SIR. NETWORK"><SocialIcon name="left" /></Link><strong>SIR Social</strong><Link className={css.iconButton} href="/social?view=activity" aria-label="Activity"><SocialIcon name="activity" /></Link><Link className={css.iconButton} href="/social/dm" aria-label="Direct messages"><SocialIcon name="share" /></Link>{phoneMenu}</div>
       {tray}
       {retry}
       {!listReady ? (failure ? null : <><PostSkeleton /><PostSkeleton /></>) : items.length ? items.map((item, index) => <PostCard key={item.id} item={item} eager={index < 2} {...card} />) : empty('Your feed is empty. Create the first post.')}
@@ -347,17 +367,18 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   ];
   const activeBar = view === 'profile' && account && account.id === me?.id ? 'own' : view;
 
-  return <div className={`${styles.app} ${view === 'reels' ? styles.appReels : ''}`}>
-    <SiteHeader session={session} returnTo={here} flush accountInMenu menuLabel="Social modules" menuItems={tabs.map(([key, label]) => ({ href: tabHref(key), label, active: view === key }))} />
+  return <div className={`${styles.app} ${view === 'reels' ? styles.appReels : view === 'messages' ? styles.appMessages : ''}`}>
+    <div className={styles.siteChrome}><SiteHeader session={session} returnTo={here} flush accountInMenu menuLabel="Social modules" menuItems={tabs.map(([key, label]) => ({ href: tabHref(key), label, active: view === key }))} /></div>
     <main className={styles.page} id="main" tabIndex={-1}>
+      {phoneBar}
       {error ? <div className={styles.error} role="alert"><div>{error}</div><button type="button" className={css.textButton} onClick={() => setError('')}>Dismiss</button></div> : null}
       {content}
-      {view === 'reels' || view === 'messages' ? null : <SiteFooter />}
+      {view === 'reels' || view === 'messages' ? null : <div className={styles.siteChrome}><SiteFooter /></div>}
     </main>
     <nav className={styles.moduleBar} aria-label="SIR Social navigation">{bar.map(item => item.href
       ? <Link key={item.view} href={item.href} aria-label={item.label} title={item.label} aria-current={activeBar === item.view ? 'page' : undefined}><SocialIcon name={item.icon} /></Link>
       : <button key={item.view} type="button" aria-label={item.label} title={item.label} onClick={() => create(view === 'reels' ? 'reel' : 'post')}><SocialIcon name={item.icon} /></button>)}</nav>
-    <SiteNav active="social" session={session} returnTo={here} />
+    <div className={styles.siteChrome}><SiteNav active="social" session={session} returnTo={here} /></div>
     <div className={styles.toast} role="status">{toast ? <span>{toast}</span> : null}</div>
     {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} /> : null}
     {commentItem ? <CommentSheet key={commentItem.id} item={commentItem} me={me} signInHref={signInHref} onPosted={onPosted} onClose={() => setCommentsFor(null)} /> : null}

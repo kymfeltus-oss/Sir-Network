@@ -1,7 +1,7 @@
 /* Shared stage for the viewer room and Streamer POV: edge to edge, no frame. It follows the stream's shape
    (data-orientation on .canvas, read from the video by useStreamOrientation in streamStage.tsx):
-   - landscape (a desktop webcam): the whole 16:9 picture, never cropped, over a blurred copy of itself where it
-     leaves space;
+   - landscape (a desktop webcam): the whole 16:9 picture over a blurred copy of itself where it leaves space; on
+     phones it fills the screen like a phone stream, cropped evenly at the sides;
    - portrait (a phone): full-bleed 100vw x 100dvh (cover) on phones, and on wider screens a centred 9:16 column at
      full height over the blurred copy;
    - split (host and guest side by side): each half fills its space. */
@@ -66,6 +66,16 @@
 
 @media (max-width: 700px) {
   .canvas[data-orientation='portrait'] .backdrop {
+    display: none;
+  }
+}
+
+@media (max-width: 700px), (max-height: 520px) {
+  .canvas[data-orientation='landscape'] .video video {
+    object-fit: cover;
+  }
+
+  .canvas[data-orientation='landscape'] .backdrop {
     display: none;
   }
 }

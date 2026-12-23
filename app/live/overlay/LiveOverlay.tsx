@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, Gift, Heart, MonitorPlay, Shield, SmilePlus } from 'lucide-react';
+import { Eye, Gift, Heart, MonitorPlay, Shield, SmilePlus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
 import LiveModerationPanel from '../../../components/live-social/LiveModerationPanel';
@@ -360,6 +360,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
           <span className={styles.badge} aria-label={shownViewers == null ? 'Viewer count loading' : `${shownViewers.toLocaleString()} watching`}><Eye size={15} aria-hidden="true" />{shownViewers == null ? '…' : formatCount(shownViewers)}<em className={styles.wideOnly}>watching</em></span>
           <span className={styles.badge} aria-label={`${likes.toLocaleString()} likes`}><Heart size={14} fill="currentColor" aria-hidden="true" />{formatCount(likes)}<em>{likes === 1 ? 'like' : 'likes'}</em></span>
         </div>
+        <Link className={styles.closeRoom} href="/" aria-label="Leave the live stream"><X size={24} aria-hidden="true" /></Link>
         <LiveCreatorBadge handle={creatorHandle} fallbackName={fallbackName} profile={creatorProfile} reconnecting={reconnecting} onOpenProfile={() => setSheet({ kind: 'creator' })} />
         {likeCombo > 1 ? <span className={styles.likeCombo} key={likeCombo} aria-hidden="true">×{likeCombo} Combo</span> : null}
       </div>

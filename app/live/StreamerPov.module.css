@@ -44,3 +44,6 @@ button.supportSummary:hover, button.supportSummary:focus-visible { border-color:
   .supportSummary { max-width: calc(100vw - 24px); }
   .supportSummary strong { font-size: 10px; }
 }
+/* Phones: broadcast graphics sit above the chat. */
+@media (max-width: 700px), (max-height: 520px) { .pov { --graphics-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 306px); } }
+@media (max-height: 520px) { .pov { --graphics-bottom: 14px; --graphics-left: 45%; } }

@@ -299,13 +299,14 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const guestChannel = guest?.mediaChannel ?? null;
   const graphicsNotice = graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null;
 
-  /* Live: one screen between the site header and navigation, the video on top and the goal and chat below it. */
+  /* Live: one screen between the site header and navigation, the video on top and the goal and chat below it. On phones
+     the video is the whole screen and the rest floats over it. */
   if (live) {
     const livePlayer = hostPlayer && guestChannel
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
     const split = Boolean(hostPlayer && guestChannel);
-    // One stream is always shown whole, over a blurred copy of itself where its shape leaves space.
+    // Phones fill the screen with the stream; wider screens show it whole, over a blurred copy of itself where its shape leaves space.
     const video = <>
       <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"}>
         <StreamBackdrop containerRef={stageRef} className={frameStyles.backdrop} />
@@ -313,7 +314,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
       </div>
-      {graphicsNotice}
+      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact /> : null}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
     </>;
     return <div className={styles.liveRoom}>

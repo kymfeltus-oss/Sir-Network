@@ -34,3 +34,8 @@
 @media (max-width: 420px) {
   .names strong { max-width: 96px; }
 }
+
+/* Phones: the video fills the screen and the host is named at its top. */
+@media (max-width: 700px), (max-height: 520px) {
+  .pill { top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; max-width: calc(100% - 70px); }
+}

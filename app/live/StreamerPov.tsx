@@ -76,7 +76,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
       <div className={frameStyles.video}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
       <div className={styles.videoShade} aria-hidden="true" />
     </div>
-    {live && graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null}
+    {live && graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact /> : null}
     {live ? <GiftAnimationLayer gifts={feed.gifts} reactions={feed.reactions} ready={loaded} /> : null}
 
     <header className={styles.topBar}>

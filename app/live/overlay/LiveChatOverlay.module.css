@@ -54,3 +54,13 @@ button.author:hover, button.author:focus-visible { outline: none; text-decoratio
 .panel .composer { min-height: 46px; background: #0f0f11; box-shadow: none; }
 .panel .send:disabled { display: none; }
 .panel .composer input { padding-inline: 8px 0; text-overflow: ellipsis; }
+
+/* Phones: the panel floats over the full-screen video, so its lines get the overlay's look back. */
+@media (max-width: 700px), (max-height: 520px) {
+  .panel .list { align-content: end; gap: 4px; width: calc(100% - 54px); -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 100%); mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 100%); }
+  .panel .line { padding: 4px 10px 4px 5px; border-radius: 14px; background: rgb(0 0 0 / 30%); font-size: 13px; text-shadow: 0 1px 2px rgb(0 0 0 / 75%); }
+  .panel .author { color: var(--citron); font-size: 13px; }
+  .panel .initial { width: 20px; height: 20px; font-size: 10px; }
+  .panel .pinned { max-width: calc(100% - 54px); }
+  .panel .composer { background: rgb(9 9 9 / 60%); }
+}

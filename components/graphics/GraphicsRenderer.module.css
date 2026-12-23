@@ -169,3 +169,77 @@
   }
 }
 
+/* The owner's size, position and padding are inline styles, set for a 16:9 picture: only !important replaces them here. */
+@media (max-width: 700px), (max-height: 520px) {
+  .phoneCompact .lowerThird,
+  .phoneCompact .ticker {
+    top: auto !important;
+    right: auto !important;
+    bottom: var(--graphics-bottom, 24px) !important;
+    left: var(--graphics-left, 10px) !important;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content !important;
+    max-width: min(64%, 260px);
+    min-height: 0 !important;
+    padding: 6px 10px !important;
+    transform: none !important;
+  }
+
+  .phoneCompact .lowerThird {
+    border-left-width: 3px;
+    border-radius: 6px !important;
+  }
+
+  .phoneCompact .ticker {
+    max-width: calc(100% - 20px);
+  }
+
+  .phoneCompact:has(.ticker) .lowerThird {
+    bottom: calc(var(--graphics-bottom, 24px) + 38px) !important;
+  }
+
+  .phoneCompact .cornerBug {
+    top: calc(env(safe-area-inset-top, 0px) + 100px) !important;
+    right: 10px !important;
+    left: auto !important;
+    width: fit-content !important;
+    max-width: 36%;
+    min-height: 0 !important;
+    padding: 5px 8px !important;
+  }
+
+  .phoneCompact .lowerThird .logo {
+    position: static;
+    flex: none;
+    order: 2;
+    max-width: 44px;
+    max-height: 28px;
+  }
+
+  .phoneCompact .lowerThird .copy,
+  .phoneCompact .cornerBug .copy {
+    gap: 2px;
+    width: auto;
+    height: auto;
+  }
+
+  .phoneCompact .lowerThird .copy strong,
+  .phoneCompact .cornerBug .copy strong {
+    display: -webkit-box;
+    font-size: 14px;
+    line-height: 1.12;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .phoneCompact .lowerThird .copy span,
+  .phoneCompact .cornerBug .copy span {
+    display: -webkit-box;
+    font-size: 9px;
+    letter-spacing: .08em;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}

@@ -14,6 +14,9 @@ type GraphicsRendererProps = {
   interactive?: boolean;
   showInactive?: boolean;
   mediaControls?: boolean;
+  /** Live viewers: on a phone, lower thirds, tickers and corner bugs become small tags instead of the sizes set for a wide
+      picture. The screen places them with --graphics-bottom and --graphics-left. */
+  phoneCompact?: boolean;
   onGraphicPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
   onGraphicPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
   onGraphicPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
@@ -131,6 +134,7 @@ export default function GraphicsRenderer({
   interactive = false,
   showInactive = false,
   mediaControls = false,
+  phoneCompact = false,
   onGraphicPointerDown,
   onGraphicPointerMove,
   onGraphicPointerUp,
@@ -141,7 +145,7 @@ export default function GraphicsRenderer({
 
   return (
     <div
-      className={`${styles.root} ${interactive ? styles.interactive : ""} ${className}`}
+      className={`${styles.root} ${interactive ? styles.interactive : ""} ${phoneCompact ? styles.phoneCompact : ""} ${className}`}
       aria-label={visibleGraphics.length ? "Active broadcast graphics" : undefined}
     >
       {visibleGraphics.map((graphic) => (

@@ -29,6 +29,8 @@
   font-family: Arial, sans-serif;
 }
 
+/* Phones only, where the site header and menu are hidden. */
+.closeRoom { display: none; }
 .badges { position: absolute; top: 10px; left: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .liveNow, .badge { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; line-height: 1; white-space: nowrap; }
 .liveNow { background: var(--lime); color: #000; letter-spacing: .02em; }
@@ -244,12 +246,35 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   .chat { padding-inline: 4px; }
   .room .drawer { right: 4px; }
 }
-/* A phone on its side: the whole room scrolls rather than squeezing the chat away. */
+/* Phones: the video is the whole screen, and everything else floats over it. --below-h is the band at the bottom that holds
+   the goal, chat and message bar; broadcast graphics sit just above it. */
+@media (max-width: 700px), (max-height: 520px) {
+  .room, .room[data-shape='portrait'] { --below-h: clamp(250px, 40dvh, 340px); --stage-h: 100%; max-width: none; }
+  .stage { --graphics-bottom: calc(var(--below-h) + 10px); position: absolute; inset: 0; z-index: 0; height: auto; border: 0; border-radius: 0; }
+  .below { position: absolute; right: 0; bottom: 0; left: 0; z-index: 6; justify-content: flex-end; height: var(--below-h); padding-bottom: env(safe-area-inset-bottom, 0px); overflow: visible; background: linear-gradient(transparent, rgb(0 0 0 / 62%)); pointer-events: none; }
+  .root { --reaction-origin-right: 32px; --reaction-origin-bottom: 200px; }
+  .badges { top: calc(env(safe-area-inset-top, 0px) + 56px); }
+  .liveNow, .badge { min-height: 24px; padding: 2px 9px; font-size: 12px; }
+  .closeRoom { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 6px); right: 6px; z-index: 6; display: grid; place-items: center; width: 44px; height: 44px; color: #fff; filter: drop-shadow(0 1px 4px #000); pointer-events: auto; }
+  .likeCombo { right: 14px; bottom: calc(var(--below-h) + 10px); }
+  .root .giftBanner { top: calc(env(safe-area-inset-top, 0px) + 92px); bottom: auto; left: 10px; }
+  .room .chat { min-height: 0; padding: 0 10px 10px; pointer-events: none; }
+  .room .chat > * { pointer-events: auto; }
+  /* The share and host tools: a column on the right, above the message bar. */
+  .chatHeader { position: absolute; right: 6px; bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); z-index: 1; flex-direction: column; }
+  .chatHeader h2 { display: none; }
+  /* Clear of the open reaction picker. */
+  .chat:has(.picker) .chatHeader { bottom: calc(env(safe-area-inset-bottom, 0px) + 122px); }
+  .tool { width: 44px; height: 44px; color: #fff; filter: drop-shadow(0 1px 4px #000); }
+  .tool svg { width: 24px; height: 24px; }
+  .chatPending { text-shadow: 0 1px 3px #000; }
+}
+/* A phone on its side: the chat keeps to the left half, clear of the picture's middle. */
 @media (max-height: 520px) {
-  .room { --stage-h: 62dvh; overflow-y: auto; }
-  .room[data-shape='portrait'] { --stage-h: 62dvh; }
-  .below { flex: none; overflow: visible; }
-  .chat { flex: none; height: 230px; }
+  .room, .room[data-shape='portrait'] { --below-h: 62dvh; }
+  .below { right: 45%; background: linear-gradient(90deg, rgb(0 0 0 / 50%), transparent); }
+  .stage { --graphics-bottom: 12px; --graphics-left: 57%; }
+  .likeCombo { bottom: 14px; }
 }
 
 @media (max-width: 430px) {

@@ -4,7 +4,6 @@ import { Crown, PartyPopper, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import GoalProgress from '../../../components/live-social/GoalProgress';
 import { formatDollars, goalPercent, hasGoal, milestonePassed, type GoalMilestone, type LiveGame } from '../../../lib/live/goal';
-import { goalFont } from './liveFont';
 import type { LiveFeed } from './useLiveFeed';
 import styles from './LiveGoalCard.module.css';
 
@@ -38,7 +37,7 @@ export default function LiveGoalCard({ feed, loaded }: { feed: LiveFeed; loaded:
   const { game } = feed;
   const goal = hasGoal(game);
   if (!goal && !game.latestGifterName) return null;
-  return <section className={`${styles.card} ${goalFont.variable}`} aria-label="Community gift goal">
+  return <section className={styles.card} aria-label="Community gift goal">
     {goal ? <>
       <div className={styles.name}><span className={styles.eyebrow}>Community gift goal</span><h2>{game.goalTitle}</h2></div>
       <div className={styles.amounts}><strong>{formatDollars(game.goalCurrentCents)} / {formatDollars(game.goalTargetCents)}</strong><b>{goalPercent(game.goalCurrentCents, game.goalTargetCents)}%</b></div>

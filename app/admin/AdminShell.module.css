@@ -1,5 +1,5 @@
 /* The admin workspace frame: near-black, lime actions, gold accents. Used by /admin, /admin/overview and /analytics. */
-.page { --lime: #cbf62f; --gold: #e9b93c; --edge: #ffffff24; --edge-strong: #ffffff52; min-height: 100dvh; background: var(--ground, #060608); color: #fff; font-family: var(--font-live), 'Segoe UI', Arial, sans-serif; }
+.page { --lime: #cbf62f; --gold: #e9b93c; --edge: #ffffff24; --edge-strong: #ffffff52; min-height: 100dvh; background: var(--ground, #060608); color: #fff; }
 .page[data-section='analytics'] { --ground: #09090b; --lime: #c6f832; --gold: #d4af37; }
 .skip { position: fixed; top: 8px; left: 10px; z-index: 60; padding: 10px 14px; transform: translateY(-160%); background: #000; border: 2px solid var(--lime); font-weight: 700; text-decoration: none; }
 .skip:focus { transform: none; }
@@ -25,24 +25,6 @@
 .siteNav a[aria-current] svg { color: var(--gold); }
 
 .body { display: block; }
-.side { padding: 12px 12px 0; }
-.menuToggle, .group > button { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #fff; font-size: 15px; font-weight: 500; text-align: left; }
-.menuToggle { border: 1px solid var(--edge); padding: 0 14px; }
-.side svg { flex: none; width: 18px; height: 18px; }
-.side .chevron { width: 17px; margin-left: auto; transition: transform .15s; }
-[aria-expanded='true'] > .chevron { transform: rotate(180deg); }
-.sideNav { display: none; gap: 2px; padding: 8px 0 4px; }
-.sideNav[data-open='true'] { display: grid; }
-.sideNav a { display: flex; align-items: center; gap: 13px; min-height: 44px; padding: 0 12px; border-radius: 6px; color: #f1f1f3; font-size: 15px; font-weight: 500; text-decoration: none; }
-.sideNav a:hover, .group > button:hover { background: #ffffff12; }
-.sideNav a[aria-current='page'] { background: var(--lime); color: #0a0a0a; font-weight: 700; }
-.group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--edge); }
-.sideNav .child { font-size: 14px; }
-.logout { position: relative; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); }
-.logout > svg { position: absolute; top: 21px; left: 12px; pointer-events: none; }
-.logout form { display: flex; }
-.logout form button { width: 100%; min-height: 44px; padding: 0 12px 0 43px; border: 0; border-radius: 6px; font-size: 15px; font-weight: 500; text-align: left; }
-
 .main { min-width: 0; padding: 16px 12px calc(96px + env(safe-area-inset-bottom, 0px)); outline: none; }
 .status { padding: 30px 4px; color: #b6b6bd; }
 .notice { display: grid; justify-items: start; gap: 14px; max-width: 640px; padding: 40px 4px; }
@@ -58,13 +40,5 @@
   .siteNav a { position: relative; flex: none; flex-direction: row; gap: 9px; max-width: none; padding: 0 12px; font-size: 14px; color: #f1f1f3; }
   .siteNav a[aria-current]::after { content: ''; position: absolute; right: 4px; bottom: 9px; left: 4px; height: 2px; border-radius: 2px; background: var(--gold); }
   .body { display: grid; grid-template-columns: 188px minmax(0, 1fr); }
-  .side { position: sticky; top: 62px; height: calc(100dvh - 62px); padding: 26px 8px 18px 16px; overflow-y: auto; border-right: 1px solid var(--edge); }
-  .menuToggle { display: none; }
-  .sideNav, .sideNav[data-open] { display: flex; flex-direction: column; min-height: 100%; padding: 0; }
-  .sideNav a, .group > button { flex: none; min-height: 43px; padding: 0 8px; }
-  .sideNav .child { min-height: 36px; margin-bottom: 8px; padding: 0 12px; gap: 8px; font-size: 13px; white-space: nowrap; }
-  .logout { margin-top: auto; }
-  .logout > svg { left: 8px; }
-  .logout form button { padding-left: 39px; }
   .main { max-width: 1720px; padding: 18px 12px 28px 20px; }
 }

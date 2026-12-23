@@ -1,6 +1,6 @@
 .cockpit { min-width: 0; padding: 16px 14px; border: 1px solid rgb(212 175 55 / 40%); border-radius: 12px; background: #09090b; color: #fff; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
-.head h1 { color: #f0c96a; font-family: var(--font-goal), Georgia, serif; font-size: clamp(30px, 8vw, 42px); font-style: italic; font-weight: 500; line-height: 1.15; }
+.head h1 { color: #f0c96a; font-size: clamp(30px, 8vw, 42px); font-weight: 900; line-height: 1.05; letter-spacing: -.055em; }
 .pill { padding: 6px 13px; border-radius: 999px; background: #26262b; color: #d6d6da; font-size: 12px; font-weight: 800; line-height: 1; }
 .pill[data-live='true'] { background: var(--lime); color: #000; }
 .loadError { margin-bottom: 12px; color: #ffb4a8; font-size: 14px; }
@@ -37,7 +37,7 @@
 .side { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .side h2 { color: #d6d6da; font-size: 13px; font-weight: 600; }
 .likes, .gifter { min-width: 0; padding: 13px 15px; border: 1px solid rgb(212 175 55 / 40%); border-radius: 11px; background: #100f0c; }
-.likes strong { display: block; color: #f7e3a8; font-family: var(--font-goal), Georgia, serif; font-size: 44px; font-style: italic; font-weight: 500; line-height: 1.2; }
+.likes strong { display: block; color: #f7e3a8; font-size: 44px; font-weight: 900; line-height: 1.2; letter-spacing: -.045em; }
 .likes p { margin: 2px 0 7px; font-size: 13px; }
 .likeTrack { height: 9px; overflow: hidden; border-radius: 999px; background: #2a2a2f; }
 .likeTrack span { display: block; height: 100%; border-radius: 999px; background: var(--lime); transition: width .5s ease-out; }

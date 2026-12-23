@@ -34,7 +34,7 @@
 .liveNow { background: var(--lime); color: #000; letter-spacing: .02em; }
 .badge { background: rgb(0 0 0 / 62%); font-weight: 700; }
 .badge em { font-style: normal; font-weight: 500; }
-.likeCombo { position: absolute; right: 12px; bottom: 14px; z-index: 6; color: #fff; font-family: Georgia, serif; font-size: 19px; font-style: italic; font-weight: 700; text-shadow: 0 2px 8px #000, 0 0 2px #000; animation: combo-pop .22s ease-out both; }
+.likeCombo { position: absolute; right: 12px; bottom: 14px; z-index: 6; color: #fff; font-size: 19px; font-weight: 800; text-shadow: 0 2px 8px #000, 0 0 2px #000; animation: combo-pop .22s ease-out both; }
 /* In the video's short frame the gift line sits just above the creator pill. */
 .root .giftBanner { top: auto; bottom: 54px; left: 10px; }
 .citronHeart { display: block; color: var(--lime); fill: var(--lime); }

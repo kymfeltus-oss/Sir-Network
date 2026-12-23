@@ -129,7 +129,7 @@ export default function OwnerBackgroundClient() {
 
   return (
     <main className="min-h-dvh overflow-x-clip bg-[#020203] px-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 text-white">
-      <div className="mx-auto grid w-full max-w-[112rem] gap-2 xl:grid-cols-[12rem_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-[112rem] gap-2 min-[1200px]:grid-cols-[12rem_minmax(0,1fr)]">
         {/* Wrapped so the menu scrolls away on phones, where the preview is what stays pinned. */}
         <div className="min-w-0"><OwnerProductionSideMenu active="background" /></div>
         <div className="min-w-0">

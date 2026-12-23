@@ -4,7 +4,6 @@ import { Crown, Eye, Heart, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import DirectCameraViewer from "@/app/live/players/DirectCameraViewer";
 import HlsViewer from "@/app/live/players/HlsViewer";
-import { goalFont } from "@/app/live/overlay/liveFont";
 import GoalProgress from "@/components/live-social/GoalProgress";
 import { EMPTY_LIVE_GAME, GOAL_TARGET_MAX_CENTS, GOAL_TARGET_MIN_CENTS, GOAL_TITLE_MAX, LIKE_MILESTONE_STEP, formatCount, formatDollars, goalPercent, hasGoal, nextLikeMilestone, normalizeLiveGame, parseDollars, type LiveGame } from "@/lib/live/goal";
 import styles from "./LiveGoalCockpit.module.css";
@@ -106,7 +105,7 @@ export default function LiveGoalCockpit() {
   const disabled = !ready || busy !== null;
   const nextLikes = nextLikeMilestone(game.likeCount);
 
-  return <section className={`${styles.cockpit} ${goalFont.variable}`} aria-labelledby="owner-cockpit-title">
+  return <section className={styles.cockpit} aria-labelledby="owner-cockpit-title">
     <header className={styles.head}>
       <h1 id="owner-cockpit-title">Owner Cockpit</h1>
       <span className={styles.pill} data-live={monitor.live}>{monitor.live ? "LIVE" : "OFF AIR"}</span>

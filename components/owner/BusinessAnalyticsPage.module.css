@@ -4,8 +4,8 @@
 .panel p, .panel h1, .panel h2, .metrics, .metrics dd { margin: 0; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; }
 .heading > div:first-child { min-width: 0; }
-.heading h1 { font-family: var(--font-goal), Georgia, serif; font-size: clamp(29px, 2.35vw, 42px); font-style: italic; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; text-wrap: balance; }
-.heading h1 i { color: var(--gold); }
+.heading h1 { font-size: clamp(29px, 2.35vw, 42px); font-weight: 900; letter-spacing: -.055em; line-height: 1.15; text-wrap: balance; }
+.heading h1 i { font-style: normal; color: var(--gold); }
 .heading p { min-height: 22px; margin-top: 4px; font-size: 14px; line-height: 22px; }
 .controls { display: flex; flex: none; align-items: center; gap: 14px; }
 .ranges { display: flex; overflow: hidden; border: 1px solid var(--rule); border-radius: 7px; }
@@ -40,7 +40,7 @@
 .tableWrap th:first-child, .tableWrap td.empty { text-align: left; }
 .tableWrap thead th { font-size: 13px; font-weight: 400; vertical-align: bottom; }
 .tableWrap tbody th { font-weight: 600; }
-.tableWrap td.empty { padding-block: 8px; font-style: italic; }
+.tableWrap td.empty { padding-block: 8px; }
 .tableWrap tr[data-total] > * { font-weight: 700; }
 .tableWrap tr[data-total] td { color: var(--lime); }
 .tableWrap th[data-bar] { padding-left: 22px; text-align: left; }

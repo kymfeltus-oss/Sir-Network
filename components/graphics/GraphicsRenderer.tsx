@@ -7,6 +7,7 @@ import {
 } from "@/lib/owner/graphics-data-plane";
 import type { BroadcastMotion as Motion } from "@/lib/owner/broadcast-motion";
 import BroadcastMotion from "./BroadcastMotion";
+import CreatorGraphic from "./CreatorGraphic";
 import styles from "./GraphicsRenderer.module.css";
 
 type GraphicsRendererProps = {
@@ -131,6 +132,13 @@ function Graphic({
   );
 }
 
+/** Creator Studio templates have their own look; every other graphic keeps the one it was saved with. */
+function AnyGraphic({ phone, ...props }: Parameters<typeof Graphic>[0] & { phone: boolean }) {
+  const { graphic, interactive, onPointerDown, onPointerMove, onPointerUp, onPointerCancel } = props;
+  if (!graphic.template) return <Graphic {...props} />;
+  return <CreatorGraphic graphic={graphic} template={graphic.template} phone={phone} draggable={interactive} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} />;
+}
+
 /** A viewer's question and the owner's answer. The stylesheet places it, clear of a lower third or ticker. */
 function PromptCard({ graphic }: { graphic: GraphicsRenderModel }) {
   return (
@@ -167,8 +175,9 @@ export default function GraphicsRenderer({
       aria-label={visibleGraphics.length || motion ? "Active broadcast graphics" : undefined}
     >
       {visibleGraphics.map((graphic) => graphic.layoutMode === "prompt_card" ? <PromptCard key={graphic.id} graphic={graphic} /> : (
-        <Graphic
+        <AnyGraphic
           key={graphic.id}
+          phone={phoneCompact}
           graphic={graphic}
           theme={normalizedTheme}
           mediaControls={mediaControls}
@@ -179,7 +188,7 @@ export default function GraphicsRenderer({
           onPointerCancel={onGraphicPointerCancel}
         />
       ))}
-      {motion ? <BroadcastMotion motion={motion} active={visibleGraphics} phone={phoneCompact} renderGraphic={(graphic) => <Graphic graphic={graphic} theme={normalizedTheme} mediaControls={false} interactive={false} />} /> : null}
+      {motion ? <BroadcastMotion motion={motion} active={visibleGraphics} phone={phoneCompact} renderGraphic={(graphic) => <AnyGraphic phone={phoneCompact} graphic={graphic} theme={normalizedTheme} mediaControls={false} interactive={false} />} /> : null}
     </div>
   );
 }

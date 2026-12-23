@@ -199,12 +199,16 @@
   color: #d6e24a;
 }
 
-.root:has(.ticker) .promptCard {
+.root:has(:is(.ticker, [data-creator="handles"])) .promptCard {
   bottom: 18%;
 }
 
 .root:has(.lowerThird) .promptCard {
   bottom: 31%;
+}
+
+.root:has([data-creator][data-layout-mode="lower_third"]) .promptCard {
+  bottom: 48%;
 }
 
 .sanctuaryVideo {
@@ -258,7 +262,7 @@
     max-width: calc(100% - 20px);
   }
 
-  .phoneCompact:has(.ticker) .lowerThird {
+  .phoneCompact:has(:is(.ticker, [data-creator="handles"])) .lowerThird {
     bottom: calc(var(--graphics-bottom, 24px) + 38px) !important;
   }
 
@@ -272,7 +276,7 @@
     padding: 9px 12px;
   }
 
-  .phoneCompact:has(.ticker) .promptCard {
+  .phoneCompact:has(:is(.ticker, [data-creator="handles"])) .promptCard {
     bottom: calc(var(--graphics-bottom, 24px) + 38px);
   }
 
@@ -282,6 +286,10 @@
 
   .phoneCompact:has(.lowerThird):has(.ticker) .promptCard {
     bottom: calc(var(--graphics-bottom, 24px) + 104px);
+  }
+
+  .phoneCompact:has([data-creator][data-layout-mode="lower_third"]) .promptCard {
+    bottom: calc(var(--graphics-bottom, 24px) + 142px);
   }
 
   .phoneCompact .promptAnswer {

@@ -17,6 +17,7 @@ import { hasMotion, type BroadcastMotion } from "@/lib/owner/broadcast-motion";
 import LiveEngagement from "./LiveEngagement";
 import { useLiveMonitor, type LiveMonitor } from "./useLiveMonitor";
 import GoLiveConfirm from "./GoLiveConfirm";
+import { TEMPLATE_INFO } from "@/lib/owner/creator-templates";
 import ScaledGraphics from "./ScaledGraphics";
 import styles from "./ProductionDashboard.module.css";
 
@@ -207,6 +208,7 @@ function CountdownPanel({ seconds, eventName, presenterName, targetDateTime, loa
 
 function graphicBuilderLabel(preset: OwnerGraphicsPreset) {
   const metadata = decodeGraphicsPresetMetadata(preset);
+  if (metadata.template) return TEMPLATE_INFO[metadata.template].label;
   return metadata.builderKind === "SANCTUARY_VIDEO" ? "Roll-in Video" : formatGraphicsTypeLabel(preset.type);
 }
 

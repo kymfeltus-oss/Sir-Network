@@ -1,1061 +1,373 @@
 "use client";
 
+import { type FormEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Captions, Crown, IdCard, Loader2, MessageCircleQuestion, Monitor, Pencil, Plus, Radio, RotateCcw, Save, Smartphone, Trash2, Tv, Upload, X } from "lucide-react";
 import {
-  type FormEvent,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  BadgeIcon,
-  Quote,
-  Film,
-  HeartHandshake,
-  Loader2,
-  Lock,
-  MonitorPlay,
-  Move,
-  Pencil,
-  RotateCcw,
-  Save,
-  SlidersHorizontal,
-  Square,
-  Ticket,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
-import {
-  decodeGraphicsPresetMetadata,
-  createGraphicsPreviewModel,
-  defaultGraphicsMetadataForKind,
-  formatGraphicsTypeLabel,
-  getGraphicsTypeHelp,
-  GRAPHICS_PRESET_TYPES,
-  OWNER_GRAPHICS_DEFAULT_THEME,
-  type GraphicLayoutMode,
-  type GraphicPositionAnchor,
-  type GraphicsBuilderKind,
-  type GraphicsPlacementAnchor,
-  type GraphicsPresetType,
-  type OwnerGraphicsPreset,
-  type OwnerGraphicsTheme,
+  createGraphicsPreviewModel, decodeGraphicsPresetMetadata, formatGraphicsTypeLabel, getGraphicsTypeHelp, isGraphicsPresetExpired, normalizeGraphicsTheme, OWNER_GRAPHICS_DEFAULT_THEME,
+  type GraphicLayoutMode, type GraphicPositionAnchor, type GraphicsBuilderKind, type GraphicsPresetType, type OwnerGraphicsPreset, type OwnerGraphicsPresetMetadata, type OwnerGraphicsTheme,
 } from "@/lib/owner/graphics-data-plane";
-import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
+import {
+  CREATOR_TEMPLATES, findPlacement, joinItems, joinPerks, placeGraphic, SIZE_LABELS, SIZES, SLATES, SOCIETY_LEVELS, SPOT_LABELS, splitItems, splitPerks, SPOTS, TEMPLATE_INFO,
+  type CreatorTemplate, type Placement, type Size, type Spot,
+} from "@/lib/owner/creator-templates";
+import StagePreview, { type StageShape } from "./StagePreview";
+import styles from "./GraphicsSuitePrepClient.module.css";
 
-const BUILDER_KINDS = [...GRAPHICS_PRESET_TYPES, "SANCTUARY_VIDEO"] as const;
-
-const TYPE_ICONS: Record<GraphicsBuilderKind, typeof BadgeIcon> = {
-  LOWER_THIRD: BadgeIcon,
-  OFFERING: HeartHandshake,
-  SCRIPTURE: Quote,
-  SLATE: Square,
-  TICKER: Ticket,
-  SANCTUARY_VIDEO: Film,
-};
-
-const LAYOUT_OPTIONS: Array<{ value: GraphicLayoutMode; label: string }> = [
-  { value: "lower_third", label: "Lower Third" },
-  { value: "fullscreen", label: "Full Screen" },
-  { value: "partial", label: "Partial" },
-  { value: "ticker", label: "Ticker" },
-  { value: "corner_bug", label: "Corner Bug" },
-  { value: "sanctuary_video", label: "Roll-in Video" },
+const TEMPLATE_ICONS: Record<CreatorTemplate, typeof IdCard> = { nameplate: IdCard, society: Crown, topic: MessageCircleQuestion, handles: Captions, slate: Tv };
+const CLASSIC_LAYOUTS: { value: GraphicLayoutMode; label: string }[] = [
+  { value: "lower_third", label: "Lower third" }, { value: "fullscreen", label: "Full screen" }, { value: "partial", label: "Partial" },
+  { value: "ticker", label: "Ticker" }, { value: "corner_bug", label: "Corner bug" }, { value: "sanctuary_video", label: "Roll-in video" },
 ];
-
-const POSITION_OPTIONS: Array<{ value: GraphicPositionAnchor; label: string }> = [
-  { value: "FULLSCREEN", label: "Full Screen" },
-  { value: "BOTTOM_LEFT", label: "Bottom Left" },
-  { value: "BOTTOM_RIGHT", label: "Bottom Right" },
-  { value: "TOP_LEFT", label: "Top Left" },
-  { value: "TOP_RIGHT", label: "Top Right" },
-  { value: "CENTER", label: "Center" },
+const ANCHORS: { value: GraphicPositionAnchor; label: string }[] = [
+  { value: "FULLSCREEN", label: "Full screen" }, { value: "BOTTOM_LEFT", label: "Bottom left" }, { value: "BOTTOM_RIGHT", label: "Bottom right" },
+  { value: "TOP_LEFT", label: "Top left" }, { value: "TOP_RIGHT", label: "Top right" }, { value: "CENTER", label: "Center" },
 ];
+const DURATIONS = [{ value: "manual", label: "Until I remove it" }, { value: "15", label: "15 sec" }, { value: "30", label: "30 sec" }, { value: "custom", label: "Custom" }] as const;
+type DurationMode = (typeof DURATIONS)[number]["value"];
+const MAX_ITEMS = 4;
 
-const UPLOAD_SLOTS = [
-  {
-    key: "logo",
-    label: "Logo",
-    description: "Main event or brand mark",
-    accept: "image/png,image/jpeg,image/webp",
-    target: "image",
-  },
-  {
-    key: "donation-logo",
-    label: "Donation Logo",
-    description: "Donation, QR, or campaign art",
-    accept: "image/png,image/jpeg,image/webp",
-    target: "image",
-  },
-  {
-    key: "custom-graphic",
-    label: "Other Graphic",
-    description: "Any full-screen or supporting image",
-    accept: "image/png,image/jpeg,image/webp",
-    target: "image",
-  },
-  {
-    key: "roll-in-video",
-    label: "Video",
-    description: "MP4 or WEBM for full-screen stream playback",
-    accept: "video/mp4,video/webm",
-    target: "video",
-  },
-] as const;
-
-type DurationMode = "manual" | "15" | "30" | "custom";
-
-type ApiPresetResponse = {
-  success: boolean;
-  presets?: OwnerGraphicsPreset[];
-  preset?: OwnerGraphicsPreset;
-  deletedId?: string;
-  error?: string;
+type Draft = {
+  id: string | null;
+  /** Null for a graphic saved before the templates: it keeps its own look. */
+  template: CreatorTemplate | null;
+  kind: GraphicsBuilderKind;
+  primary: string;
+  secondary: string;
+  perks: string[];
+  items: string[];
+  place: Placement;
+  mediaUrl: string;
+  imageUrl: string;
+  sponsorText: string | null;
 };
+type Reply = { success: boolean; error?: string; presets?: OwnerGraphicsPreset[]; preset?: OwnerGraphicsPreset; theme?: OwnerGraphicsTheme | null; asset?: { url: string } };
 
-type ApiThemeResponse = {
-  success: boolean;
-  theme?: OwnerGraphicsTheme | null;
-  error?: string;
-};
-
-type ApiAssetResponse = {
-  success: boolean;
-  asset?: {
-    label: string;
-    url: string;
-  };
-  error?: string;
-};
-
-type UploadedSlotAssets = Partial<Record<(typeof UPLOAD_SLOTS)[number]["key"], { label: string; url: string }>>;
-
-const DEFAULT_FORM = {
-  primary: "GUEST NAME",
-  secondary: "TITLE / ROLE",
-  customDuration: 45,
-};
-
-function compactId(id: string, index: number) {
-  return `#${String(index + 1).padStart(3, "0")} / ${id.slice(0, 8)}`;
-}
-
-function getDurationSeconds(mode: DurationMode, customDuration: number) {
-  if (mode === "15") return 15;
-  if (mode === "30") return 30;
-  if (mode === "custom") return Math.max(1, Math.min(3600, Math.trunc(customDuration || 1)));
-  return 0;
-}
-
-function builderLabel(kind: GraphicsBuilderKind) {
-  return kind === "SANCTUARY_VIDEO" ? "Roll-in Video" : formatGraphicsTypeLabel(kind as GraphicsPresetType);
-}
-
-function getBuilderHelp(kind: GraphicsBuilderKind) {
-  if (kind === "SANCTUARY_VIDEO") {
-    return {
-      primary: "Video Title",
-      secondary: "Production Notes",
-      placeholderPrimary: "VIDEO ROLL-IN",
-      placeholderSecondary: "Play a full-screen video on stream",
-    };
-  }
-
-  return getGraphicsTypeHelp(kind);
-}
-
-function sortPresets(presets: OwnerGraphicsPreset[]) {
-  return [...presets].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-}
-
-function defaultTheme(): OwnerGraphicsTheme {
+function newDraft(template: CreatorTemplate): Draft {
+  const info = TEMPLATE_INFO[template];
   return {
-    id: "default-theme",
-    event_id: OWNER_GRAPHICS_DEFAULT_THEME.event_id,
-    corner_radius_px: OWNER_GRAPHICS_DEFAULT_THEME.corner_radius_px,
-    padding_px: OWNER_GRAPHICS_DEFAULT_THEME.padding_px,
-    background_opacity_percent: OWNER_GRAPHICS_DEFAULT_THEME.background_opacity_percent,
-    placement_anchor: OWNER_GRAPHICS_DEFAULT_THEME.placement_anchor,
-    custom_logo_url: OWNER_GRAPHICS_DEFAULT_THEME.custom_logo_url,
-    updated_at: new Date(0).toISOString(),
+    id: null, template, kind: info.kind, primary: info.primary, secondary: info.secondary, perks: splitPerks(info.secondary), items: splitItems(info.secondary),
+    place: placeGraphic(template, info.spots[0], "standard"), mediaUrl: "", imageUrl: "", sponsorText: null,
   };
+}
+
+const placeOf = ({ layoutMode, positionAnchor, xPercent, yPercent, widthPercent, heightPercent, zIndex }: OwnerGraphicsPresetMetadata): Placement => ({ layoutMode, positionAnchor, xPercent, yPercent, widthPercent, heightPercent, zIndex });
+
+function savedDraft(preset: OwnerGraphicsPreset): Draft {
+  const saved = decodeGraphicsPresetMetadata(preset);
+  const secondary = saved.secondaryText ?? "";
+  const items = splitItems(secondary);
+  return { id: preset.id, template: saved.template ?? null, kind: saved.builderKind, primary: preset.content_primary, secondary, perks: splitPerks(secondary), items: items.length ? items : [""], place: placeOf(saved), mediaUrl: saved.mediaUrl ?? "", imageUrl: saved.imageUrl ?? "", sponsorText: saved.sponsorText ?? null };
+}
+
+const secondaryOf = (draft: Draft) => draft.template === "society" ? joinPerks(draft.perks) : draft.template === "handles" ? joinItems(draft.items) : draft.secondary;
+
+function labelOf(preset: OwnerGraphicsPreset) {
+  const saved = decodeGraphicsPresetMetadata(preset);
+  if (saved.template) return TEMPLATE_INFO[saved.template].label;
+  if (saved.layoutMode === "prompt_card") return "Prompt Reactor answer";
+  return saved.builderKind === "SANCTUARY_VIDEO" ? "Roll-in video" : formatGraphicsTypeLabel(saved.builderKind as GraphicsPresetType);
+}
+
+const byNewest = (presets: OwnerGraphicsPreset[]) => [...presets].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+const isOn = (preset: OwnerGraphicsPreset) => preset.is_active_on_stream && !isGraphicsPresetExpired(preset);
+
+async function request(path: string, method = "GET", body?: unknown): Promise<Reply> {
+  const response = await fetch(`/api/owner/graphics/${path}`, { method, cache: "no-store", ...(body instanceof FormData ? { body } : body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const reply = await response.json().catch(() => ({ success: false })) as Reply;
+  if (!response.ok || !reply.success) throw new Error(reply.error || "The studio could not reach the server. Try again.");
+  return reply;
+}
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : "Something went wrong. Try again.";
+
+function Pills<T extends string>({ label, options, value, grid, onChange }: { label: string; grid?: boolean; options: readonly { value: T; label: string; disabled?: boolean }[]; value: T | null; onChange: (value: T) => void }) {
+  return <div className={styles.pills} data-grid={grid} role="group" aria-label={label}>{options.map((option) => <button key={option.value} type="button" aria-pressed={option.value === value} disabled={option.disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}</div>;
+}
+
+function TextField({ label, value, max, rows, required, onChange }: { label: string; value: string; max: number; rows?: number; required?: boolean; onChange: (value: string) => void }) {
+  const field = { value, maxLength: max, required, onChange: (event: { target: { value: string } }) => onChange(event.target.value) };
+  return <label className={styles.field}><span>{label}<small>{value.length}/{max}</small></span>{rows ? <textarea rows={rows} {...field} /> : <input {...field} />}</label>;
+}
+
+function Slider({ label, value, min, max, unit = "%", onChange }: { label: string; value: number; min: number; max: number; unit?: string; onChange: (value: number) => void }) {
+  return <label className={styles.slider}><span>{label}<small>{value}{unit}</small></span><input type="range" min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className={styles.section}><h3>{title}</h3>{children}</section>;
 }
 
 export default function GraphicsSuitePrepClient() {
-  const [selectedKind, setSelectedKind] = useState<GraphicsBuilderKind>("LOWER_THIRD");
-  const [primary, setPrimary] = useState(DEFAULT_FORM.primary);
-  const [secondary, setSecondary] = useState(DEFAULT_FORM.secondary);
+  const [draft, setDraft] = useState<Draft>(() => newDraft("nameplate"));
   const [durationMode, setDurationMode] = useState<DurationMode>("manual");
-  const [customDuration, setCustomDuration] = useState(DEFAULT_FORM.customDuration);
-  const [layoutMode, setLayoutMode] = useState<GraphicLayoutMode>("lower_third");
-  const [positionAnchor, setPositionAnchor] = useState<GraphicPositionAnchor>("BOTTOM_LEFT");
-  const [xPercent, setXPercent] = useState(6);
-  const [yPercent, setYPercent] = useState(72);
-  const [widthPercent, setWidthPercent] = useState(54);
-  const [heightPercent, setHeightPercent] = useState(20);
-  const [zIndex, setZIndex] = useState(10);
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
-  const [uploadedSlotAssets, setUploadedSlotAssets] = useState<UploadedSlotAssets>({});
-  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [customDuration, setCustomDuration] = useState(45);
   const [presets, setPresets] = useState<OwnerGraphicsPreset[]>([]);
-  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
-  const [deletingPresetId, setDeletingPresetId] = useState<string | null>(null);
-  const [theme, setTheme] = useState<OwnerGraphicsTheme>(() => defaultTheme());
-  const [themeDraft, setThemeDraft] = useState({
-    cornerRadiusPx: OWNER_GRAPHICS_DEFAULT_THEME.corner_radius_px,
-    paddingPx: OWNER_GRAPHICS_DEFAULT_THEME.padding_px,
-    backgroundOpacityPercent: OWNER_GRAPHICS_DEFAULT_THEME.background_opacity_percent,
-    placementAnchor: OWNER_GRAPHICS_DEFAULT_THEME.placement_anchor as GraphicsPlacementAnchor,
-    customLogoUrl: "",
-  });
+  const [theme, setTheme] = useState<OwnerGraphicsTheme>(() => normalizeGraphicsTheme(null));
+  const [shape, setShape] = useState<StageShape>("wide");
+  const [guides, setGuides] = useState(true);
+  const [covering, setCovering] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [themeSaving, setThemeSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const previewSurfaceRef = useRef<HTMLDivElement | null>(null);
-  const dragOffsetRef = useRef<{ x: number; y: number } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
-  const selectedHelp = useMemo(() => getBuilderHelp(selectedKind), [selectedKind]);
-  const activeDurationSeconds = getDurationSeconds(durationMode, customDuration);
-  const isMediaBuilder = selectedKind === "SANCTUARY_VIDEO" || layoutMode === "sanctuary_video";
-  const previewGraphic = useMemo(() => createGraphicsPreviewModel({
-    type: selectedKind,
-    primaryText: primary || selectedHelp.placeholderPrimary,
-    secondaryText: secondary || selectedHelp.placeholderSecondary,
-    durationSeconds: activeDurationSeconds,
-    layoutMode,
-    positionAnchor,
-    xPercent,
-    yPercent,
-    widthPercent,
-    heightPercent,
-    zIndex,
-    mediaUrl,
-    imageUrl,
-  }), [activeDurationSeconds, heightPercent, imageUrl, layoutMode, mediaUrl, positionAnchor, primary, secondary, selectedHelp.placeholderPrimary, selectedHelp.placeholderSecondary, selectedKind, widthPercent, xPercent, yPercent, zIndex]);
+  const { template, place } = draft;
+  const info = template ? TEMPLATE_INFO[template] : null;
+  const isVideo = !template && (draft.kind === "SANCTUARY_VIDEO" || place.layoutMode === "sanctuary_video");
+  const isPromptCard = place.layoutMode === "prompt_card";
+  const help = template || draft.kind === "SANCTUARY_VIDEO" ? { primary: "Video title", secondary: "Notes" } : getGraphicsTypeHelp(draft.kind);
+  const seconds = durationMode === "manual" ? 0 : durationMode === "custom" ? Math.max(1, Math.min(3600, Math.trunc(customDuration) || 1)) : Number(durationMode);
+  const pills = findPlacement(template, place);
+  const sizeForMove: Size = pills?.size ?? "standard";
+  const update = (part: Partial<Draft>) => setDraft((current) => ({ ...current, ...part }));
+  const movePlace = (part: Partial<Placement>) => setDraft((current) => ({ ...current, place: { ...current.place, ...part } }));
+  const setSpot = (spot: Spot, size: Size) => update({ place: placeGraphic(template, spot, size) });
 
-  const loadWorkspace = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const graphic = useMemo(() => ({
+    ...createGraphicsPreviewModel({ type: draft.kind, primaryText: draft.primary || " ", secondaryText: secondaryOf(draft), ...draft.place, mediaUrl: draft.mediaUrl, imageUrl: draft.imageUrl, template: draft.template }),
+    sponsorText: draft.sponsorText,
+  }), [draft]);
 
+  const load = useCallback(async () => {
+    setError("");
     try {
-      const [presetsResponse, themeResponse] = await Promise.all([
-        fetch("/api/owner/graphics/presets", { cache: "no-store" }),
-        fetch("/api/owner/graphics/theme", { cache: "no-store" }),
-      ]);
-
-      const presetsJson = (await presetsResponse.json()) as ApiPresetResponse;
-      const themeJson = (await themeResponse.json()) as ApiThemeResponse;
-
-      if (!presetsResponse.ok || !presetsJson.success) {
-        throw new Error(presetsJson.error || "Unable to load saved graphics presets.");
-      }
-
-      if (!themeResponse.ok || !themeJson.success) {
-        throw new Error(themeJson.error || "Unable to load system theme defaults.");
-      }
-
-      const nextTheme = themeJson.theme ?? defaultTheme();
-      setPresets(sortPresets(presetsJson.presets ?? []));
-      setTheme(nextTheme);
-      setThemeDraft({
-        cornerRadiusPx: nextTheme.corner_radius_px,
-        paddingPx: nextTheme.padding_px,
-        backgroundOpacityPercent: nextTheme.background_opacity_percent,
-        placementAnchor: nextTheme.placement_anchor,
-        customLogoUrl: nextTheme.custom_logo_url ?? "",
-      });
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Graphics workspace failed to load.");
+      const [saved, look] = await Promise.all([request("presets"), request("theme")]);
+      setPresets(byNewest(saved.presets ?? []));
+      setTheme(normalizeGraphicsTheme(look.theme));
+    } catch (failure) {
+      setError(messageOf(failure));
     } finally {
       setLoading(false);
     }
   }, []);
+  useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
+  // The Cockpit, or a timer, can take a graphic off while this page is in the background.
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadWorkspace(), 0);
-    return () => window.clearTimeout(timer);
-  }, [loadWorkspace]);
+    const refresh = () => { if (document.visibilityState === "visible") void request("presets").then((saved) => setPresets(byNewest(saved.presets ?? []))).catch(() => {}); };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, []);
 
-  function applyMetadataDefaults(kind: GraphicsBuilderKind) {
-    const metadata = defaultGraphicsMetadataForKind(kind);
-    setLayoutMode(metadata.layoutMode);
-    setPositionAnchor(metadata.positionAnchor);
-    setXPercent(metadata.xPercent);
-    setYPercent(metadata.yPercent);
-    setWidthPercent(metadata.widthPercent);
-    setHeightPercent(metadata.heightPercent);
-    setZIndex(metadata.zIndex);
-    setMediaUrl("");
-    setImageUrl("");
+  /** Runs one action at a time, and says how it went. */
+  async function act(name: string, work: () => Promise<string>) {
+    setBusy(name);
+    setError("");
+    setNotice("");
+    try { setNotice(await work()); } catch (failure) { setError(messageOf(failure)); } finally { setBusy(""); }
   }
 
-  function handleTypeSelect(kind: GraphicsBuilderKind) {
-    const nextHelp = getBuilderHelp(kind);
-    setSelectedKind(kind);
-    setPrimary(nextHelp.placeholderPrimary);
-    setSecondary(nextHelp.placeholderSecondary);
-    applyMetadataDefaults(kind);
-    setEditingPresetId(null);
-    setSuccess(null);
-    setError(null);
+  function start(next: Draft) {
+    setDraft(next);
+    setError("");
+    setNotice("");
   }
 
-  function handleEditPreset(preset: OwnerGraphicsPreset) {
-    const metadata = decodeGraphicsPresetMetadata(preset);
-    const help = getBuilderHelp(metadata.builderKind);
-    setEditingPresetId(preset.id);
-    setSelectedKind(metadata.builderKind);
-    setPrimary(preset.content_primary || help.placeholderPrimary);
-    setSecondary(metadata.secondaryText || "");
-    setLayoutMode(metadata.layoutMode);
-    setPositionAnchor(metadata.positionAnchor);
-    setXPercent(metadata.xPercent);
-    setYPercent(metadata.yPercent);
-    setWidthPercent(metadata.widthPercent);
-    setHeightPercent(metadata.heightPercent);
-    setZIndex(metadata.zIndex);
-    setMediaUrl(metadata.mediaUrl ?? "");
-    setImageUrl(metadata.imageUrl ?? "");
-    setDurationMode(preset.duration_seconds > 0 ? "custom" : "manual");
-    setCustomDuration(preset.duration_seconds > 0 ? preset.duration_seconds : DEFAULT_FORM.customDuration);
-    setSuccess(`${preset.content_primary} loaded for editing.`);
-    setError(null);
+  function edit(preset: OwnerGraphicsPreset) {
+    start(savedDraft(preset));
+    const saved = String(preset.duration_seconds);
+    setDurationMode(preset.duration_seconds <= 0 ? "manual" : saved === "15" || saved === "30" ? saved : "custom");
+    if (preset.duration_seconds > 0) setCustomDuration(preset.duration_seconds);
+    formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
-  function handleCancelEdit() {
-    setEditingPresetId(null);
-    handleTypeSelect("LOWER_THIRD");
-    setSuccess(null);
-    setError(null);
-  }
+  const replace = (preset: OwnerGraphicsPreset) => setPresets((current) => byNewest([preset, ...current.filter((item) => item.id !== preset.id)]));
 
-  function handlePreviewDragStart(event: PointerEvent<HTMLDivElement>) {
-    if (!previewSurfaceRef.current) return;
-    const surfaceRect = previewSurfaceRef.current.getBoundingClientRect();
-    const targetRect = event.currentTarget.getBoundingClientRect();
-    dragOffsetRef.current = {
-      x: ((event.clientX - targetRect.left) / surfaceRect.width) * 100,
-      y: ((event.clientY - targetRect.top) / surfaceRect.height) * 100,
-    };
-
-    if (positionAnchor === "FULLSCREEN") setPositionAnchor("TOP_LEFT");
-    if (layoutMode === "fullscreen" || layoutMode === "sanctuary_video") setLayoutMode("partial");
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function handlePreviewDragMove(event: PointerEvent<HTMLDivElement>) {
-    if (!previewSurfaceRef.current || !dragOffsetRef.current) return;
-    const surfaceRect = previewSurfaceRef.current.getBoundingClientRect();
-    const nextX = ((event.clientX - surfaceRect.left) / surfaceRect.width) * 100 - dragOffsetRef.current.x;
-    const nextY = ((event.clientY - surfaceRect.top) / surfaceRect.height) * 100 - dragOffsetRef.current.y;
-    setXPercent(Math.max(0, Math.min(95, Math.round(nextX))));
-    setYPercent(Math.max(0, Math.min(95, Math.round(nextY))));
-  }
-
-  function handlePreviewDragEnd(event: PointerEvent<HTMLDivElement>) {
-    dragOffsetRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
-
-  async function handleUploadAsset(slot: string, file: File | null) {
-    if (!file) return;
-    setUploadingSlot(slot);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const formData = new FormData();
-      formData.append("slot", slot);
-      formData.append("file", file);
-
-      const response = await fetch("/api/owner/graphics/assets", {
-        method: "POST",
-        body: formData,
+  async function save(show: boolean) {
+    await act(show ? "show" : "save", async () => {
+      const reply = await request("presets", draft.id ? "PATCH" : "POST", {
+        ...(draft.id ? { id: draft.id } : {}), type: draft.kind, template, contentPrimary: draft.primary, contentSecondary: secondaryOf(draft), durationSeconds: seconds, ...place, mediaUrl: draft.mediaUrl, imageUrl: draft.imageUrl,
       });
-      const json = (await response.json()) as ApiAssetResponse;
-
-      if (!response.ok || !json.success || !json.asset) {
-        throw new Error(json.error || "Unable to upload graphic asset.");
+      if (!reply.preset) throw new Error("The graphic was not saved. Try again.");
+      const saved = reply.preset;
+      replace(saved);
+      update({ id: saved.id });
+      if (!show) return isOn(saved) ? "Saved. Viewers will see the change within about 5 seconds." : "Saved to your catalog.";
+      try {
+        const shown = await request("presets", "PATCH", { id: saved.id, isActiveOnStream: true });
+        if (shown.preset) replace(shown.preset);
+      } catch (failure) {
+        throw new Error(`It is saved, but it is not on your stream: ${messageOf(failure)}`);
       }
-
-      const uploaded = {
-        label: `${slot.replace(/-/g, " ")} upload`,
-        url: json.asset.url,
-      };
-      const slotConfig = UPLOAD_SLOTS.find((item) => item.key === slot);
-      if (slotConfig?.target === "video") {
-        setUploadedSlotAssets((current) => ({ ...current, [slot]: uploaded }));
-        setSelectedKind("SANCTUARY_VIDEO");
-        setLayoutMode("sanctuary_video");
-        setPositionAnchor("FULLSCREEN");
-        setXPercent(0);
-        setYPercent(0);
-        setWidthPercent(100);
-        setHeightPercent(100);
-        setMediaUrl(uploaded.url);
-        setSuccess(`${uploaded.label} uploaded and selected as the full-screen video.`);
-      } else {
-        setUploadedSlotAssets((current) => ({ ...current, [slot]: uploaded }));
-        setImageUrl(uploaded.url);
-        setSuccess(`${uploaded.label} uploaded and selected.`);
-      }
-    } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Unable to upload graphic asset.");
-    } finally {
-      setUploadingSlot(null);
-    }
+      return "Saved and on your stream. If you are not live yet, it will be there when you go live.";
+    });
   }
 
-  async function handleSavePreset(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
+  const toggle = (preset: OwnerGraphicsPreset) => act(preset.id, async () => {
+    const reply = await request("presets", "PATCH", { id: preset.id, isActiveOnStream: !isOn(preset) });
+    if (reply.preset) replace(reply.preset);
+    return isOn(preset) ? `“${preset.content_primary}” is off your stream.` : `“${preset.content_primary}” is on your stream.`;
+  });
 
-    try {
-      const response = await fetch("/api/owner/graphics/presets", {
-        method: editingPresetId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: editingPresetId,
-          type: selectedKind,
-          contentPrimary: primary,
-          contentSecondary: secondary,
-          durationSeconds: activeDurationSeconds,
-          layoutMode,
-          positionAnchor,
-          xPercent,
-          yPercent,
-          widthPercent,
-          heightPercent,
-          zIndex,
-          mediaUrl,
-          imageUrl,
-        }),
-      });
-
-      const json = (await response.json()) as ApiPresetResponse;
-      if (!response.ok || !json.success || !json.preset) {
-        throw new Error(json.error || "Unable to save graphic.");
-      }
-
-      setPresets((current) =>
-        editingPresetId
-          ? sortPresets(current.map((preset) => (preset.id === json.preset?.id ? (json.preset as OwnerGraphicsPreset) : preset)))
-          : sortPresets([json.preset as OwnerGraphicsPreset, ...current]),
-      );
-      setEditingPresetId(json.preset.id);
-      setSuccess(`${builderLabel(selectedKind)} ${editingPresetId ? "updated" : "saved"} in the Production Cockpit.`);
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Unable to save graphic.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDeletePreset(preset: OwnerGraphicsPreset) {
-    const confirmed = window.confirm(`Delete "${preset.content_primary}" from the master graphics catalog?`);
-    if (!confirmed) return;
-
-    setDeletingPresetId(preset.id);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const response = await fetch("/api/owner/graphics/presets", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: preset.id }),
-      });
-      const json = (await response.json()) as ApiPresetResponse;
-      if (!response.ok || !json.success) {
-        throw new Error(json.error || "Unable to delete graphic.");
-      }
-
+  function remove(preset: OwnerGraphicsPreset) {
+    if (!window.confirm(`Delete “${preset.content_primary}” from your catalog? This can't be undone.`)) return;
+    void act(preset.id, async () => {
+      await request("presets", "DELETE", { id: preset.id });
       setPresets((current) => current.filter((item) => item.id !== preset.id));
-      if (editingPresetId === preset.id) handleCancelEdit();
-      setSuccess(`${preset.content_primary} deleted from the master catalog.`);
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete graphic.");
-    } finally {
-      setDeletingPresetId(null);
-    }
+      if (draft.id === preset.id) setDraft(newDraft("nameplate"));
+      return `“${preset.content_primary}” is deleted.`;
+    });
   }
 
-  async function handleSaveTheme(reset = false) {
-    setThemeSaving(true);
-    setError(null);
-    setSuccess(null);
+  const upload = (file: File | undefined) => {
+    if (!file) return;
+    const video = file.type.startsWith("video/");
+    void act("upload", async () => {
+      const body = new FormData();
+      body.append("slot", video ? "roll-in-video" : template === "slate" ? "custom-graphic" : "logo");
+      body.append("file", file);
+      const url = (await request("assets", "POST", body)).asset?.url;
+      if (!url) throw new Error("The file was not uploaded. Try again.");
+      // One background at a time: a picture replaces a video and the other way round.
+      update(video ? { mediaUrl: url, ...(template ? { imageUrl: "" } : {}) } : { imageUrl: url, ...(template ? { mediaUrl: "" } : {}) });
+      return "Uploaded. Save the graphic to keep it.";
+    });
+  };
 
-    try {
-      const body = reset
-        ? {
-            cornerRadiusPx: OWNER_GRAPHICS_DEFAULT_THEME.corner_radius_px,
-            paddingPx: OWNER_GRAPHICS_DEFAULT_THEME.padding_px,
-            backgroundOpacityPercent: OWNER_GRAPHICS_DEFAULT_THEME.background_opacity_percent,
-            placementAnchor: OWNER_GRAPHICS_DEFAULT_THEME.placement_anchor,
-            customLogoUrl: "",
-          }
-        : themeDraft;
+  const saveTheme = (reset: boolean) => act("theme", async () => {
+    const look = reset ? { ...OWNER_GRAPHICS_DEFAULT_THEME, custom_logo_url: "" } : theme;
+    const reply = await request("theme", "PATCH", { cornerRadiusPx: look.corner_radius_px, paddingPx: look.padding_px, backgroundOpacityPercent: look.background_opacity_percent, placementAnchor: look.placement_anchor, customLogoUrl: look.custom_logo_url ?? "" });
+    setTheme(normalizeGraphicsTheme(reply.theme));
+    return reset ? "Older graphics are back to their standard style." : "Style saved for your older graphics.";
+  });
 
-      const response = await fetch("/api/owner/graphics/theme", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+  /* Dragging on the wide stage sets the same numbers as Advanced positioning. Coordinates are the stage window's own. */
+  const at = (event: PointerEvent<HTMLDivElement>) => {
+    const box = surfaceRef.current?.getBoundingClientRect();
+    return box ? { x: ((event.clientX - box.left) / box.width) * 100, y: ((event.clientY - box.top) / box.height) * 100 } : null;
+  };
+  const drag = {
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      const point = at(event);
+      if (!point || isPromptCard || place.positionAnchor === "FULLSCREEN" || shape !== "wide") return;
+      dragRef.current = { x: point.x - place.xPercent, y: point.y - place.yPercent };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+      const from = dragRef.current;
+      const point = from && at(event);
+      if (!from || !point) return;
+      movePlace({ xPercent: Math.max(0, Math.min(100 - place.widthPercent, Math.round(point.x - from.x))), yPercent: Math.max(0, Math.min(100 - place.heightPercent, Math.round(point.y - from.y))) });
+    },
+    onPointerUp: () => { dragRef.current = null; },
+  };
 
-      const json = (await response.json()) as ApiThemeResponse;
-      if (!response.ok || !json.success || !json.theme) {
-        throw new Error(json.error || "Unable to save system theme defaults.");
-      }
-
-      setTheme(json.theme);
-      setThemeDraft({
-        cornerRadiusPx: json.theme.corner_radius_px,
-        paddingPx: json.theme.padding_px,
-        backgroundOpacityPercent: json.theme.background_opacity_percent,
-        placementAnchor: json.theme.placement_anchor,
-        customLogoUrl: json.theme.custom_logo_url ?? "",
-      });
-      setSuccess(reset ? "System theme defaults reset." : "System theme defaults updated.");
-    } catch (themeError) {
-      setError(themeError instanceof Error ? themeError.message : "Unable to save theme defaults.");
-    } finally {
-      setThemeSaving(false);
-    }
-  }
+  const ready = Boolean(draft.primary.trim()) && !(draft.kind === "SANCTUARY_VIDEO" && !draft.mediaUrl.trim());
+  const working = Boolean(busy);
+  const slate = template === "slate";
 
   return (
-    <section className="space-y-5">
-      <div className="rounded-[6px] border border-white/10 bg-[#050814]/94 p-4 shadow-[0_0_28px_rgba(0,168,255,0.08)] sm:p-5">
-        <div className="mb-5 text-center">
-          <p className="font-ui text-[0.65rem] uppercase tracking-[0.28em] text-[#7aa7ff]">
-            Create / Style / Save / Build your master catalog
-          </p>
-          <h2 className="mt-1 font-headline text-2xl uppercase tracking-[0.08em] text-white">
-            Graphics Suite <span className="text-[#6d6dff]">Build & Prepare</span>
-          </h2>
+    <div className={styles.root}>
+      <section className={styles.section}>
+        <h2 className="font-headline">What do you want on screen?</h2>
+        <div className={styles.templates} role="group" aria-label="Templates">
+          {CREATOR_TEMPLATES.map((entry) => {
+            const Icon = TEMPLATE_ICONS[entry];
+            return <button key={entry} type="button" aria-pressed={template === entry} onClick={() => { start(newDraft(entry)); setDurationMode("manual"); }}><Icon aria-hidden="true" /><b>{TEMPLATE_INFO[entry].label}</b><small>{TEMPLATE_INFO[entry].about}</small></button>;
+          })}
         </div>
+      </section>
 
-        {loading ? (
-          <div className="flex min-h-[360px] items-center justify-center rounded-[6px] border border-white/10 bg-white/[0.03] text-white/70">
-            <Loader2 className="mr-3 h-5 w-5 animate-spin text-[#00DDEB]" />
-            Loading synchronized graphics workspace...
-          </div>
-        ) : (
-          <div className="grid gap-4 xl:grid-cols-[0.94fr_1.06fr]">
-            <form onSubmit={handleSavePreset} className="space-y-4">
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  1. Choose Graphic Type
-                </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
-                  {BUILDER_KINDS.map((kind) => {
-                    const Icon = TYPE_ICONS[kind];
-                    const isSelected = selectedKind === kind;
-                    return (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => handleTypeSelect(kind)}
-                        className={`rounded-[6px] border p-3 text-center transition ${
-                          isSelected
-                            ? "border-[#1687ff] bg-[#073a85]/60 shadow-[0_0_18px_rgba(0,132,255,0.35)]"
-                            : "border-white/10 bg-white/[0.03] hover:border-[#1687ff]/50"
-                        }`}
-                      >
-                        <Icon className={`mx-auto mb-2 h-6 w-6 ${isSelected ? "text-[#18a0ff]" : "text-white/65"}`} />
-                        <span className="font-ui text-[0.62rem] uppercase tracking-[0.08em] text-white">
-                          {builderLabel(kind)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  2. Content
-                </p>
-                <label className="block">
-                  <span className="flex items-center justify-between font-ui text-[0.68rem] uppercase text-white/65">
-                    {selectedHelp.primary}
-                    <span>{primary.length}/180</span>
-                  </span>
-                  <input
-                    value={primary}
-                    onChange={(event) => setPrimary(event.target.value)}
-                    placeholder={selectedHelp.placeholderPrimary}
-                    maxLength={180}
-                    className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                    required
-                  />
-                </label>
-                <label className="mt-3 block">
-                  <span className="flex items-center justify-between font-ui text-[0.68rem] uppercase text-white/65">
-                    {selectedHelp.secondary}
-                    <span>{secondary.length}/260</span>
-                  </span>
-                  <textarea
-                    value={secondary}
-                    onChange={(event) => setSecondary(event.target.value)}
-                    placeholder={selectedHelp.placeholderSecondary}
-                    maxLength={260}
-                    rows={3}
-                    className="mt-2 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 py-2 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                  />
-                </label>
-                {isMediaBuilder ? (
-                  <label className="mt-3 block">
-                    <span className="font-ui text-[0.68rem] uppercase text-white/65">
-                      Video URL or local public path
-                    </span>
-                    <input
-                      value={mediaUrl}
-                      onChange={(event) => setMediaUrl(event.target.value)}
-                      placeholder="/videos/roll-in.mp4 or https://..."
-                      className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                    />
-                  </label>
-                ) : null}
-              </div>
-
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  3. Upload / Choose Image
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {UPLOAD_SLOTS.map((slot) => {
-                    const uploadedAsset = uploadedSlotAssets[slot.key];
-                    const isVideoSlot = slot.target === "video";
-                    const isSelected = uploadedAsset
-                      ? isVideoSlot
-                        ? mediaUrl === uploadedAsset.url
-                        : imageUrl === uploadedAsset.url
-                      : false;
-                    return (
-                      <label
-                        key={slot.key}
-                        className={`group flex min-h-36 cursor-pointer flex-col justify-between rounded-[6px] border p-3 transition ${
-                          isSelected
-                            ? "border-[#00DDEB] bg-[#00DDEB]/12 shadow-[0_0_16px_rgba(0,221,235,0.22)]"
-                            : "border-dashed border-white/18 bg-[#07101f] hover:border-[#00DDEB]/60 hover:bg-[#00DDEB]/8"
-                        }`}
-                      >
-                        <input
-                          type="file"
-                          accept={slot.accept}
-                          className="sr-only"
-                          onChange={(event) => {
-                            const file = event.target.files?.[0] ?? null;
-                            void handleUploadAsset(slot.key, file);
-                            event.currentTarget.value = "";
-                          }}
-                        />
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="font-ui text-xs uppercase tracking-[0.12em] text-white">
-                            {slot.label}
-                          </span>
-                          {uploadingSlot === slot.key ? (
-                            <Loader2 className="h-4 w-4 animate-spin text-[#00DDEB]" />
-                          ) : (
-                            <Upload className="h-4 w-4 text-[#00DDEB]" />
-                          )}
-                        </span>
-                        <span className="mt-3 flex h-16 items-center justify-center overflow-hidden rounded bg-black/40 p-2">
-                          {uploadedAsset ? (
-                            isVideoSlot ? (
-                              <video src={uploadedAsset.url} muted playsInline className="h-full w-full object-cover" />
-                            ) : (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={uploadedAsset.url} alt="" className="max-h-full max-w-full object-contain" />
-                            )
-                          ) : (
-                            <span className="font-ui text-[0.58rem] uppercase tracking-[0.14em] text-white/35">
-                              Upload
-                            </span>
-                          )}
-                        </span>
-                        <span className="mt-3 font-body text-xs leading-snug text-white/50">
-                          {uploadedAsset ? uploadedAsset.url : slot.description}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <label className="mt-3 block">
-                  <span className="font-ui text-[0.68rem] uppercase text-white/65">
-                    Custom image path or URL
-                  </span>
-                  <input
-                    value={imageUrl}
-                    onChange={(event) => setImageUrl(event.target.value)}
-                    placeholder="/images/logo.png or https://..."
-                    className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                  />
-                </label>
-              </div>
-
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 inline-flex items-center gap-2 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  <Move className="h-4 w-4 text-[#00DDEB]" />
-                  4. Position & Size
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {LAYOUT_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setLayoutMode(option.value)}
-                      className={`min-h-10 rounded-[6px] border font-ui text-[0.62rem] uppercase tracking-[0.08em] ${
-                        layoutMode === option.value
-                          ? "border-[#00DDEB] bg-[#00DDEB]/15 text-[#9df8ff]"
-                          : "border-white/10 bg-white/[0.03] text-white/65"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <label className="mt-3 block">
-                  <span className="font-ui text-[0.68rem] uppercase text-white/65">Anchor</span>
-                  <select
-                    value={positionAnchor}
-                    onChange={(event) => setPositionAnchor(event.target.value as GraphicPositionAnchor)}
-                    className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                  >
-                    {POSITION_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {[
-                    ["X", xPercent, setXPercent, 0, 95],
-                    ["Y", yPercent, setYPercent, 0, 95],
-                    ["Width", widthPercent, setWidthPercent, 5, 100],
-                    ["Height", heightPercent, setHeightPercent, 5, 100],
-                    ["Layer", zIndex, setZIndex, 0, 99],
-                  ].map(([label, value, setter, min, max]) => (
-                    <label key={label as string} className="block">
-                      <span className="flex justify-between font-ui text-[0.68rem] uppercase text-white/65">
-                        {label as string}
-                        <span>
-                          {value as number}
-                          {label === "Layer" ? "" : "%"}
-                        </span>
-                      </span>
-                      <input
-                        type="range"
-                        min={min as number}
-                        max={max as number}
-                        value={value as number}
-                        onChange={(event) => (setter as (next: number) => void)(Number.parseInt(event.target.value, 10))}
-                        className="mt-2 w-full accent-[#00DDEB]"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  5. Duration Timer
-                </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {[
-                    ["manual", "Manual"],
-                    ["15", "15s"],
-                    ["30", "30s"],
-                    ["custom", "Custom"],
-                  ].map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setDurationMode(value as DurationMode)}
-                      className={`min-h-10 rounded-[6px] border font-ui text-xs uppercase tracking-[0.12em] ${
-                        durationMode === value
-                          ? "border-[#00DDEB] bg-[#00DDEB]/15 text-[#9df8ff]"
-                          : "border-white/10 bg-white/[0.03] text-white/65"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {durationMode === "custom" ? (
-                  <label className="mt-3 block">
-                    <span className="font-ui text-[0.68rem] uppercase text-white/65">
-                      Custom seconds
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={3600}
-                      value={customDuration}
-                      onChange={(event) => setCustomDuration(Number.parseInt(event.target.value, 10) || 1)}
-                      className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                    />
-                  </label>
-                ) : null}
-              </div>
-
-              <details className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <summary className="flex cursor-pointer list-none items-center justify-between font-ui text-xs uppercase tracking-[0.14em] text-white/80">
-                  <span className="inline-flex items-center gap-2">
-                    <SlidersHorizontal className="h-4 w-4 text-[#b682ff]" />
-                    Edit System Theme Defaults
-                  </span>
-                  <Lock className="h-4 w-4 text-white/45" />
-                </summary>
-                <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
-                  <label className="block">
-                    <span className="flex justify-between font-ui text-[0.68rem] uppercase text-white/65">
-                      Background Opacity <span>{themeDraft.backgroundOpacityPercent}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={themeDraft.backgroundOpacityPercent}
-                      onChange={(event) =>
-                        setThemeDraft((current) => ({
-                          ...current,
-                          backgroundOpacityPercent: Number.parseInt(event.target.value, 10),
-                        }))
-                      }
-                      className="mt-2 w-full accent-[#b682ff]"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="flex justify-between font-ui text-[0.68rem] uppercase text-white/65">
-                      Padding <span>{themeDraft.paddingPx}px</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={4}
-                      max={64}
-                      value={themeDraft.paddingPx}
-                      onChange={(event) =>
-                        setThemeDraft((current) => ({
-                          ...current,
-                          paddingPx: Number.parseInt(event.target.value, 10),
-                        }))
-                      }
-                      className="mt-2 w-full accent-[#1687ff]"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="font-ui text-[0.68rem] uppercase text-white/65">
-                      Placement Anchor
-                    </span>
-                    <select
-                      value={themeDraft.placementAnchor}
-                      onChange={(event) =>
-                        setThemeDraft((current) => ({
-                          ...current,
-                          placementAnchor: event.target.value as GraphicsPlacementAnchor,
-                        }))
-                      }
-                      className="mt-2 min-h-11 w-full rounded-[6px] border border-white/10 bg-[#07101f] px-3 font-ui text-sm text-white outline-none focus:border-[#1687ff]"
-                    >
-                      <option value="BOTTOM_LEFT">Bottom Left</option>
-                      <option value="BOTTOM_RIGHT">Bottom Right</option>
-                      <option value="TOP_LEFT">Top Left</option>
-                      <option value="TOP_RIGHT">Top Right</option>
-                      <option value="CENTER">Center</option>
-                    </select>
-                  </label>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveTheme(true)}
-                      disabled={themeSaving}
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] border border-white/10 bg-white/[0.04] font-ui text-xs uppercase tracking-[0.14em] text-white/70 disabled:opacity-50"
-                    >
-                      <RotateCcw className="h-4 w-4" />
-                      Reset Defaults
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveTheme()}
-                      disabled={themeSaving}
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[6px] bg-[#28104d] font-ui text-xs uppercase tracking-[0.14em] text-[#ecdfff] disabled:opacity-50"
-                    >
-                      {themeSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                      Save Theme
-                    </button>
-                  </div>
-                </div>
-              </details>
-
-              <button
-                type="submit"
-                disabled={saving || !primary.trim() || (selectedKind === "SANCTUARY_VIDEO" && !mediaUrl.trim())}
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[6px] bg-[#096bff] font-ui text-sm uppercase tracking-[0.14em] text-white shadow-[0_0_22px_rgba(9,107,255,0.35)] transition hover:bg-[#1687ff] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {editingPresetId ? "Update Graphic" : "Save Graphic"}
-              </button>
-              {editingPresetId ? (
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[6px] border border-white/10 bg-white/[0.04] font-ui text-xs uppercase tracking-[0.14em] text-white/70"
-                >
-                  <X className="h-4 w-4" />
-                  Cancel Edit
-                </button>
-              ) : null}
-            </form>
-
-            <div className="space-y-4">
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <p className="mb-3 font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                  Preview <span className="text-white/45">(title-safe applied)</span>
-                </p>
-                <div ref={previewSurfaceRef} className="relative aspect-video overflow-hidden rounded-[6px] border border-[#315ebd]/70 bg-[radial-gradient(circle_at_18%_18%,rgba(0,115,255,0.42),transparent_34%),radial-gradient(circle_at_82%_82%,rgba(255,40,174,0.34),transparent_38%),linear-gradient(135deg,#061022,#110727)] shadow-inner">
-                  <GraphicsRenderer
-                    graphics={[previewGraphic]}
-                    theme={{
-                      ...theme,
-                      corner_radius_px: themeDraft.cornerRadiusPx,
-                      padding_px: themeDraft.paddingPx,
-                      background_opacity_percent: themeDraft.backgroundOpacityPercent,
-                      placement_anchor: themeDraft.placementAnchor,
-                      custom_logo_url: themeDraft.customLogoUrl || theme.custom_logo_url,
-                    }}
-                    interactive
-                    showInactive
-                    mediaControls
-                    onGraphicPointerDown={handlePreviewDragStart}
-                    onGraphicPointerMove={handlePreviewDragMove}
-                    onGraphicPointerUp={handlePreviewDragEnd}
-                    onGraphicPointerCancel={handlePreviewDragEnd}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-[6px] border border-white/10 bg-black/30 p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <p className="font-ui text-xs uppercase tracking-[0.16em] text-white/80">
-                    Master Graphics Catalog
-                  </p>
-                  <span className="rounded-full border border-white/10 px-3 py-1 font-ui text-[0.62rem] uppercase text-white/50">
-                    {presets.length} saved
-                  </span>
-                </div>
-                <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-                  {presets.length === 0 ? (
-                    <div className="rounded-[6px] border border-dashed border-white/15 p-6 text-center font-body text-sm text-white/50">
-                      No graphics saved yet. Build the first preset on the left.
-                    </div>
-                  ) : (
-                    presets.map((preset, index) => {
-                      const metadata = decodeGraphicsPresetMetadata(preset);
-                      return (
-                        <article
-                          key={preset.id}
-                          className={`grid gap-3 rounded-[6px] border bg-[#06101f] p-3 sm:grid-cols-[0.8fr_1fr_2fr_0.8fr_auto] ${
-                            editingPresetId === preset.id
-                              ? "border-[#00DDEB] shadow-[0_0_18px_rgba(0,221,235,0.2)]"
-                              : "border-white/10"
-                          }`}
-                        >
-                          <p className="font-ui text-[0.68rem] uppercase text-white/55">
-                            {compactId(preset.id, index)}
-                          </p>
-                          <p className="font-ui text-[0.68rem] uppercase tracking-[0.1em] text-[#8eb6ff]">
-                            {builderLabel(metadata.builderKind)}
-                          </p>
-                          <div>
-                            <p className="font-ui text-xs uppercase text-white">{preset.content_primary}</p>
-                            <p className="mt-1 truncate font-body text-xs text-white/50">
-                              {metadata.mediaUrl || metadata.imageUrl || metadata.secondaryText || "No secondary copy"}
-                            </p>
-                          </div>
-                          <p className="font-ui text-[0.68rem] uppercase text-white/45">
-                            {metadata.layoutMode.replace("_", " ")}
-                            <span className="block text-[#00DDEB]/80">
-                              {preset.duration_seconds > 0 ? `${preset.duration_seconds}s` : "Manual"}
-                            </span>
-                          </p>
-                          <div className="grid grid-cols-2 gap-2 sm:w-24">
-                            <button
-                              type="button"
-                              onClick={() => handleEditPreset(preset)}
-                              className="inline-flex min-h-9 items-center justify-center rounded-[6px] border border-[#00DDEB]/40 bg-[#00DDEB]/10 text-[#9df8ff] transition hover:bg-[#00DDEB]/20"
-                              aria-label={`Edit ${preset.content_primary}`}
-                              title="Edit positioning and content"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingPresetId === preset.id}
-                              onClick={() => void handleDeletePreset(preset)}
-                              className="inline-flex min-h-9 items-center justify-center rounded-[6px] border border-red-300/40 bg-red-500/10 text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
-                              aria-label={`Delete ${preset.content_primary}`}
-                              title="Delete graphic"
-                            >
-                              {deletingPresetId === preset.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-4 w-4" />
-                              )}
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
+      <div className={styles.stageColumn}>
+        <section className={styles.section}>
+          <div className={styles.stageHead}>
+            <h3>Live stage preview</h3>
+            <div className={styles.shapes} role="group" aria-label="Preview shape">
+              <button type="button" aria-pressed={shape === "wide"} onClick={() => setShape("wide")}><Monitor aria-hidden="true" />16:9</button>
+              <button type="button" aria-pressed={shape === "tall"} onClick={() => setShape("tall")}><Smartphone aria-hidden="true" />9:16</button>
             </div>
+            <label className={styles.check}><input type="checkbox" checked={guides} onChange={(event) => setGuides(event.target.checked)} />Safe zones</label>
           </div>
-        )}
-
-        {error ? (
-          <div className="mt-4 rounded-[6px] border border-red-500/40 bg-red-500/10 p-3 font-body text-sm text-red-100">
-            {error}
-          </div>
-        ) : null}
-        {success ? (
-          <div className="mt-4 rounded-[6px] border border-emerald-400/40 bg-emerald-400/10 p-3 font-body text-sm text-emerald-100">
-            {success}
-          </div>
-        ) : null}
+          <StagePreview graphic={graphic} theme={theme} shape={shape} guides={guides} surfaceRef={surfaceRef} drag={drag} onCovering={setCovering} />
+          <p className={styles.hint} data-warn={covering} role="status">{covering
+            ? "This covers the face area. Pick a placement below, or a smaller size."
+            : shape === "tall" ? "How viewers see it on a phone. Phones place it for you, above the live chat." : place.positionAnchor === "FULLSCREEN" ? "This fills the whole picture." : "How viewers see it on a computer. Drag it to move it by hand."}</p>
+        </section>
       </div>
 
-      <div className="grid gap-3 rounded-[6px] border border-white/10 bg-[#050814]/94 p-4 sm:grid-cols-3">
-        {[
-          ["Position controls", "Save X/Y placement, size, anchor, and layer for every graphic."],
-          ["Roll-in video", "Pre-build a video roll-in that can be displayed on stream from the Cockpit deck."],
-          ["Duration timers", "Manual, 15s, 30s, and custom durations are saved with every preset."],
-        ].map(([title, copy]) => (
-          <div key={title} className="rounded-[6px] border border-white/10 bg-white/[0.03] p-4">
-            <MonitorPlay className="mb-3 h-5 w-5 text-[#00DDEB]" />
-            <p className="font-ui text-xs uppercase tracking-[0.14em] text-white">{title}</p>
-            <p className="mt-2 font-body text-sm text-white/50">{copy}</p>
-          </div>
-        ))}
-      </div>
+      <form ref={formRef} className={styles.form} onSubmit={(event: FormEvent) => { event.preventDefault(); void save(false); }}>
+        {draft.id ? <div className={styles.editing}><p>Editing <b>{draft.primary || "this graphic"}</b>{template || isPromptCard ? "" : ". It keeps its original look."}</p><button type="button" className={styles.quiet} onClick={() => start(newDraft("nameplate"))}><X aria-hidden="true" />Stop editing</button></div> : null}
 
-      <p className="text-center font-ui text-[0.65rem] uppercase tracking-[0.18em] text-white/35">
-        Theme synced: radius {theme.corner_radius_px}px / padding {theme.padding_px}px / opacity{" "}
-        {theme.background_opacity_percent}% / {theme.placement_anchor.replace("_", " ")}
-      </p>
-    </section>
+        <Section title="Words">
+          {slate ? <Pills label="Slate" value={SLATES.find((entry) => entry.primary === draft.primary)?.primary ?? null} options={SLATES.map((entry) => ({ value: entry.primary, label: entry.primary }))} onChange={(value) => update(SLATES.find((entry) => entry.primary === value) ?? {})} /> : null}
+          <TextField label={info?.primaryLabel ?? help.primary} value={draft.primary} max={info?.primaryMax ?? 180} rows={template === "topic" || isPromptCard ? 2 : undefined} required onChange={(primary) => update({ primary })} />
+          {template === "society" ? <>
+            {SOCIETY_LEVELS.map((level, index) => <TextField key={level} label={level} value={draft.perks[index]} max={60} onChange={(value) => update({ perks: draft.perks.map((perk, at) => at === index ? value : perk) })} />)}
+            <p className={styles.hint}>Check these match the perks on your Society page.</p>
+          </> : template === "handles" ? <>
+            {draft.items.map((item, index) => <div key={index} className={styles.item}>
+              <TextField label={`Scrolling text ${index + 1}`} value={item} max={56} onChange={(value) => update({ items: draft.items.map((entry, at) => at === index ? value : entry) })} />
+              {draft.items.length > 1 ? <button type="button" className={styles.icon} aria-label={`Remove scrolling text ${index + 1}`} onClick={() => update({ items: draft.items.filter((_, at) => at !== index) })}><X aria-hidden="true" /></button> : null}
+            </div>)}
+            {draft.items.length < MAX_ITEMS ? <button type="button" className={styles.quiet} onClick={() => update({ items: [...draft.items, ""] })}><Plus aria-hidden="true" />Add another</button> : null}
+          </> : <TextField label={info?.secondaryLabel ?? help.secondary} value={draft.secondary} max={info?.secondaryMax ?? 260} rows={template ? undefined : 2} onChange={(secondary) => update({ secondary })} />}
+        </Section>
+
+        {isPromptCard ? null : <Section title="Placement">
+          {isVideo ? <p className={styles.hint}>A roll-in video fills the whole picture.</p> : <>
+            <Pills grid label="Where it goes" value={pills?.spot ?? null} options={SPOTS.map((spot) => ({ value: spot, label: SPOT_LABELS[spot], disabled: Boolean(info && !info.spots.includes(spot)) }))} onChange={(spot) => setSpot(spot, sizeForMove)} />
+            <Pills label="Size" value={pills?.size ?? null} options={SIZES.map((size) => ({ value: size, label: SIZE_LABELS[size] }))} onChange={(size) => setSpot(pills?.spot ?? info?.spots[0] ?? "bottom_left", size)} />
+            <p className={styles.hint}>{pills ? pills.spot === "full" ? "Fills the whole picture, camera included." : "Stays clear of the face area and the live chat." : "Placed by hand. Pick a placement to snap it back to a clear spot."}</p>
+          </>}
+          <details className={styles.more}>
+            <summary>Advanced positioning</summary>
+            {template ? null : <div className={styles.pair}>
+              <label className={styles.field}><span>Layout</span><select value={place.layoutMode} onChange={(event) => movePlace({ layoutMode: event.target.value as GraphicLayoutMode })}>{CLASSIC_LAYOUTS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              <label className={styles.field}><span>Anchor</span><select value={place.positionAnchor} onChange={(event) => movePlace({ positionAnchor: event.target.value as GraphicPositionAnchor })}>{ANCHORS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+            </div>}
+            <div className={styles.pair}>
+              <Slider label="From the left" value={place.xPercent} min={0} max={95} onChange={(xPercent) => movePlace({ xPercent })} />
+              <Slider label="From the top" value={place.yPercent} min={0} max={95} onChange={(yPercent) => movePlace({ yPercent })} />
+              <Slider label="Width" value={place.widthPercent} min={5} max={100} onChange={(widthPercent) => movePlace({ widthPercent })} />
+              <Slider label="Height" value={place.heightPercent} min={5} max={100} onChange={(heightPercent) => movePlace({ heightPercent })} />
+              <Slider label="Layer" value={place.zIndex} min={0} max={99} unit="" onChange={(zIndex) => movePlace({ zIndex })} />
+            </div>
+          </details>
+        </Section>}
+
+        <Section title="Time on screen">
+          <Pills label="Time on screen" value={durationMode} options={DURATIONS} onChange={setDurationMode} />
+          {durationMode === "custom" ? <label className={styles.field}><span>Seconds</span><input type="number" min={1} max={3600} value={customDuration} onChange={(event) => setCustomDuration(Number.parseInt(event.target.value, 10) || 1)} /></label> : null}
+        </Section>
+
+        {template === "handles" || isPromptCard ? null : <details className={styles.more} open={isVideo || undefined}>
+          <summary>{slate ? "Background picture or video (optional)" : isVideo ? "Video" : "Your own logo (optional)"}</summary>
+          <label className={styles.upload}><input type="file" accept={isVideo ? "video/mp4,video/webm" : slate ? "image/png,image/jpeg,image/webp,video/mp4,video/webm" : "image/png,image/jpeg,image/webp"} disabled={working} onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} />{busy === "upload" ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Upload aria-hidden="true" />}{busy === "upload" ? "Uploading…" : "Upload a file"}</label>
+          {isVideo ? null : <label className={styles.field}><span>Picture link</span><input value={draft.imageUrl} placeholder="https://" onChange={(event) => update({ imageUrl: event.target.value })} /></label>}
+          {isVideo || slate ? <label className={styles.field}><span>Video link</span><input value={draft.mediaUrl} placeholder="https://" onChange={(event) => update({ mediaUrl: event.target.value })} /></label> : null}
+        </details>}
+
+        {error ? <p className={styles.problem} role="alert">{error}</p> : null}
+        {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
+        <div className={styles.actions}>
+          <button type="submit" className={styles.primary} disabled={working || !ready}>{busy === "save" ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Save aria-hidden="true" />}{draft.id ? "Save changes" : "Save to Studio"}</button>
+          <button type="button" className={styles.secondary} disabled={working || !ready} onClick={() => void save(true)}>{busy === "show" ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Radio aria-hidden="true" />}Save and show live</button>
+        </div>
+      </form>
+
+      <section className={`${styles.section} ${styles.catalog}`} aria-labelledby="catalog-title">
+        <div className={styles.stageHead}><h3 id="catalog-title">Master Graphics Catalog</h3><small>{presets.length} saved</small></div>
+        {loading ? <p className={styles.empty} role="status">Loading your graphics…</p> : presets.length ? <ul>{presets.map((preset) => {
+          const saved = decodeGraphicsPresetMetadata(preset);
+          const on = isOn(preset);
+          return <li key={preset.id} data-current={draft.id === preset.id}>
+            <div><b>{preset.content_primary}</b><p>{labelOf(preset)}{preset.duration_seconds > 0 ? `, ${preset.duration_seconds} sec` : ""}{saved.secondaryText ? `. ${saved.secondaryText}` : ""}</p>{on ? <em>On your stream</em> : null}</div>
+            <button type="button" className={styles.secondary} disabled={working} onClick={() => void toggle(preset)} aria-label={`${on ? "Take off" : "Show"} ${preset.content_primary}`}>{on ? "Take off" : "Show"}</button>
+            <button type="button" className={styles.icon} disabled={working} onClick={() => edit(preset)} aria-label={`Edit ${preset.content_primary}`} title="Edit"><Pencil aria-hidden="true" /></button>
+            <button type="button" className={styles.icon} disabled={working} onClick={() => remove(preset)} aria-label={`Delete ${preset.content_primary}`} title="Delete">{busy === preset.id ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Trash2 aria-hidden="true" />}</button>
+          </li>;
+        })}</ul> : <p className={styles.empty}>Nothing saved yet. Pick a template and save it to start your catalog.</p>}
+        <details className={styles.more}>
+          <summary>Style for older graphics</summary>
+          <p className={styles.hint}>For graphics saved before these templates. The new templates have their own SIR. look.</p>
+          <Slider label="Background strength" value={theme.background_opacity_percent} min={0} max={100} onChange={(value) => setTheme({ ...theme, background_opacity_percent: value })} />
+          <Slider label="Space around the words" value={theme.padding_px} min={4} max={64} unit="px" onChange={(value) => setTheme({ ...theme, padding_px: value })} />
+          <div className={styles.actions}><button type="button" className={styles.secondary} disabled={working} onClick={() => void saveTheme(false)}>Save style</button><button type="button" className={styles.quiet} disabled={working} onClick={() => void saveTheme(true)}><RotateCcw aria-hidden="true" />Reset</button></div>
+        </details>
+      </section>
+    </div>
   );
 }

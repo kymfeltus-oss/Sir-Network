@@ -1,0 +1,89 @@
+/* Obsidian, brushed gold and citron. The card's width is its container, and every size inside follows it (cqw). Doubled
+   class: these graphics can also run in the rotation loop, whose own card look must not show behind them. */
+.slot.slot { --obsidian: #09090b; --gold: #d4af37; --gold-light: #f3dfa9; --citron: #c6f832; position: absolute; bottom: calc(100% - var(--y) - var(--h)); left: var(--x); display: grid; width: var(--w); min-height: var(--h); background: none; box-shadow: none; color: #fff; font-family: Arial, sans-serif; pointer-events: none; }
+.slot[data-spot="top"] { top: var(--y); bottom: auto; }
+.slot[data-spot="full"] { inset: 0; place-items: center; width: 100%; height: 100%; min-height: 0; background: rgb(9 9 11 / 86%); }
+.slot.draggable { cursor: move; pointer-events: auto; touch-action: none; }
+.slot p, .slot ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+
+.card { display: grid; width: 100%; container-type: inline-size; animation: arrive .5s cubic-bezier(.2, .8, .2, 1); }
+.slot[data-spot="full"] .card { width: var(--w); }
+@keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
+
+.nameplate, .topic, .society { overflow: hidden; border: 1px solid rgb(212 175 55 / 55%); border-radius: 8px; background: linear-gradient(115deg, rgb(9 9 11 / 97%) 55%, rgb(38 30 12 / 97%)); box-shadow: 0 12px 34px rgb(0 0 0 / 45%); }
+.nameplate, .topic { position: relative; display: flex; align-items: stretch; }
+/* Brushed gold edge */
+.nameplate::before, .topic::before { content: ""; flex: none; width: max(3px, 1.1cqw); background: linear-gradient(180deg, #f7e7b0, #b8902a 38%, #ecd07c 60%, #94701c); }
+.words { display: grid; flex: 1; align-content: center; gap: .35em; min-width: 0; padding: max(7px, 2.6cqw) max(9px, 3.6cqw); }
+
+/* The logo's own background is black, so it sits on black. */
+.mark { display: grid; flex: none; place-items: center; width: 24cqw; background: #000; }
+.mark img { display: block; width: 100%; height: 100%; max-height: 17cqw; object-fit: contain; }
+.mark[data-own="true"] { background: none; padding: 1.6cqw; }
+.nameplate .mark { border-right: 1px solid rgb(212 175 55 / 40%); }
+
+.name { display: -webkit-box; overflow: hidden; font-size: clamp(13px, 7cqw, 76px); font-weight: 800; line-height: 1.16; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.role { display: -webkit-box; overflow: hidden; color: var(--gold-light); font-size: clamp(11px, 4cqw, 44px); font-weight: 600; line-height: 1.2; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.label { color: var(--citron); font-size: clamp(11px, 3.1cqw, 38px); font-weight: 700; line-height: 1.2; }
+.question { display: -webkit-box; overflow: hidden; font-size: clamp(14px, 5.2cqw, 66px); font-weight: 800; line-height: 1.17; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.topic .mark { width: 17cqw; }
+.topic .mark img { max-height: 13cqw; }
+
+.society { padding: max(8px, 2.4cqw) max(10px, 3cqw); border-top: max(2px, .8cqw) solid var(--gold); }
+.society header { display: flex; align-items: center; gap: 2cqw; }
+.society header p { color: #fff; font-size: clamp(14px, 5.8cqw, 72px); font-weight: 800; line-height: 1.08; }
+.society .mark { width: 13cqw; background: none; mix-blend-mode: screen; }
+.society .mark img { max-height: 9cqw; }
+.society ul { display: grid; margin-top: 1.4cqw; }
+.society li { display: flex; align-items: baseline; gap: 2cqw; padding: max(2px, .8cqw) 0; border-top: 1px solid rgb(212 175 55 / 25%); font-size: clamp(11px, 3.5cqw, 44px); line-height: 1.25; }
+.society li b { flex: 0 0 24cqw; color: var(--gold); font-weight: 800; }
+
+.handles { --size: clamp(11px, calc(100cqw * .017), 34px); display: flex; align-items: stretch; overflow: hidden; border: 1px solid rgb(212 175 55 / 55%); border-radius: 999px; background: rgb(9 9 11 / 95%); box-shadow: 0 8px 26px rgb(0 0 0 / 40%); }
+.handles b { display: grid; flex: none; place-items: center; padding: 0 1.4em; border-radius: 999px; background: linear-gradient(110deg, #b8902a, #f3dfa9 48%, #c79f38); color: #17120a; font-size: var(--size); font-weight: 800; white-space: nowrap; }
+.track { display: flex; flex: 1; align-items: center; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
+.track ul { display: flex; flex: none; justify-content: space-around; min-width: 100%; animation: scroll var(--seconds) linear infinite; }
+.track li { display: flex; align-items: center; padding: 0 1.6em; font-size: var(--size); font-weight: 700; white-space: nowrap; }
+.track li::before { content: ""; width: .42em; height: .42em; margin-right: 3.2em; border-radius: 50%; background: var(--gold); }
+@keyframes scroll { to { transform: translateX(-100%); } }
+
+.slot[data-creator="slate"] { background: radial-gradient(ellipse at 50% 40%, #1b160a, #09090b 68%); }
+.slot[data-creator="slate"]::after { content: ""; position: absolute; inset: 3.2%; border: 1px solid rgb(212 175 55 / 45%); }
+.backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .42; }
+.slate { position: relative; display: grid; justify-items: center; text-align: center; }
+.slate .mark { width: 32cqw; background: none; mix-blend-mode: screen; }
+.slate .mark img { max-height: 22cqw; }
+.headline { font-size: clamp(26px, 9.4cqw, 170px); font-weight: 900; line-height: 1.02; }
+.below { margin-top: .7em !important; color: var(--gold-light); font-size: clamp(13px, 3cqw, 54px); font-weight: 600; line-height: 1.3; }
+
+/* A corner bug is small: the perks and logo give way to the words. */
+.slot[data-bug="true"] .mark { display: none; }
+.slot[data-bug="true"] .society ul { display: none; }
+.slot[data-bug="true"] .society::after { content: "Socialite, Premier and Founding"; color: var(--gold-light); font-size: clamp(11px, 5.4cqw, 30px); }
+.slot[data-bug="true"] :is(.name, .society header p) { font-size: clamp(13px, 9cqw, 52px); }
+.slot[data-bug="true"] .role { font-size: clamp(11px, 6cqw, 34px); }
+.slot[data-bug="true"] .question { font-size: clamp(12px, 7cqw, 42px); }
+.slot[data-bug="true"] .label { font-size: clamp(11px, 5.2cqw, 30px); }
+
+/* Live viewers on a phone: always just above the chat, clear of the face; a bug goes to the right, over a card that is
+   already there. The screen sets --graphics-bottom and -left. */
+@media (max-width: 700px), (max-height: 520px) {
+  .phone.slot[data-spot="bottom"] { top: auto; bottom: var(--graphics-bottom, 24px); left: var(--graphics-left, 10px); width: clamp(180px, calc(var(--w) * 1.55), 78%); max-width: min(330px, calc(100% - var(--graphics-left, 10px) - 10px)); min-height: 0; }
+  .phone.slot[data-spot="top"] { --lift: 0px; top: auto; right: 10px; bottom: calc(var(--graphics-bottom, 24px) + var(--lift)); left: auto; width: clamp(120px, calc(var(--w) * 1.5), 44%); max-width: 200px; min-height: 0; }
+  .phone.slot[data-creator="handles"] { width: calc(100% - var(--graphics-left, 10px) - 10px); max-width: 620px; height: 32px; }
+  .phone .handles { --size: 12px; }
+  .phone.slot[data-spot="bottom"]:has(~ [data-layout-mode="ticker"]) { bottom: calc(var(--graphics-bottom, 24px) + 38px); }
+  :has(> [data-creator="handles"]) > .phone.slot[data-spot="top"] { --lift: 38px; }
+  :has(> [data-creator][data-layout-mode="lower_third"]) > .phone.slot[data-spot="top"] { --lift: 116px; }
+  :has(> [data-creator="handles"]):has(> [data-creator][data-layout-mode="lower_third"]) > .phone.slot[data-spot="top"] { --lift: 154px; }
+  /* Centred in the part of the picture above the chat. */
+  .phone.slot[data-spot="full"] { box-sizing: border-box; padding-bottom: calc(var(--graphics-bottom, 0px) * .6); }
+  .phone.slot[data-spot="full"] .card { width: min(92%, 520px); }
+  .phone .headline { font-size: clamp(30px, 13cqw, 64px); }
+  .phone .below { font-size: clamp(14px, 4.6cqw, 22px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .track ul { animation: none; }
+  .track ul + ul { display: none; }
+}

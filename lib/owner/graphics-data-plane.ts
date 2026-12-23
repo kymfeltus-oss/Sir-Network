@@ -1,3 +1,5 @@
+import { cleanCreatorTemplate, type CreatorTemplate } from "@/lib/owner/creator-templates";
+
 export const OWNER_GRAPHICS_EVENT_ID = "current_event";
 
 export const OWNER_GRAPHICS_DEFAULT_THEME = {
@@ -53,6 +55,8 @@ export type OwnerGraphicsPresetMetadata = {
   imageUrl: string | null;
   /** Prompt Reactor cards only: the name after "Presented by". */
   sponsorText?: string | null;
+  /** Creator Studio templates only. Without it the graphic has the look it was saved with. */
+  template?: CreatorTemplate | null;
 };
 
 export type OwnerGraphicsPreset = {
@@ -98,9 +102,11 @@ export type GraphicsRenderModel = {
   mediaUrl: string | null;
   imageUrl: string | null;
   sponsorText?: string | null;
+  template?: CreatorTemplate | null;
 };
 
 export type CreateGraphicsPresetPayload = {
+  template?: unknown;
   type?: unknown;
   contentPrimary?: unknown;
   contentSecondary?: unknown;
@@ -117,6 +123,7 @@ export type CreateGraphicsPresetPayload = {
 };
 
 export type UpdateGraphicsPresetPayload = {
+  template?: unknown;
   id?: unknown;
   isActiveOnStream?: unknown;
   type?: unknown;
@@ -386,6 +393,7 @@ export function decodeGraphicsPresetMetadata(
       mediaUrl: cleanGraphicsMediaUrl(parsed.mediaUrl),
       imageUrl: cleanGraphicsImageUrl(parsed.imageUrl),
       sponsorText: cleanGraphicsText(parsed.sponsorText, 40) || null,
+      template: cleanCreatorTemplate(parsed.template),
       builderKind,
     };
   } catch {
@@ -430,6 +438,7 @@ export function normalizeGraphicsPreset(preset: {
     mediaUrl: metadata.mediaUrl,
     imageUrl: metadata.imageUrl,
     sponsorText: metadata.sponsorText,
+    template: metadata.template,
   };
 }
 
@@ -468,6 +477,7 @@ export function createGraphicsPreviewModel(input: {
   zIndex?: number;
   mediaUrl?: string | null;
   imageUrl?: string | null;
+  template?: CreatorTemplate | null;
 }): GraphicsRenderModel {
   const builderKind = normalizeGraphicsBuilderKind(input.type) ?? "LOWER_THIRD";
   const base = defaultGraphicsMetadataForKind(builderKind);
@@ -490,6 +500,7 @@ export function createGraphicsPreviewModel(input: {
     zIndex: normalizeGraphicZIndex(input.zIndex ?? base.zIndex),
     mediaUrl: cleanGraphicsMediaUrl(input.mediaUrl),
     imageUrl: cleanGraphicsImageUrl(input.imageUrl),
+    template: input.template ?? null,
   };
 }
 

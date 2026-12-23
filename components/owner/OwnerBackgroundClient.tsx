@@ -176,7 +176,6 @@ export default function OwnerBackgroundClient() {
                 onAir={false}
                 onChange={background.update}
                 onChooseImage={background.chooseImage}
-                onCenter={background.centerPerson}
                 onRetry={background.retry}
               />
               <Link href="/owner/publish/camera" className={styles.primary}><Video size={18} aria-hidden="true" />Continue to camera</Link>

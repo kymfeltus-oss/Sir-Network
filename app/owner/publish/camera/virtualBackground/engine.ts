@@ -1,5 +1,5 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop, type MaskBox, type Side } from "./compositor";
+import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox } from "./compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -29,8 +29,6 @@ const CURRENT_MASK_WEIGHT = 0.75;
 /** A mask pixel that changes by more than this is movement, not flicker, and is taken as it is: averaging it with the
     last frame would leave a trail of the real room behind the streamer. */
 const MOVEMENT = 0.25;
-/** How far "Center me" may zoom in to move the streamer to the middle. */
-const MAX_CENTER_ZOOM = 1.35;
 const IMAGE_RETRY_MS = 3_000;
 /** The model loses hands, dark hair and clothes in a dim room, so it is shown a brighter copy. Viewers never see it. */
 const TARGET_BRIGHTNESS = 95;
@@ -39,21 +37,6 @@ const MAX_GAIN = 3;
 const SHADOW_LIFT = 0.4;
 /** What counts as part of a shape when separate shapes are told apart, 0-255. */
 const SHAPE_LEVEL = 110;
-/** The streamer's size in front of a studio: their shoulders fit the backrest and their head stays below its top. */
-const SEATED_SCALE = 0.78;
-/** At that size the camera picture ends below the top of the frame, and a head that reaches out of it would end in a
-    straight line there. So the streamer is drawn at full size while they fill the camera to its top: after this long,
-    so a passing hand does not do it, and until they have stayed clear of the top for a while. */
-const FILL_AFTER_MS = 400;
-const SEAT_AFTER_MS = 1_500;
-/** Share of the camera's width that has to be the streamer at its top, and the room that counts as clear of it. */
-const TOP_CONTACT = 0.03;
-const TOP_CLEARANCE = 0.05;
-/** Share of the remaining size change made in each frame. */
-const SCALE_EASE = 0.12;
-/** A little source-frame space kept above the detected head when horizontal centring would otherwise zoom too far. */
-const STREAMER_HEADROOM = 0.04;
-const NO_SIDE: Side = { top: 0, strength: 0 };
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
 /** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
@@ -113,21 +96,6 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
   }
 }
 
-/** The camera crop keeps the streamer's bottom edge on the output bottom. Horizontal centring is capped when its zoom
-    would put the detected head against the top edge, so the full head and body stay inside the foreground layer. */
-function cameraCrop(personX: number, personTop: number, scale: number): CameraCrop {
-  const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
-  const desiredShift = Math.min(reach, Math.max(-reach, personX - 0.5));
-  const horizontalZoom = 1 / (1 - 2 * Math.abs(desiredShift));
-  const safeTop = Math.max(0, personTop - STREAMER_HEADROOM);
-  const headSafeZoom = 1 / Math.max(0.01, scale * (1 - safeTop));
-  const zoom = Math.min(horizontalZoom, headSafeZoom);
-  const reachableShift = 0.5 - 0.5 / zoom;
-  const shift = Math.min(reachableShift, Math.max(-reachableShift, desiredShift));
-  // The crop bottom is always the camera bottom; the scale transform then leaves the headroom above the cutout.
-  return { centerX: 0.5 + shift, centerY: 1 - 0.5 / zoom, zoom };
-}
-
 /** The camera frame inside the model's square input, undistorted: squashed people lose parts of themselves. It stands
     on the bottom edge, as the streamer does in the picture. A reach below 1 leaves out the top of an upright frame. */
 function maskBox(video: HTMLVideoElement, reach: number): MaskBox {
@@ -165,13 +133,7 @@ export class VirtualBackgroundEngine {
   /** 0 until the first look at the light. */
   private gain = 0;
   private reach = 1;
-  private left: Side = { ...NO_SIDE };
-  private right: Side = { ...NO_SIDE };
   private lowSince: number | null = null;
-  /** Whether the streamer is drawn at full size, since when they have called for the other size, and the size now. */
-  private fills = false;
-  private fillChangeSince: number | null = null;
-  private seatedScale = SEATED_SCALE;
   /** Frames the detailed model has done, and the time the measured ones took. */
   private detailedFrames = 0;
   private detailedMs = 0;
@@ -378,22 +340,14 @@ export class VirtualBackgroundEngine {
 
     // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the 1.5px
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
-    this.updateScale();
-    const scale = useImage ? this.seatedScale : 1;
     compositor.prepare(this.mask, MASK_SIZE, maskBox(video, this.reach), !useImage);
-    compositor.compose(pictures, {
-      crop: cameraCrop(settings.personX, settings.personTop, scale),
-      scale,
-      left: useImage ? this.left : NO_SIDE,
-      right: useImage ? this.right : NO_SIDE,
-    });
+    compositor.compose(pictures);
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }
 
-  /** Where the middle and the top of the head are in the camera frame, 0-1, or null when nobody is in it. The middle is the median column of
-      the mask's top part, which a raised hand barely moves. */
-  findPerson(): { x: number; top: number } | null {
+  /** The top of the head in the camera frame, 0-1, or undefined when nobody is in it. */
+  private findTop(): number | undefined {
     const { mask } = this;
     let top = -1;
     for (let y = 0; y < MASK_SIZE && top < 0; y += 2) {
@@ -401,27 +355,9 @@ export class VirtualBackgroundEngine {
       for (let x = 0; x < MASK_SIZE; x += 2) if (mask[y * MASK_SIZE + x] > 127) count += 1;
       if (count >= MASK_SIZE * 0.03) top = y;
     }
-    if (top < 0) return null;
-    const columns = new Uint32Array(MASK_SIZE);
-    let total = 0;
-    const bottom = Math.min(MASK_SIZE, top + Math.round(MASK_SIZE * 0.25));
-    for (let y = top; y < bottom; y += 2) {
-      for (let x = 0; x < MASK_SIZE; x += 2) {
-        if (mask[y * MASK_SIZE + x] > 127) {
-          columns[x] += 1;
-          total += 1;
-        }
-      }
-    }
-    let seen = 0;
-    for (let x = 0; x < MASK_SIZE; x += 2) {
-      seen += columns[x];
-      if (seen * 2 < total) continue;
-      const box = maskBox(this.video, this.reach);
-      const inFrame = (value: number) => Math.min(1, Math.max(0, value));
-      return { x: inFrame(((x + 1) / MASK_SIZE - box.left) / box.width), top: inFrame((top / MASK_SIZE - box.top) / box.height) };
-    }
-    return null;
+    if (top < 0) return undefined;
+    const box = maskBox(this.video, this.reach);
+    return Math.min(1, Math.max(0, (top / MASK_SIZE - box.top) / box.height));
   }
 
   /** Follows the room's light slowly, so the outline does not flicker with it. */
@@ -492,53 +428,12 @@ export class VirtualBackgroundEngine {
     for (let i = 0; i < mask.length; i += 1) if (shapes[i] !== 0 && shapes[i] !== largest) mask[i] = 0;
   }
 
-  /** Seated smaller than the frame, a shoulder that runs out of the camera picture would end in a straight line. This
-      finds where that happens, smoothly, so the corner can be rounded. */
-  private updateSides() {
-    const box = maskBox(this.video, this.reach);
-    const update = (side: Side, column: number) => {
-      let row = MASK_SIZE - 1;
-      while (row >= 0 && this.mask[row * MASK_SIZE + column] >= SHAPE_LEVEL) row -= 1;
-      const top = ((row + 1) / MASK_SIZE - box.top) / box.height;
-      const leaves = top < 0.95;
-      if (leaves) side.top = side.strength === 0 ? top : side.top + (top - side.top) * 0.3;
-      side.strength = Math.min(1, Math.max(0, side.strength + (leaves ? 0.12 : -0.12)));
-    };
-    update(this.left, Math.min(MASK_SIZE - 1, Math.ceil(box.left * MASK_SIZE) + 1));
-    update(this.right, Math.max(0, Math.floor((box.left + box.width) * MASK_SIZE) - 2));
-  }
-
-  /** Eases between the seated size and full size; see FILL_AFTER_MS. */
-  private updateScale() {
-    const box = maskBox(this.video, this.reach);
-    const first = Math.round(box.top * MASK_SIZE);
-    // While the model is shown only the lower part of an upright frame, nobody is near its top.
-    const depth = Math.max(2, Math.round((this.fills ? TOP_CLEARANCE : 0) * box.height * MASK_SIZE));
-    let touching = false;
-    for (let y = first; first >= 0 && y < first + depth && !touching; y += 1) {
-      let count = 0;
-      for (let x = 0; x < MASK_SIZE; x += 1) if (this.mask[y * MASK_SIZE + x] >= SHAPE_LEVEL) count += 1;
-      touching = count >= box.width * MASK_SIZE * TOP_CONTACT;
-    }
-    if (touching === this.fills) {
-      this.fillChangeSince = null;
-    } else {
-      const now = performance.now();
-      this.fillChangeSince ??= now;
-      if (now - this.fillChangeSince >= (touching ? FILL_AFTER_MS : SEAT_AFTER_MS)) {
-        this.fills = touching;
-        this.fillChangeSince = null;
-      }
-    }
-    this.seatedScale += ((this.fills ? 1 : SEATED_SCALE) - this.seatedScale) * SCALE_EASE;
-  }
-
   /** Decides how much of an upright frame the next mask covers. Reaching higher happens at once, so a hand going up is
       never cut off; looking closer waits until the streamer has stayed low. */
   private updateReach() {
     let reach = 1;
     if (this.video.videoHeight > this.video.videoWidth) {
-      const top = this.findPerson()?.top;
+      const top = this.findTop();
       const covered = 1 - this.reach;
       // Someone at the very top of what the model sees may continue above it.
       if (top !== undefined && (this.reach === 1 || top > covered + 0.02)) {
@@ -586,7 +481,6 @@ export class VirtualBackgroundEngine {
     if (!usable) throw new Error("The person mask was not usable.");
     if (detailed) this.checkSpeed(performance.now() - startedAt);
     this.keepLargestShape();
-    this.updateSides();
   }
 
   /** Loads the picture for the current mode and orientation, once; the previous one stays up until it is ready. */

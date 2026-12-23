@@ -222,7 +222,7 @@
   left: 0;
   z-index: 2;
   width: 100%;
-  /* The head sits just above the top of the chair, where a seated streamer is drawn (SEATED_SCALE in engine.ts). */
+  /* The head sits just above the top of the chair, where a seated streamer looks right. */
   height: 94%;
   fill: none;
   pointer-events: none;

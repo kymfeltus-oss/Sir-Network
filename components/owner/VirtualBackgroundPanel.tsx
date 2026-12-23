@@ -17,7 +17,6 @@ import {
 } from "@/app/owner/publish/camera/virtualBackground/settings";
 import type { VirtualBackgroundState } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import styles from "./VirtualBackground.module.css";
-import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 
 const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }> = [
@@ -42,7 +41,6 @@ type Props = {
   onAir: boolean;
   onChange: (changes: Partial<VirtualBackgroundSettings>) => void;
   onChooseImage: (file: File) => Promise<void>;
-  onCenter: () => void;
   onRetry: () => void;
   showAudience?: boolean;
   /** Floats over the camera with a close button; without it the controls sit in the page. */
@@ -51,10 +49,10 @@ type Props = {
 
 const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 100)}%`;
 
-export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, showAudience = true, onClose }: Props) {
+export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onRetry, showAudience = true, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const hasPicture = usesPicture(settings.mode);
-  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1 && settings.personX === 0.5;
+  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1;
   const guideAligned = settings.guideOffset === DEFAULT_GUIDE_OFFSET && settings.guideScale === DEFAULT_GUIDE_SCALE;
 
   return (
@@ -95,7 +93,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
       />
       {settings.mode === "custom" ? <button type="button" className={styles.textButton} onClick={() => fileRef.current?.click()}>Replace image</button> : null}
 
-      {showAudience ? <><SocietyLiveGateSelector /><PhoneViewSelector /></> : null}
+      {showAudience ? <SocietyLiveGateSelector /> : null}
 
       <div role="status">
         {state === "loading" ? <p className={styles.notice}>Loading the background…</p> : null}
@@ -107,7 +105,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
         <div className={styles.alignment}>
           <div className={styles.alignmentHeader}>
             <h3>Chair alignment</h3>
-            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5 })}>Reset</button>
+            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1 })}>Reset</button>
           </div>
           <label className={styles.slider}>
             <span>Horizontal<output>{percent(settings.offsetX)}</output></span>
@@ -121,7 +119,6 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             <span>Zoom<output>{settings.zoom.toFixed(2)}×</output></span>
             <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={settings.zoom} onChange={(event) => onChange({ zoom: Number(event.target.value) })} />
           </label>
-          {state === "on" ? <button type="button" className={styles.textButton} onClick={onCenter}>Center me</button> : null}
           {onAir ? null : (
             <>
               <label className={styles.toggle}>

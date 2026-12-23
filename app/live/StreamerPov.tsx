@@ -16,7 +16,6 @@ import { StreamBackdrop, useStreamOrientation } from './streamStage';
 import { unlockCohostAudio } from '../../components/graphics/cohostAudio';
 import GraphicsRenderer from '../../components/graphics/GraphicsRenderer';
 import { hasMotion, type BroadcastMotion } from '../../lib/owner/broadcast-motion';
-import type { PhoneView } from '../../lib/live/phone-view';
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from '../../lib/owner/graphics-data-plane';
 
 type StreamerPovProps = {
@@ -27,13 +26,12 @@ type StreamerPovProps = {
   graphics: GraphicsRenderModel[];
   graphicsTheme: OwnerGraphicsTheme | null;
   motion: BroadcastMotion | null;
-  phoneView: PhoneView;
   onExit: () => void;
 };
 
 /* The owner's view of the live room: the broadcast full screen, with the same gift and reaction animations, chat
    overlay, action rail and gift drawer as the viewer room (and the camera publisher). */
-export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCount, graphics, graphicsTheme, motion, phoneView, onExit }: StreamerPovProps) {
+export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCount, graphics, graphicsTheme, motion, onExit }: StreamerPovProps) {
   const { feed, loaded, error: feedError, refresh } = useLiveFeed(live);
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,7 +76,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
       : null;
 
   return <main className={styles.pov} aria-label="Streamer point of view">
-    <div className={frameStyles.canvas} ref={canvasRef} data-orientation={orientation} data-phone-view={phoneView}>
+    <div className={frameStyles.canvas} ref={canvasRef} data-orientation={orientation}>
       <StreamBackdrop containerRef={canvasRef} className={frameStyles.backdrop} />
       <div className={frameStyles.video}>{video || <div className={styles.offline}><strong>LIVE STREAM OFFLINE</strong><span>The stream will appear here when the signal starts.</span></div>}</div>
       <div className={styles.videoShade} aria-hidden="true" />

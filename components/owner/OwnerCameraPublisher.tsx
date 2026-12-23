@@ -33,8 +33,6 @@ import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
 import PublishLiveDialog from "./PublishLive";
 import { useLiveRecording } from "@/app/owner/publish/camera/liveRecording/useLiveRecording";
-import PhoneViewSelector, { PhoneCropGuide } from "./PhoneViewSelector";
-import type { PhoneView } from "@/lib/live/phone-view";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
@@ -934,9 +932,6 @@ export default function OwnerCameraPublisher({
   const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
   const [guestPanelOpen, setGuestPanelOpen] = useState(false);
-  const [phoneView, setPhoneView] = useState<PhoneView | null>(null);
-  const [pictureSize, setPictureSize] = useState({ width: 0, height: 0 });
-  const readPictureSize = (event: { currentTarget: HTMLVideoElement }) => setPictureSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight });
   const guestRoster = useGuestRoster(status === "live" && broadcastIsLive);
   const guests = guestRoster.participants.filter((person) => person.status === "connected" && person.mediaChannel);
   const waitingGuests = guestRoster.participants.filter((person) => person.status === "requested").length;
@@ -975,8 +970,6 @@ export default function OwnerCameraPublisher({
           autoPlay
           muted
           playsInline
-          onLoadedMetadata={readPictureSize}
-          onResize={readPictureSize}
         />
         {/* The compositor owns preview mirroring for the segmented person only. Keeping this canvas untransformed
             leaves the studio background and the outgoing picture in their normal orientation. */}
@@ -987,7 +980,6 @@ export default function OwnerCameraPublisher({
           aria-hidden="true"
         />
         <div className={streamerStyles.videoShade} aria-hidden="true" />
-        {status === "live" && phoneView === "fill" ? <PhoneCropGuide width={pictureSize.width} height={pictureSize.height} /> : null}
 
         {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
 
@@ -1011,7 +1003,6 @@ export default function OwnerCameraPublisher({
               )}
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
-            <PhoneViewSelector onView={setPhoneView} />
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>
@@ -1101,7 +1092,6 @@ export default function OwnerCameraPublisher({
               onAir={broadcastIsLive}
               onChange={background.update}
               onChooseImage={background.chooseImage}
-              onCenter={background.centerPerson}
               onRetry={background.retry}
               showAudience={false}
               onClose={() => setBackgroundPanelOpen(false)}

@@ -185,12 +185,6 @@ export function useVirtualBackground(options: Options) {
     }
   }, [update]);
 
-  /** Frames the camera once around where the streamer is now. It then stays put. */
-  const centerPerson = useCallback(() => {
-    const person = engineRef.current?.findPerson();
-    if (person) update({ personX: person.x, personTop: person.top });
-  }, [update]);
-
   const retry = useCallback(() => {
     failedRef.current = false;
     void sync();
@@ -214,5 +208,5 @@ export function useVirtualBackground(options: Options) {
 
   const isPublishing = useCallback(() => engineRef.current !== null, []);
 
-  return { settings, state, notice, customImage, update, chooseImage, centerPerson, retry, open, close, isPublishing };
+  return { settings, state, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
 }

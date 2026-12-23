@@ -9,11 +9,6 @@ export type VirtualBackgroundSettings = {
   offsetX: number;
   offsetY: number;
   zoom: number;
-  /** Where the streamer sat across the camera frame, 0-1, when they pressed "Center me". It stays fixed until they
-      press it again: neither the picture nor the camera framing ever follows them. */
-  personX: number;
-  /** The top of their head then, 0-1 from the top of the camera frame. */
-  personTop: number;
   /** The centre silhouette shown before going live. */
   guide: boolean;
   /** Vertical guide movement as a fraction of the preview frame. Positive values move the guide up. */
@@ -52,8 +47,6 @@ export const DEFAULT_SETTINGS: VirtualBackgroundSettings = {
   offsetX: 0,
   offsetY: 0,
   zoom: 1,
-  personX: 0.5,
-  personTop: 0,
   guide: true,
   guideOffset: DEFAULT_GUIDE_OFFSET,
   guideScale: DEFAULT_GUIDE_SCALE,
@@ -75,8 +68,6 @@ export function loadSettings(): VirtualBackgroundSettings {
       offsetX: clampNumber(saved?.offsetX, -MAX_OFFSET, MAX_OFFSET, 0),
       offsetY: clampNumber(saved?.offsetY, -MAX_OFFSET, MAX_OFFSET, 0),
       zoom: clampNumber(saved?.zoom, MIN_ZOOM, MAX_ZOOM, 1),
-      personX: clampNumber(saved?.personX, 0, 1, 0.5),
-      personTop: clampNumber(saved?.personTop, 0, 1, 0),
       guide: typeof saved?.guide === "boolean" ? saved.guide : true,
       guideOffset: clampNumber(saved?.guideOffset, -MAX_GUIDE_OFFSET, MAX_GUIDE_OFFSET, DEFAULT_GUIDE_OFFSET),
       guideScale: clampNumber(saved?.guideScale, MIN_GUIDE_SCALE, MAX_GUIDE_SCALE, DEFAULT_GUIDE_SCALE),

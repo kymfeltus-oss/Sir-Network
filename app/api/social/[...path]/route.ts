@@ -249,7 +249,7 @@ export async function PUT(request: Request, context: Context) {
       const owned = await dbGet('SELECT 1 AS ok FROM records WHERE id=? AND owner=? AND state=?', [recordId, user.id, 'draft']);
       if (!owned) throw new Error('Draft unavailable.');
       const extra = data.extra && typeof data.extra === 'object' ? JSON.stringify(data.extra) : JSON.stringify({ format: data.format || 'text' });
-      await dbRun('UPDATE records SET title=?,body=?,extra=?,updated=? WHERE id=? AND owner=? AND state=?', [boundedText(data.title, 160, 'Title', false), boundedText(data.body, 20_000, 'Body', false), extra, Date.now() / 1000, recordId, user.id, 'draft']);
+      await dbRun('UPDATE records SET title=?,body=?,extra=?,updated=? WHERE id=? AND owner=? AND state=?', [boundedText(data.title, 160, 'Title', false), boundedText(data.body, 20_000, 'Body', false), extra, now(), recordId, user.id, 'draft']);
       return NextResponse.json({ id: recordId, updated: true });
     }
     if (path[0] === 'schedule' && path[1]) {
@@ -300,7 +300,7 @@ export async function DELETE(request: Request, context: Context) {
     if (path[0] === 'stories' && path[1]) {
       const record = await findRecord(id(path[1]), user);
       if (!record || Number(record.owner) !== user.id || record.extra?.format !== 'story') throw new Error('Story unavailable.');
-      await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND owner=?', ['archived', Date.now() / 1000, id(path[1]), user.id]);
+      await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND owner=?', ['archived', now(), id(path[1]), user.id]);
       return NextResponse.json({ deleted: true });
     }
     if (path[0] === 'highlights' && path[1]) {

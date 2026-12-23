@@ -1,0 +1,17 @@
+/* The opening screen. The video is a tall 9:16: it fills a phone, and stands centred over its own blur on wide screens. */
+.intro { position: relative; height: 100vh; height: 100dvh; min-height: 420px; overflow: hidden; background: var(--obsidian); color: var(--paper); }
+.stage { position: absolute; inset: 0; }
+.stage::after { content: ''; position: absolute; inset: auto 0 0; height: 34%; background: linear-gradient(0deg, rgb(9 9 11 / 88%), transparent); pointer-events: none; }
+.backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(36px) brightness(.5); transform: scale(1.12); }
+.video { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; }
+.actions { position: absolute; inset: auto 0 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 0 20px calc(28px + env(safe-area-inset-bottom, 0px)); pointer-events: none; }
+.actions button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 24px; border: 1px solid rgb(212 175 55 / 65%); border-radius: 999px; background: rgb(9 9 11 / 72%); color: #f3e3b0; font-size: 16px; font-weight: 700; pointer-events: auto; }
+.actions svg { width: 20px; height: 20px; }
+.actions .enter { min-width: 150px; border-color: var(--lime); background: var(--lime); color: #000; font-weight: 800; }
+.actions .enter:hover { background: #d7ff5c; }
+.actions .sound { min-width: 164px; }
+.actions .sound:hover { border-color: var(--brushed); background: #1b170c; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-aspect-ratio: 3 / 4) { .video { object-fit: contain; } }
+/* Phones: both buttons stay on one row, at the same width whether the song is on or off. */
+@media (max-width: 480px) { .actions { gap: 10px; padding-inline: 16px; } .actions button { padding: 0 16px; } .actions .enter { min-width: 120px; } .actions .sound { width: 176px; } }

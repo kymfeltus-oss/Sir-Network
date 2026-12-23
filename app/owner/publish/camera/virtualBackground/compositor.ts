@@ -2,8 +2,9 @@
      1. refine:  the small person mask is upsampled along the camera picture's own edges (joint bilateral), so hair
                  and fingers follow the real outline instead of the mask's coarse grid;
      2. blur:    Studio Blur only. The room, without the streamer, is blurred with a disc like a wide-open lens;
-     3. compose: the background first, then the streamer solid on top of it. The mask is enlarged to the full picture
-                 before it is cut, so the edge is about as wide as a pixel or two at any mask size.
+     3. compose: the background is drawn as a full-frame bottom pass, then the streamer is alpha-blended as a separate
+                 foreground pass. The mask is enlarged to the full picture before it is cut, so the edge is about as
+                 wide as a pixel or two at any mask size.
    Both outputs, the streamer's preview and the viewers' picture, are drawn side by side in one frame of one canvas and
    copied out from there. Drawing one after the other on the same canvas is not safe: iPhones run the copy late and mix
    blocks of the second picture into the first.
@@ -90,15 +91,34 @@ void main() {
   outColor = sum / total;
 }`;
 
-const COMPOSE = `#version 300 es
+const BACKGROUND = `#version 300 es
+precision highp float;
+uniform sampler2D uCamera;
+uniform sampler2D uBackground;
+uniform bool uBlurMode;
+uniform vec2 uCenter;
+uniform vec2 uSize;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec3 background;
+  if (uBlurMode) {
+    // This pass is the complete frame-sized bottom layer. It never follows the streamer crop.
+    vec4 room = texture(uBackground, vUv);
+    background = room.a > 0.01 ? room.rgb / room.a : texture(uCamera, vUv).rgb;
+  } else {
+    vec2 uv = uCenter + (vUv - 0.5) * uSize;
+    // The bias keeps a picture that is slightly larger than the frame crisp instead of dropping to its half-size copy.
+    background = texture(uBackground, uv, -0.6).rgb;
+  }
+  outColor = vec4(background, 1.0);
+}`;
+
+const STREAMER = `#version 300 es
 precision highp float;
 uniform sampler2D uCamera;
 uniform sampler2D uAlpha;
-uniform sampler2D uBackground;
-uniform bool uBlurMode;
 uniform bool uMirror;
-uniform vec2 uCenter;
-uniform vec2 uSize;
 uniform vec2 uPixel;
 uniform float uEdge;
 uniform vec2 uSmooth;
@@ -160,17 +180,7 @@ void main() {
   float nearEdge = 1.0 - smoothstep(0.6, 0.9, here);
   vec2 shift = slope > 0.01 ? inward / slope * uPixel * uEdge * nearEdge : vec2(0.0);
   vec3 camera = texture(uCamera, person + shift).rgb;
-
-  vec3 background;
-  if (uBlurMode) {
-    vec4 room = texture(uBackground, person);
-    background = room.a > 0.01 ? room.rgb / room.a : camera;
-  } else {
-    vec2 uv = uCenter + (vUv - 0.5) * uSize;
-    // The bias keeps a picture that is slightly larger than the frame crisp instead of dropping to its half-size copy.
-    background = texture(uBackground, uv, -0.6).rgb;
-  }
-  outColor = vec4(mix(background, camera, alpha), 1.0);
+  outColor = vec4(camera, alpha);
 }`;
 
 export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number };
@@ -212,7 +222,7 @@ export type Picture = { mirror: boolean; placement: BackgroundPlacement | null }
 export class VirtualBackgroundCompositor {
   readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
-  private readonly programs: { refine: Program; room: Program; disc: Program; compose: Program };
+  private readonly programs: { refine: Program; room: Program; disc: Program; background: Program; streamer: Program };
   private readonly camera: WebGLTexture;
   private readonly mask: WebGLTexture;
   private readonly image: WebGLTexture;
@@ -231,7 +241,8 @@ export class VirtualBackgroundCompositor {
       refine: this.createProgram(REFINE),
       room: this.createProgram(ROOM),
       disc: this.createProgram(DISC),
-      compose: this.createProgram(COMPOSE),
+      background: this.createProgram(BACKGROUND),
+      streamer: this.createProgram(STREAMER),
     };
     this.camera = this.createTexture();
     this.mask = this.createTexture();
@@ -273,7 +284,7 @@ export class VirtualBackgroundCompositor {
     gl.bindTexture(gl.TEXTURE_2D, this.mask);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, maskSize, maskSize, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
 
-    // Keep the refined mask at target resolution. The compose shader's 1.5px trim then erodes the
+    // Keep the refined mask at target resolution. The streamer pass's 1.5px trim then erodes the
     // already-upscaled mask in camera pixels instead of eroding a 256px model mask.
     this.alpha = this.ensureTarget(this.alpha, width, height);
     this.use(this.programs.refine, this.alpha);
@@ -304,7 +315,10 @@ export class VirtualBackgroundCompositor {
 
   /** Draws both finished pictures in one go. Call once per frame, then copy them out with copyTo(). */
   compose(pictures: readonly [Picture, Picture], pose: Pose) {
-    pictures.forEach((picture, index) => this.composeOne(picture, index, pose));
+    pictures.forEach((picture, index) => {
+      this.drawBackground(picture, index);
+      this.drawStreamer(picture, index, pose);
+    });
   }
 
   /** Copies picture 0 or 1 onto a canvas of its own, resizing that canvas to match. */
@@ -324,39 +338,58 @@ export class VirtualBackgroundCompositor {
     return height > width ? { x: index * width, top: 0 } : { x: 0, top: index * height };
   }
 
-  /** A null placement means Studio Blur. */
-  private composeOne({ mirror, placement }: Picture, index: number, { crop, scale, left, right }: Pose) {
+  private setViewport(index: number) {
+    const { width, height } = this.frame;
+    const { x, top } = this.slot(index);
+    this.gl.viewport(x, this.canvas.height - top - height, width, height);
+  }
+
+  /** Draws the complete background layer. It is never transformed by the streamer's crop or scale. */
+  private drawBackground({ placement }: Picture, index: number) {
+    const gl = this.gl;
+    const { width, height } = this.frame;
+    const { background } = this.programs;
+    this.use(background, null);
+    this.setViewport(index);
+    this.bind(background, "uCamera", 0, this.camera);
+    if (placement && this.imageSize) {
+      const view = placeBackground({ width, height }, this.imageSize, placement);
+      this.bind(background, "uBackground", 1, this.image);
+      gl.uniform1i(background.uniform("uBlurMode"), 0);
+      gl.uniform2f(background.uniform("uCenter"), view.centerX, view.centerY);
+      gl.uniform2f(background.uniform("uSize"), view.width, view.height);
+    } else {
+      if (!this.room) return;
+      this.bind(background, "uBackground", 1, this.room.texture);
+      gl.uniform1i(background.uniform("uBlurMode"), 1);
+    }
+    this.draw();
+  }
+
+  /** Draws only the segmented streamer with alpha blending over the already complete background layer. */
+  private drawStreamer({ mirror }: Picture, index: number, { crop, scale, left, right }: Pose) {
     const gl = this.gl;
     if (!this.alpha) return;
     const { width, height } = this.frame;
-    const { compose } = this.programs;
+    const { streamer } = this.programs;
     const unit = Math.min(width, height) / REFERENCE_LINES;
-    this.use(compose, null);
-    const { x, top } = this.slot(index);
-    gl.viewport(x, this.canvas.height - top - height, width, height);
-    gl.uniform3f(compose.uniform("uCrop"), crop.centerX, crop.centerY, crop.zoom);
-    this.bind(compose, "uCamera", 0, this.camera);
-    this.bind(compose, "uAlpha", 1, this.alpha.texture);
-    gl.uniform1i(compose.uniform("uMirror"), mirror ? 1 : 0);
-    gl.uniform2f(compose.uniform("uPixel"), 1 / width, 1 / height);
-    gl.uniform2f(compose.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
-    gl.uniform2f(compose.uniform("uTrim"), EDGE_TRIM_PX * unit / width, EDGE_TRIM_PX * unit / height);
-    gl.uniform1f(compose.uniform("uScale"), scale);
-    gl.uniform4f(compose.uniform("uSides"), left.top, left.strength, right.top, right.strength);
-    gl.uniform2f(compose.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
-    gl.uniform1f(compose.uniform("uEdge"), EDGE_COLOR_PX * unit);
-    if (placement && this.imageSize) {
-      const view = placeBackground({ width, height }, this.imageSize, placement);
-      this.bind(compose, "uBackground", 2, this.image);
-      gl.uniform1i(compose.uniform("uBlurMode"), 0);
-      gl.uniform2f(compose.uniform("uCenter"), view.centerX, view.centerY);
-      gl.uniform2f(compose.uniform("uSize"), view.width, view.height);
-    } else {
-      if (!this.room) return;
-      this.bind(compose, "uBackground", 2, this.room.texture);
-      gl.uniform1i(compose.uniform("uBlurMode"), 1);
-    }
+    this.use(streamer, null);
+    this.setViewport(index);
+    gl.uniform3f(streamer.uniform("uCrop"), crop.centerX, crop.centerY, crop.zoom);
+    this.bind(streamer, "uCamera", 0, this.camera);
+    this.bind(streamer, "uAlpha", 1, this.alpha.texture);
+    gl.uniform1i(streamer.uniform("uMirror"), mirror ? 1 : 0);
+    gl.uniform2f(streamer.uniform("uPixel"), 1 / width, 1 / height);
+    gl.uniform2f(streamer.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
+    gl.uniform2f(streamer.uniform("uTrim"), EDGE_TRIM_PX * unit / width, EDGE_TRIM_PX * unit / height);
+    gl.uniform1f(streamer.uniform("uScale"), scale);
+    gl.uniform4f(streamer.uniform("uSides"), left.top, left.strength, right.top, right.strength);
+    gl.uniform2f(streamer.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
+    gl.uniform1f(streamer.uniform("uEdge"), EDGE_COLOR_PX * unit);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.draw();
+    gl.disable(gl.BLEND);
   }
 
   destroy() {

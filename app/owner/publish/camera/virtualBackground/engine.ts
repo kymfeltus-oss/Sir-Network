@@ -31,6 +31,8 @@ const SHADOW_LIFT = 0.4;
 const SHAPE_LEVEL = 110;
 /** The streamer's size in front of a studio: their shoulders fit the backrest and their head stays below its top. */
 const SEATED_SCALE = 0.78;
+/** A little source-frame space kept above the detected head when horizontal centring would otherwise zoom too far. */
+const STREAMER_HEADROOM = 0.04;
 const NO_SIDE: Side = { top: 0, strength: 0 };
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
@@ -70,14 +72,19 @@ async function fetchImage(url: string): Promise<ImageBitmap | null> {
   }
 }
 
-/** The fixed part of the camera that puts personX in the middle. It never leaves the camera frame, so moving over costs
-    some zoom. */
-function cameraCrop(personX: number, personTop: number): CameraCrop {
+/** The camera crop keeps the streamer's bottom edge on the output bottom. Horizontal centring is capped when its zoom
+    would put the detected head against the top edge, so the full head and body stay inside the foreground layer. */
+function cameraCrop(personX: number, personTop: number, scale: number): CameraCrop {
   const reach = 0.5 - 0.5 / MAX_CENTER_ZOOM;
-  const shift = Math.min(reach, Math.max(-reach, personX - 0.5));
-  const zoom = 1 / (1 - 2 * Math.abs(shift));
-  // Zooms from the top of the head, which stays exactly where it was and so is never cut off.
-  return { centerX: 0.5 + shift, centerY: personTop + (0.5 - personTop) / zoom, zoom };
+  const desiredShift = Math.min(reach, Math.max(-reach, personX - 0.5));
+  const horizontalZoom = 1 / (1 - 2 * Math.abs(desiredShift));
+  const safeTop = Math.max(0, personTop - STREAMER_HEADROOM);
+  const headSafeZoom = 1 / Math.max(0.01, scale * (1 - safeTop));
+  const zoom = Math.min(horizontalZoom, headSafeZoom);
+  const reachableShift = 0.5 - 0.5 / zoom;
+  const shift = Math.min(reachableShift, Math.max(-reachableShift, desiredShift));
+  // The crop bottom is always the camera bottom; the scale transform then leaves the headroom above the cutout.
+  return { centerX: 0.5 + shift, centerY: 1 - 0.5 / zoom, zoom };
 }
 
 /** The camera frame inside the model's square input, undistorted: squashed people lose parts of themselves. It stands
@@ -290,7 +297,7 @@ export class VirtualBackgroundEngine {
       { mirror: this.mirrorPreview, placement: placement(false) },
       { mirror: false, placement: placement(this.mirrorPreview) },
     ], {
-      crop: useImage ? cameraCrop(settings.personX, settings.personTop) : cameraCrop(0.5, 0),
+      crop: cameraCrop(settings.personX, settings.personTop, useImage ? SEATED_SCALE : 1),
       scale: useImage ? SEATED_SCALE : 1,
       left: useImage ? this.left : NO_SIDE,
       right: useImage ? this.right : NO_SIDE,

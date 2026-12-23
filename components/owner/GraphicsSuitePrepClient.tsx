@@ -10,6 +10,7 @@ import {
   CREATOR_TEMPLATES, findPlacement, joinItems, joinPerks, placeGraphic, SIZE_LABELS, SIZES, SLATES, SOCIETY_LEVELS, SPOT_LABELS, splitItems, splitPerks, SPOTS, TEMPLATE_INFO,
   type CreatorTemplate, type Placement, type Size, type Spot,
 } from "@/lib/owner/creator-templates";
+import { uploadGraphicsAsset } from "@/lib/owner/graphics-assets";
 import StagePreview, { type StageShape } from "./StagePreview";
 import styles from "./GraphicsSuitePrepClient.module.css";
 
@@ -40,7 +41,7 @@ type Draft = {
   imageUrl: string;
   sponsorText: string | null;
 };
-type Reply = { success: boolean; error?: string; presets?: OwnerGraphicsPreset[]; preset?: OwnerGraphicsPreset; theme?: OwnerGraphicsTheme | null; asset?: { url: string } };
+type Reply = { success: boolean; error?: string; presets?: OwnerGraphicsPreset[]; preset?: OwnerGraphicsPreset; theme?: OwnerGraphicsTheme | null };
 
 function newDraft(template: CreatorTemplate): Draft {
   const info = TEMPLATE_INFO[template];
@@ -72,7 +73,7 @@ const byNewest = (presets: OwnerGraphicsPreset[]) => [...presets].sort((a, b) =>
 const isOn = (preset: OwnerGraphicsPreset) => preset.is_active_on_stream && !isGraphicsPresetExpired(preset);
 
 async function request(path: string, method = "GET", body?: unknown): Promise<Reply> {
-  const response = await fetch(`/api/owner/graphics/${path}`, { method, cache: "no-store", ...(body instanceof FormData ? { body } : body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const response = await fetch(`/api/owner/graphics/${path}`, { method, cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
   const reply = await response.json().catch(() => ({ success: false })) as Reply;
   if (!response.ok || !reply.success) throw new Error(reply.error || "The studio could not reach the server. Try again.");
   return reply;
@@ -216,11 +217,7 @@ export default function GraphicsSuitePrepClient() {
     if (!file) return;
     const video = file.type.startsWith("video/");
     void act("upload", async () => {
-      const body = new FormData();
-      body.append("slot", video ? "roll-in-video" : template === "slate" ? "custom-graphic" : "logo");
-      body.append("file", file);
-      const url = (await request("assets", "POST", body)).asset?.url;
-      if (!url) throw new Error("The file was not uploaded. Try again.");
+      const url = await uploadGraphicsAsset(file, video ? "roll-in-video" : template === "slate" ? "custom-graphic" : "logo");
       // One background at a time: a picture replaces a video and the other way round.
       update(video ? { mediaUrl: url, ...(template ? { imageUrl: "" } : {}) } : { imageUrl: url, ...(template ? { mediaUrl: "" } : {}) });
       return "Uploaded. Save the graphic to keep it.";

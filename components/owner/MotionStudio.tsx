@@ -7,6 +7,7 @@ import {
   type AlertFont, type BroadcastMotion, type CohostLayout, type MotionCaption, type MotionStinger, type MotionStudioState, type ReactionKind, type StingerKind, type TimerPosition,
 } from "@/lib/owner/broadcast-motion";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "@/lib/owner/graphics-data-plane";
+import { uploadGraphicsAsset } from "@/lib/owner/graphics-assets";
 import ScaledGraphics from "./ScaledGraphics";
 import base from "./PromptReactor.module.css";
 import styles from "./MotionStudio.module.css";
@@ -184,13 +185,7 @@ function CohostSection({ state, now, busy, send, preview }: SectionProps) {
     setUploading(true);
     setProblem("");
     try {
-      const body = new FormData();
-      body.append("slot", file.type.startsWith("video/") ? "roll-in-video" : "custom-graphic");
-      body.append("file", file);
-      const response = await fetch("/api/owner/graphics/assets", { method: "POST", body });
-      const result = await response.json() as { asset?: { url: string }; error?: string };
-      if (!response.ok || !result.asset) throw new Error(result.error);
-      setMediaUrl(result.asset.url);
+      setMediaUrl(await uploadGraphicsAsset(file, file.type.startsWith("video/") ? "roll-in-video" : "custom-graphic"));
     } catch (error) {
       setProblem(error instanceof Error && error.message ? error.message : "That file did not upload.");
     } finally {

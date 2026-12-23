@@ -45,7 +45,8 @@ export function proxy(request: NextRequest) {
   response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
 
   if (path.startsWith('/api/')) {
-    response.headers.set('Cache-Control', 'no-store');
+    // Studio pictures are the same for everyone, and that route sets how long their links may be shared.
+    if (!path.startsWith('/api/live/graphics/')) response.headers.set('Cache-Control', 'no-store');
     if (MUTATING_METHODS.has(request.method)) {
       const origin = request.headers.get('origin');
       // nextUrl normalizes 127.0.0.1 to localhost, so also accept the origin the browser actually used (Host header).

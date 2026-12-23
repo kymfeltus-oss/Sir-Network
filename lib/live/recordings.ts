@@ -50,10 +50,12 @@ export async function recordingPublished(id: string) {
   return Boolean(await dbGet("SELECT 1 AS ok FROM live_catalog_videos WHERE playback_url=? AND is_active=? AND archived=? LIMIT 1", [recordingUrl(id), dbBool(true), dbBool(false)]));
 }
 
-export async function recordingLink(row: RecordingRow) {
+export const recordingLink = (row: RecordingRow) => storedFileLink(row.pathname);
+
+export async function storedFileLink(pathname: string) {
   const validUntil = Date.now() + LINK_MS;
-  const token = await issueSignedToken({ pathname: row.pathname, operations: ["get"], validUntil });
-  return (await presignUrl(token, { operation: "get", pathname: row.pathname, access: "private", validUntil })).presignedUrl;
+  const token = await issueSignedToken({ pathname, operations: ["get"], validUntil });
+  return (await presignUrl(token, { operation: "get", pathname, access: "private", validUntil })).presignedUrl;
 }
 
 /** Deletes the stored file of a library video that was deleted or given another source, so it stops costing storage. */

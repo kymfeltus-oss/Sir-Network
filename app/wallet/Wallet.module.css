@@ -6,7 +6,7 @@
 .back { display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; color: var(--brushed); font-size: 14px; font-weight: 700; text-decoration: none; }
 .back:hover { color: var(--lime); }
 .back svg { width: 17px; height: 17px; }
-.hero h1 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(40px, 5.6vw, 72px); font-weight: 800; line-height: 1.05; letter-spacing: -.02em; }
+.hero h1 { font-size: clamp(40px, 5.6vw, 72px); line-height: .92; letter-spacing: -.08em; }
 .coin { width: clamp(168px, 20vw, 228px); height: auto; margin: 26px 0 24px; filter: drop-shadow(0 18px 44px rgb(212 175 55 / 26%)); }
 .readout { display: grid; gap: 16px; margin: 0; }
 .readout dt { color: #d0d0d4; font-size: 16px; }
@@ -27,7 +27,7 @@
 .setup ul { margin: 12px 0; padding-left: 18px; }
 .section { margin-top: clamp(34px, 4vw, 50px); scroll-margin-top: 90px; }
 .sectionHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
-.sectionHead h2 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(28px, 3.2vw, 38px); font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
+.sectionHead h2 { font-size: clamp(28px, 3.2vw, 38px); line-height: .98; letter-spacing: -.065em; }
 .sectionHead p, .muted { color: #a9a9ae; font-size: 14px; }
 .muted { padding: 22px 0; }
 .ledger, .bundles { margin: 0; padding: 0; list-style: none; }

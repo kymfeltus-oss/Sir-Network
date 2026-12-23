@@ -22,13 +22,12 @@
   --district: #101011;
   --line: #39393b;
   --muted: #b6b6b9;
-  /* Editorial pages (Discover, Live Hub, SIR Society, Wallet): one black canvas, hairlines, serif display type. */
+  /* Editorial pages (Discover, Live Hub, SIR Society, Wallet): one black canvas, hairlines, gold and citron. */
   --obsidian: #09090b;
   --hair: rgb(255 255 255 / 8%);
   --hair-strong: rgb(255 255 255 / 18%);
   --brushed: #d4af37;
   --lime: #c6f832;
-  --serif: var(--font-editorial), Georgia, 'Times New Roman', serif;
   color-scheme: dark;
 }
 

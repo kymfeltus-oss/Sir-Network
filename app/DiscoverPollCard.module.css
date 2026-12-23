@@ -3,7 +3,7 @@
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand svg { width: 22px; height: 22px; color: var(--brushed); }
 .kicker { color: var(--lime); font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-.headline { margin: 0; font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(28px, 2.9vw, 42px); font-weight: 700; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.headline { margin: 0; font-size: clamp(28px, 2.9vw, 42px); font-weight: 900; line-height: .94; letter-spacing: -.055em; overflow-wrap: anywhere; }
 .headlineLink { color: var(--paper); text-decoration: none; }
 a.headlineLink:hover { color: var(--lime); }
 .dek { max-width: 56ch; color: #c6c6ca; font-size: 16px; line-height: 1.55; }

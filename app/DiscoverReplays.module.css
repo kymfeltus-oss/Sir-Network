@@ -2,7 +2,7 @@
    sideways: three across, two on phones. Heading matches EntryShell .sectionHead. */
 .section { display: grid; gap: 28px; min-width: 0; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-.head h2 { font-family: var(--serif); font-style: italic; font-synthesis: none; font-size: clamp(34px, 4vw, 54px); font-weight: 800; line-height: 1.02; letter-spacing: -.02em; }
+.head h2 { font-size: clamp(34px, 4vw, 54px); line-height: .94; letter-spacing: -.065em; }
 .dek { margin-top: 10px; color: #a9a9ae; font-size: 15px; line-height: 1.45; }
 .all svg { width: 17px; height: 17px; }
 .head .all { display: inline-flex; align-items: center; flex: none; gap: 7px; min-height: 44px; color: var(--lime); font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap; }
@@ -22,7 +22,7 @@
 .hero .play svg { width: 28px; height: 28px; }
 .heroText { display: grid; justify-items: start; gap: 16px; min-width: 0; }
 .heroKicker { color: var(--lime); font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-.heroTitle { display: -webkit-box; overflow: hidden; font-family: var(--serif); font-size: clamp(28px, 3.2vw, 46px); font-style: italic; font-synthesis: none; font-weight: 700; line-height: 1.12; letter-spacing: -.015em; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.heroTitle { display: -webkit-box; overflow: hidden; font-size: clamp(28px, 3.2vw, 46px); line-height: 1.04; letter-spacing: -.045em; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .heroChannel { display: flex; align-items: center; gap: 12px; color: #a9a9ae; font-size: 14px; }
 .heroChannel > span { display: grid; gap: 2px; }
 .heroChannel b { color: var(--paper); }

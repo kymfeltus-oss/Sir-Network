@@ -36,6 +36,8 @@ function fallbackIceServers(): RTCIceServer[] {
 
 /** TURN logins from the server are short-lived, so a page asks again after this long instead of keeping one forever. */
 const ICE_SERVERS_REUSE_MS = 10 * 60 * 1000;
+/** Longer than the server's own three tries. A request that never ends would hold up every connection that waits for it. */
+const ICE_SERVERS_TIMEOUT_MS = 12_000;
 let iceServersCache: { key: string; at: number; promise: Promise<RTCIceServer[]> } | null = null;
 
 /**
@@ -49,7 +51,7 @@ export function loadIceServers(sessionId?: string): Promise<RTCIceServer[]> {
     return iceServersCache.promise;
   }
   const entry = { key, at: Date.now(), promise: Promise.resolve<RTCIceServer[]>([]) };
-  entry.promise = fetch(`/api/live/ice-servers${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, { cache: "no-store" })
+  entry.promise = fetch(`/api/live/ice-servers${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`, { cache: "no-store", signal: AbortSignal.timeout(ICE_SERVERS_TIMEOUT_MS) })
     .then(async (response) => {
       if (!response.ok) throw new Error(`ICE server config returned ${response.status}`);
       const body = (await response.json()) as { iceServers?: RTCIceServer[]; turnConfigured?: boolean };

@@ -142,6 +142,15 @@ type ViewerPeer = {
 const VIEWER_CONNECT_TIMEOUT_MS = 45_000;
 const VIEWER_DISCONNECT_GRACE_MS = 15_000;
 const STALE_VIEWER_READY_MS = 30_000;
+/** How often the camera page looks for new viewers and their answers, and how long one look may take before it is given up. */
+const SIGNAL_POLL_MS = 750;
+const SIGNAL_POLL_TIMEOUT_MS = 8_000;
+
+/** The viewer a signal is about: one viewer's signals are handled in order, and never wait for another viewer's. */
+function signalViewer(payload: DirectCameraSignal): string {
+  if (payload.type === "ice") return payload.senderId;
+  return "viewerId" in payload ? payload.viewerId : "";
+}
 
 export default function OwnerCameraPublisher({
   liveChannel,
@@ -806,15 +815,23 @@ export default function OwnerCameraPublisher({
   useEffect(() => {
     if (!signalingActive) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight: { startedAt: number; controller: AbortController } | null = null;
+    const pending = new Map<string, Promise<void>>();
 
     async function pollSignals() {
       if (cancelled) return;
+      if (inFlight) {
+        // One look at a time, but one that hangs must not stop the page from ever answering another viewer.
+        if (Date.now() - inFlight.startedAt < SIGNAL_POLL_TIMEOUT_MS) return;
+        inFlight.controller.abort();
+      }
+      const request = { startedAt: Date.now(), controller: new AbortController() };
+      inFlight = request;
       try {
         const cursor = signalCursorRef.current;
         const response = await fetch(
           `/api/live/signaling?channel=${encodeURIComponent(liveChannel)}&targetId=${encodeURIComponent(publisherIdRef.current)}&sessionId=${encodeURIComponent(sessionId)}&after=${cursor.after()}`,
-          { credentials: "include", cache: "no-store" },
+          { credentials: "include", cache: "no-store", signal: request.controller.signal },
         );
         if (lastPollStatusRef.current !== response.status) {
           lastPollStatusRef.current = response.status;
@@ -827,19 +844,42 @@ export default function OwnerCameraPublisher({
           const fresh = (data.signals ?? []).filter((signal) => cursor.accept(signal));
           for (const signal of fresh) {
             if (cancelled) break;
-            await handleSignal(signal.payload, signal.created);
+            const viewerId = signalViewer(signal.payload);
+            const handled: Promise<void> = (pending.get(viewerId) ?? Promise.resolve())
+              .then(() => handleSignal(signal.payload, signal.created))
+              .catch(() => undefined)
+              .then(() => { if (pending.get(viewerId) === handled) pending.delete(viewerId); });
+            pending.set(viewerId, handled);
           }
         }
       } catch {
         // A transient signaling read failure must not tear down an already-local camera preview.
       }
-      if (!cancelled) timer = setTimeout(() => void pollSignals(), 750);
+      if (inFlight === request) inFlight = null;
     }
 
-    void pollSignals();
+    // Browsers hold back a background tab's own timers, by a minute or more on a busy computer. Viewers then asked for
+    // the camera and got no answer while the live still showed as on. A worker's timer keeps time there.
+    const tick = () => void pollSignals();
+    let worker: Worker | null = null;
+    let timer: number | null = null;
+    const startPageTimer = () => { if (timer === null && !cancelled) timer = window.setInterval(tick, SIGNAL_POLL_MS); };
+    try {
+      worker = new Worker("/publisher-heartbeat-worker.js");
+      worker.onmessage = tick;
+      worker.onerror = () => { worker?.terminate(); worker = null; startPageTimer(); };
+      worker.postMessage(SIGNAL_POLL_MS);
+    } catch {
+      worker = null;
+      startPageTimer();
+    }
+    tick();
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      worker?.terminate();
+      worker = null;
+      if (timer !== null) window.clearInterval(timer);
+      inFlight?.controller.abort();
     };
   }, [closePeer, handleSignal, liveChannel, log, sessionId, signalingActive]);
 

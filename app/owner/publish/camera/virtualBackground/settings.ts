@@ -3,14 +3,8 @@
 
 export type VirtualBackgroundMode = "off" | "blur" | "studio" | "network" | "society" | "custom";
 
-/** How the streamer appears on a picture: cut out of their room, or as the whole camera in a window on it. */
-export type VirtualBackgroundLayout = "cutout" | "framed";
-
 export type VirtualBackgroundSettings = {
   mode: VirtualBackgroundMode;
-  layout: VirtualBackgroundLayout;
-  /** Size of the framed camera, as a share of the picture. */
-  frameSize: number;
   /** Background shift as the streamer sees it in the preview, as a fraction of the frame. Positive: right / down. */
   offsetX: number;
   offsetY: number;
@@ -44,15 +38,6 @@ export function usesPicture(mode: VirtualBackgroundMode) {
   return mode !== "off" && mode !== "blur";
 }
 
-/** Whether the camera is shown whole in a window on the picture, which needs no cutout. */
-export function isFramed({ mode, layout }: Pick<VirtualBackgroundSettings, "mode" | "layout">) {
-  return layout === "framed" && usesPicture(mode);
-}
-
-export const MIN_FRAME_SIZE = 0.5;
-export const MAX_FRAME_SIZE = 0.92;
-/** Leaves the logo and the show sign of the studio pictures uncovered. */
-export const DEFAULT_FRAME_SIZE = 0.6;
 export const MAX_OFFSET = 0.25;
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 2.5;
@@ -64,8 +49,6 @@ export const DEFAULT_GUIDE_SCALE = 1;
 
 export const DEFAULT_SETTINGS: VirtualBackgroundSettings = {
   mode: "studio",
-  layout: "cutout",
-  frameSize: DEFAULT_FRAME_SIZE,
   offsetX: 0,
   offsetY: 0,
   zoom: 1,
@@ -89,8 +72,6 @@ export function loadSettings(): VirtualBackgroundSettings {
     const saved = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<VirtualBackgroundSettings> | null;
     return {
       mode: saved?.mode && MODES.includes(saved.mode) ? saved.mode : DEFAULT_SETTINGS.mode,
-      layout: saved?.layout === "framed" ? "framed" : "cutout",
-      frameSize: clampNumber(saved?.frameSize, MIN_FRAME_SIZE, MAX_FRAME_SIZE, DEFAULT_FRAME_SIZE),
       offsetX: clampNumber(saved?.offsetX, -MAX_OFFSET, MAX_OFFSET, 0),
       offsetY: clampNumber(saved?.offsetY, -MAX_OFFSET, MAX_OFFSET, 0),
       zoom: clampNumber(saved?.zoom, MIN_ZOOM, MAX_ZOOM, 1),

@@ -3,20 +3,15 @@
 import { useRef } from "react";
 import { X } from "lucide-react";
 import {
-  DEFAULT_FRAME_SIZE,
   DEFAULT_GUIDE_OFFSET,
   DEFAULT_GUIDE_SCALE,
-  isFramed,
-  MAX_FRAME_SIZE,
   MAX_GUIDE_OFFSET,
   MAX_GUIDE_SCALE,
   MAX_OFFSET,
   MAX_ZOOM,
-  MIN_FRAME_SIZE,
   MIN_GUIDE_SCALE,
   MIN_ZOOM,
   usesPicture,
-  type VirtualBackgroundLayout,
   type VirtualBackgroundMode,
   type VirtualBackgroundSettings,
 } from "@/app/owner/publish/camera/virtualBackground/settings";
@@ -34,14 +29,8 @@ const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }
   { mode: "custom", name: "Custom Image", detail: "Your own picture" },
 ];
 
-const LAYOUTS: Array<{ layout: VirtualBackgroundLayout; name: string; detail: string }> = [
-  { layout: "cutout", name: "Cut out", detail: "You, without your room" },
-  { layout: "framed", name: "Framed", detail: "Your whole camera in a window" },
-];
-
 export function backgroundName(settings: VirtualBackgroundSettings) {
-  const name = MODES.find((entry) => entry.mode === settings.mode)?.name ?? "Off";
-  return isFramed(settings) ? `${name}, framed` : name;
+  return MODES.find((entry) => entry.mode === settings.mode)?.name ?? "Off";
 }
 
 type Props = {
@@ -65,9 +54,7 @@ const percent = (value: number) => `${value > 0 ? "+" : ""}${Math.round(value * 
 export default function VirtualBackgroundPanel({ id, settings, state, notice, hasCustomImage, onAir, onChange, onChooseImage, onCenter, onRetry, showAudience = true, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const hasPicture = usesPicture(settings.mode);
-  const framed = isFramed(settings);
-  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1
-    && (framed ? settings.frameSize === DEFAULT_FRAME_SIZE : settings.personX === 0.5);
+  const aligned = settings.offsetX === 0 && settings.offsetY === 0 && settings.zoom === 1 && settings.personX === 0.5;
   const guideAligned = settings.guideOffset === DEFAULT_GUIDE_OFFSET && settings.guideScale === DEFAULT_GUIDE_SCALE;
 
   return (
@@ -108,17 +95,6 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
       />
       {settings.mode === "custom" ? <button type="button" className={styles.textButton} onClick={() => fileRef.current?.click()}>Replace image</button> : null}
 
-      {hasPicture ? (
-        <div className={styles.layouts} role="group" aria-label="How you appear">
-          {LAYOUTS.map(({ layout, name, detail }) => (
-            <button key={layout} type="button" className={styles.mode} aria-pressed={settings.layout === layout} onClick={() => onChange({ layout })}>
-              <strong>{name}</strong>
-              <span>{detail}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
       {showAudience ? <><SocietyLiveGateSelector /><PhoneViewSelector /></> : null}
 
       <div role="status">
@@ -130,15 +106,9 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
       {hasPicture ? (
         <div className={styles.alignment}>
           <div className={styles.alignmentHeader}>
-            <h3>{framed ? "Frame and background" : "Chair alignment"}</h3>
-            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1, ...(framed ? { frameSize: DEFAULT_FRAME_SIZE } : { personX: 0.5 }) })}>Reset</button>
+            <h3>Chair alignment</h3>
+            <button type="button" className={styles.textButton} disabled={aligned} onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1, personX: 0.5 })}>Reset</button>
           </div>
-          {framed ? (
-            <label className={styles.slider}>
-              <span>Frame size<output>{Math.round(settings.frameSize * 100)}%</output></span>
-              <input type="range" min={MIN_FRAME_SIZE} max={MAX_FRAME_SIZE} step={0.01} value={settings.frameSize} onChange={(event) => onChange({ frameSize: Number(event.target.value) })} />
-            </label>
-          ) : null}
           <label className={styles.slider}>
             <span>Horizontal<output>{percent(settings.offsetX)}</output></span>
             <input type="range" min={-MAX_OFFSET} max={MAX_OFFSET} step={0.005} value={settings.offsetX} onChange={(event) => onChange({ offsetX: Number(event.target.value) })} />
@@ -151,8 +121,8 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
             <span>Zoom<output>{settings.zoom.toFixed(2)}×</output></span>
             <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={settings.zoom} onChange={(event) => onChange({ zoom: Number(event.target.value) })} />
           </label>
-          {state === "on" && !framed ? <button type="button" className={styles.textButton} onClick={onCenter}>Center me</button> : null}
-          {onAir || framed ? null : (
+          {state === "on" ? <button type="button" className={styles.textButton} onClick={onCenter}>Center me</button> : null}
+          {onAir ? null : (
             <>
               <label className={styles.toggle}>
                 <input type="checkbox" checked={settings.guide} onChange={(event) => onChange({ guide: event.target.checked })} />

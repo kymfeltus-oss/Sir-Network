@@ -23,7 +23,7 @@ import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHos
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
-import { isFramed, usesPicture } from "@/app/owner/publish/camera/virtualBackground/settings";
+import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settings";
 import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
@@ -982,7 +982,7 @@ export default function OwnerCameraPublisher({
         />
         <div className={streamerStyles.videoShade} aria-hidden="true" />
 
-        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) && !isFramed(background.settings) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
+        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
 
         <header className={streamerStyles.topBar}>
           <div className={streamerStyles.statusGroup}>

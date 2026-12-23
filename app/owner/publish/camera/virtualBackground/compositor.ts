@@ -5,7 +5,6 @@
      3. compose: the background is drawn as a full-frame bottom pass, then the streamer is alpha-blended as a separate
                  foreground pass. The mask is enlarged to the full picture before it is cut, so the edge is about as
                  wide as a pixel or two at any mask size.
-   The framed layout replaces all three: the picture, then the whole camera in a window on it, with no mask at all.
    Both outputs, the streamer's preview and the viewers' picture, are drawn side by side in one frame of one canvas and
    copied out from there. Drawing one after the other on the same canvas is not safe: iPhones run the copy late and mix
    blocks of the second picture into the first.
@@ -184,45 +183,6 @@ void main() {
   outColor = vec4(camera, alpha);
 }`;
 
-const WINDOW = `#version 300 es
-precision highp float;
-uniform sampler2D uCamera;
-uniform bool uMirror;
-/** The picture's size, the window's size, and its corner radius and border, in pixels. */
-uniform vec2 uFrame;
-uniform vec2 uWindow;
-uniform float uRadius;
-uniform float uBorder;
-in vec2 vUv;
-out vec4 outColor;
-/** Distance to the window's rounded edge, negative inside. */
-float edge(vec2 p) {
-  vec2 q = abs(p) - uWindow * 0.5 + uRadius;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
-}
-void main() {
-  vec2 p = (vUv - 0.5) * uFrame;
-  float d = edge(p);
-  vec2 uv = p / uWindow + 0.5;
-  vec3 camera = texture(uCamera, uMirror ? vec2(1.0 - uv.x, uv.y) : uv).rgb;
-  float window = 1.0 - smoothstep(-0.5, 0.5, d);
-  float line = uBorder > 0.0 ? smoothstep(-uBorder - 0.5, -uBorder + 0.5, d) : 0.0;
-  // A soft shadow a little below the window lifts it off the picture.
-  float soft = uBorder * 14.0;
-  float shadow = uBorder > 0.0 ? 0.6 * (1.0 - smoothstep(-soft, soft, edge(p - vec2(0.0, uBorder * 4.0)))) : 0.0;
-  float alpha = window + shadow * (1.0 - window);
-  outColor = vec4(mix(camera, vec3(0.96), line) * window / max(alpha, 0.001), alpha);
-}`;
-
-/** The framed camera's window in the middle of the picture, in pixels. It has the camera's own shape, so nothing is
-    cropped or stretched. */
-export function cameraWindow(frame: { width: number; height: number }, size: number) {
-  const width = frame.width * size;
-  const height = frame.height * size;
-  const unit = Math.min(frame.width, frame.height) / REFERENCE_LINES;
-  return { x: (frame.width - width) / 2, y: (frame.height - height) / 2, width, height, radius: 32 * unit, border: 4 * unit };
-}
-
 export type BackgroundPlacement = { offsetX: number; offsetY: number; zoom: number };
 
 /** The part of the picture to show, in its own 0-1 coordinates. It always fills the frame without stretching: a shift
@@ -263,7 +223,7 @@ export type Picture = { mirrorStreamer: boolean; placement: BackgroundPlacement 
 export class VirtualBackgroundCompositor {
   readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
-  private readonly programs: { refine: Program; room: Program; disc: Program; background: Program; streamer: Program; window: Program };
+  private readonly programs: { refine: Program; room: Program; disc: Program; background: Program; streamer: Program };
   private readonly camera: WebGLTexture;
   private readonly mask: WebGLTexture;
   private readonly image: WebGLTexture;
@@ -284,7 +244,6 @@ export class VirtualBackgroundCompositor {
       disc: this.createProgram(DISC),
       background: this.createProgram(BACKGROUND),
       streamer: this.createProgram(STREAMER),
-      window: this.createProgram(WINDOW),
     };
     this.camera = this.createTexture();
     this.mask = this.createTexture();
@@ -368,17 +327,6 @@ export class VirtualBackgroundCompositor {
     });
   }
 
-  /** Draws both finished pictures with the whole camera in a window of this size, in place of prepare() and compose().
-      Until the background picture is there, the camera fills the frame. */
-  composeFramed(pictures: readonly [Picture, Picture], size: number) {
-    this.sizeCanvas();
-    pictures.forEach((picture, index) => {
-      const onPicture = picture.placement !== null && this.imageSize !== null;
-      if (onPicture) this.drawBackground(picture, index);
-      this.drawWindow(picture, index, onPicture ? size : null);
-    });
-  }
-
   /** Copies picture 0 or 1 onto a canvas of its own, resizing that canvas to match. */
   copyTo(context: CanvasRenderingContext2D, index: 0 | 1) {
     const { width, height } = this.frame;
@@ -445,25 +393,6 @@ export class VirtualBackgroundCompositor {
     gl.uniform4f(streamer.uniform("uSides"), left.top, left.strength, right.top, right.strength);
     gl.uniform2f(streamer.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
     gl.uniform1f(streamer.uniform("uEdge"), EDGE_COLOR_PX * unit);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    this.draw();
-    gl.disable(gl.BLEND);
-  }
-
-  private drawWindow({ mirrorStreamer }: Picture, index: number, size: number | null) {
-    const gl = this.gl;
-    const { width, height } = this.frame;
-    const { window } = this.programs;
-    const box = cameraWindow(this.frame, size ?? 1);
-    this.use(window, null);
-    this.setViewport(index);
-    this.bind(window, "uCamera", 0, this.camera);
-    gl.uniform1i(window.uniform("uMirror"), mirrorStreamer ? 1 : 0);
-    gl.uniform2f(window.uniform("uFrame"), width, height);
-    gl.uniform2f(window.uniform("uWindow"), box.width, box.height);
-    gl.uniform1f(window.uniform("uRadius"), size === null ? 0 : box.radius);
-    gl.uniform1f(window.uniform("uBorder"), size === null ? 0 : box.border);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.draw();

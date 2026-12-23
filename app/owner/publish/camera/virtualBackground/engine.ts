@@ -1,6 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { VirtualBackgroundCompositor, type BackgroundPlacement, type CameraCrop, type MaskBox, type Side } from "./compositor";
-import { studioPictures, isFramed, usesPicture, type VirtualBackgroundSettings } from "./settings";
+import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
    the compositor puts them over the chosen background, and the canvas becomes the video track that is published.
@@ -178,9 +178,6 @@ export class VirtualBackgroundEngine {
   private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
-  /** The latest choice. It differs from `settings` only while startCutout() is loading the person model for it. */
-  private wanted: VirtualBackgroundSettings;
-  private startingCutout = false;
   private customImage: Blob | null;
   private mirrorPreview: boolean;
   private imageKey: unknown = null;
@@ -192,8 +189,7 @@ export class VirtualBackgroundEngine {
   private destroyed = false;
 
   static async create(options: VirtualBackgroundEngineOptions): Promise<VirtualBackgroundEngine> {
-    // The framed layout shows the whole camera and never downloads or runs a person model.
-    const finder = isFramed(options.settings) ? null : await createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false);
+    const finder = await createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false);
     let compositor: VirtualBackgroundCompositor | null = null;
     let engine: VirtualBackgroundEngine | null = null;
     try {
@@ -203,12 +199,12 @@ export class VirtualBackgroundEngine {
       // The first picture is drawn before anyone gets the track, so it never opens on a black frame.
       engine.renderFrame();
       engine.start();
-      if (finder) void engine.loadDetailedModel();
+      void engine.loadDetailedModel();
       return engine;
     } catch (error) {
       if (engine) engine.destroy();
       else {
-        if (finder) closeFinder(finder);
+        closeFinder(finder);
         compositor?.destroy();
       }
       throw error;
@@ -216,13 +212,12 @@ export class VirtualBackgroundEngine {
   }
 
   private constructor(
-    private finder: PersonFinder | null,
+    private finder: PersonFinder,
     private readonly compositor: VirtualBackgroundCompositor,
     options: VirtualBackgroundEngineOptions,
   ) {
     this.video = options.video;
     this.settings = options.settings;
-    this.wanted = options.settings;
     this.customImage = options.customImage;
     this.mirrorPreview = options.mirrorPreview;
     this.onFailure = options.onFailure;
@@ -249,36 +244,14 @@ export class VirtualBackgroundEngine {
     track.contentHint = "motion";
     this.track = track;
     compositor.canvas.addEventListener("webglcontextlost", this.handleContextLost);
-    finder?.canvas.addEventListener("webglcontextlost", this.handleContextLost);
+    finder.canvas.addEventListener("webglcontextlost", this.handleContextLost);
   }
 
   update(changes: { settings?: VirtualBackgroundSettings; customImage?: Blob | null; mirrorPreview?: boolean }) {
-    if (changes.settings) {
-      this.wanted = changes.settings;
-      if (this.finder || isFramed(changes.settings)) this.settings = changes.settings;
-      else void this.startCutout();
-    }
+    if (changes.settings) this.settings = changes.settings;
     if (changes.customImage !== undefined) this.customImage = changes.customImage;
     if (changes.mirrorPreview !== undefined) this.mirrorPreview = changes.mirrorPreview;
     void this.loadBackground();
-  }
-
-  /** Leaves the framed layout for the first time. The framed picture stays up until the person model is here. */
-  private async startCutout() {
-    if (this.startingCutout) return;
-    this.startingCutout = true;
-    try {
-      const finder = await createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false);
-      this.useFinder(finder);
-      if (this.destroyed) return;
-      this.settings = this.wanted;
-      void this.loadBackground();
-      void this.loadDetailedModel();
-    } catch (error) {
-      if (!isFramed(this.wanted)) this.fail(error instanceof Error ? error : new Error("The person model could not be loaded."));
-    } finally {
-      this.startingCutout = false;
-    }
   }
 
   destroy() {
@@ -290,9 +263,9 @@ export class VirtualBackgroundEngine {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
     this.compositor.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-    this.finder?.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
+    this.finder.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.track.stop();
-    if (this.finder) closeFinder(this.finder);
+    closeFinder(this.finder);
     this.compositor.destroy();
     this.sampler.canvas.width = 1;
     this.output.canvas.width = 1;
@@ -332,12 +305,12 @@ export class VirtualBackgroundEngine {
       return;
     }
     const previous = this.finder;
-    previous?.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
+    previous.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     finder.canvas.addEventListener("webglcontextlost", this.handleContextLost);
     this.finder = finder;
     // The two models draw different outlines, which must not be averaged.
     this.hasMask = false;
-    if (previous) closeFinder(previous);
+    closeFinder(previous);
   }
 
   /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
@@ -401,14 +374,6 @@ export class VirtualBackgroundEngine {
       { mirrorStreamer: this.mirrorPreview, placement: placement(false) },
       { mirrorStreamer: false, placement: placement(this.mirrorPreview) },
     ] as const;
-    if (isFramed(settings)) {
-      // The last mask is out of date by the time the cutout is chosen again.
-      this.hasMask = false;
-      compositor.composeFramed(pictures, settings.frameSize);
-      compositor.copyTo(this.preview, 0);
-      compositor.copyTo(this.output, 1);
-      return;
-    }
     this.updateMask();
 
     // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the 1.5px
@@ -595,7 +560,6 @@ export class VirtualBackgroundEngine {
   }
 
   private updateMask() {
-    if (!this.finder) throw new Error("The person model is not loaded.");
     if (this.hasMask) this.updateReach();
     this.updateGain();
     this.drawSample();

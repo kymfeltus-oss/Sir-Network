@@ -141,7 +141,7 @@ export function useVirtualBackground(options: Options) {
         // The engine may have failed, or the camera closed, while the track was being handed over.
         if (engineRef.current !== engine) return;
         setState("on");
-        optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode, layout: settingsRef.current.layout });
+        optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode });
       } catch (error) {
         fail(error);
       }
@@ -156,8 +156,7 @@ export function useVirtualBackground(options: Options) {
   useEffect(() => { engineRef.current?.update({ mirrorPreview }); }, [mirrorPreview]);
 
   const update = useCallback((changes: Partial<VirtualBackgroundSettings>) => {
-    const { mode, layout } = settingsRef.current;
-    const modeChanged = (changes.mode ?? mode) !== mode || (changes.layout ?? layout) !== layout;
+    const modeChanged = changes.mode !== undefined && changes.mode !== settingsRef.current.mode;
     if (earlyChangesRef.current) Object.assign(earlyChangesRef.current, changes);
     settingsRef.current = { ...settingsRef.current, ...changes };
     setSettings(settingsRef.current);
@@ -167,7 +166,7 @@ export function useVirtualBackground(options: Options) {
       failedRef.current = false;
       setNotice(null);
     }
-    // Slider moves reach a running engine at once; only another mode or layout can start or stop it.
+    // Slider moves reach a running engine at once; only another mode can start or stop it.
     if (!modeChanged && engineRef.current) engineRef.current.update({ settings: settingsRef.current });
     else if (modeChanged) void sync();
   }, [sync]);

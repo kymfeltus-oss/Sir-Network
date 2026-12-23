@@ -22,11 +22,26 @@ export const fileName = (live: SavedLive) => {
   return `sir-live-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.${extensionOf(live.mime)}`;
 };
 
+const LEFTOVER_MS = 60 * 60_000;
+
+/** Temporary files from a page that was closed before it could delete them. */
+async function removeLeftovers(folder: FileSystemDirectoryHandle) {
+  try {
+    const entries = (folder as unknown as { values(): AsyncIterable<FileSystemHandle> }).values();
+    for await (const entry of entries) {
+      if (entry.kind !== "file" || !entry.name.startsWith("sir-tidy-")) continue;
+      const file = await (entry as FileSystemFileHandle).getFile();
+      if (Date.now() - file.lastModified > LEFTOVER_MS) await folder.removeEntry(entry.name);
+    }
+  } catch { /* Another tab may be using one; the next time will do. */ }
+}
+
 /** Recorders write a file for playing from the start only. This rewrites its index, without touching the picture or
     sound, so players show its length and can skip around. The result goes to a temporary file on this device. */
 export async function tidyVideo(source: Blob, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<{ file: Blob; discard: () => Promise<void> }> {
   const { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, WebMOutputFormat } = await import("mediabunny");
   const folder = await navigator.storage.getDirectory();
+  await removeLeftovers(folder);
   const name = `sir-tidy-${crypto.randomUUID()}`;
   const handle = await folder.getFileHandle(name, { create: true });
   const discard = () => folder.removeEntry(name).catch(() => undefined);
@@ -90,18 +105,23 @@ export async function registerVideo(id: string, extension: RecordingExtension, d
   return { url: body.url, item: body.item };
 }
 
-export async function publishLive(live: SavedLive, details: { title: string; minTierRank: number }, report: Report, signal: AbortSignal) {
+/** With `saveCopy`, the same finished file also goes to this device's downloads. */
+export async function publishLive(live: SavedLive, details: { title: string; minTierRank: number }, report: Report, signal: AbortSignal, saveCopy = false) {
   if (!live.uploaded) {
     report({ stage: "preparing", percent: 0 });
     const { file, discard } = await finishedFile(live, (percent) => report({ stage: "preparing", percent }), signal);
+    if (saveCopy) saveFile(file, fileName(live), discard);
     try {
       report({ stage: "uploading", percent: 0 });
       await uploadVideo(live.id, file, (percent) => report({ stage: "uploading", percent }), signal);
     } finally {
-      await discard();
+      if (!saveCopy) await discard();
     }
     live = { ...live, uploaded: true };
     await putLive(live);
+  } else if (saveCopy) {
+    report({ stage: "preparing", percent: 0 });
+    await downloadLive(live);
   }
   report({ stage: "publishing", percent: 100 });
   const { item } = await registerVideo(live.id, extensionOf(live.mime), { ...details, durationLabel: clock(live.durationMs), thumbnail: live.thumbnail });
@@ -110,13 +130,17 @@ export async function publishLive(live: SavedLive, details: { title: string; min
   return { live: published, item };
 }
 
-export async function downloadLive(live: SavedLive) {
-  const { file, discard } = await finishedFile(live);
+function saveFile(file: Blob, name: string, discard: () => Promise<unknown>) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = fileName(live);
+  link.download = name;
   link.click();
   // The browser copies the file in its own time; a big one takes a while.
   window.setTimeout(() => { URL.revokeObjectURL(url); void discard(); }, 10 * 60_000);
+}
+
+export async function downloadLive(live: SavedLive) {
+  const { file, discard } = await finishedFile(live);
+  saveFile(file, fileName(live), discard);
 }

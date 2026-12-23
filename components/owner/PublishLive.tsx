@@ -29,14 +29,14 @@ export function PublishForm({ live, onPublished, onLater, laterLabel }: { live: 
   }, [busy]);
   useEffect(() => () => abort.current?.abort(), []);
 
-  const publish = async () => {
+  const publish = async (saveCopy = false) => {
     if (!title.trim()) { setError("Give the live a title first."); return; }
     const controller = new AbortController();
     abort.current = controller;
     setError("");
     setStep({ stage: "preparing", percent: 0 });
     try {
-      const result = await publishLive(live, { title: title.trim(), minTierRank: rank }, setStep, controller.signal);
+      const result = await publishLive(live, { title: title.trim(), minTierRank: rank }, setStep, controller.signal, saveCopy);
       onPublished(result.live);
     } catch (cause) {
       if (!controller.signal.aborted) setError(`${cause instanceof Error ? cause.message : "The upload did not finish."} The live is still saved on this device.`);
@@ -67,6 +67,7 @@ export function PublishForm({ live, onPublished, onLater, laterLabel }: { live: 
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     <div className={styles.actions}>
       <button className={styles.primary} type="button" disabled={busy || copying} onClick={() => void publish()}>{busy ? "Publishing…" : "Publish"}</button>
+      {busy ? null : <button className={styles.primary} type="button" disabled={copying} onClick={() => void publish(true)}>Publish and save a copy</button>}
       {busy
         ? <button className={styles.secondary} type="button" onClick={() => abort.current?.abort()}>Stop upload</button>
         : <button className={styles.secondary} type="button" onClick={onLater}>{laterLabel}</button>}

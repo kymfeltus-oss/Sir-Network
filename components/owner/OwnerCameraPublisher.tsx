@@ -28,6 +28,7 @@ import GiftAnimationLayer from "@/app/live/overlay/GiftAnimationLayer";
 import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./VirtualBackgroundPanel";
+import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
 import streamerStyles from "@/app/live/StreamerPov.module.css";
@@ -985,6 +986,7 @@ export default function OwnerCameraPublisher({
               )}
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
+            <PhoneViewSelector />
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>

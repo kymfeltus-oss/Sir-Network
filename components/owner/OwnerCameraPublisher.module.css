@@ -313,7 +313,7 @@
   }
 
   .publisherInfoRail {
-    top: 8.1rem;
+    top: 12rem;
     right: 0.75rem;
     width: min(9.5rem, calc(100vw - 1.5rem));
   }

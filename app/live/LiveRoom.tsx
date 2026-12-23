@@ -21,12 +21,13 @@ import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
 import OfflineWelcome from "./OfflineWelcome";
 import { StreamBackdrop, useStreamOrientation } from "./streamStage";
 import GraphicsRenderer from "../../components/graphics/GraphicsRenderer";
+import { DEFAULT_PHONE_VIEW, isPhoneView, type PhoneView } from "../../lib/live/phone-view";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/graphics-data-plane";
 
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string; locked?: boolean; code?: string; minTierRank?: number; requiredTier?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
-type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null };
+type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null; phoneView?: unknown };
 
 async function errorInfo(response: Response, message: string) {
   const body = await response.json().catch(() => ({})) as { error?: string; detail?: string; code?: string; minTierRank?: number };
@@ -67,6 +68,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const [loadError, setLoadError] = useState("");
   const [graphics, setGraphics] = useState<GraphicsRenderModel[]>([]);
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
+  const [phoneView, setPhoneView] = useState<PhoneView>(DEFAULT_PHONE_VIEW);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
   const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
   const [hostHandle, setHostHandle] = useState<string | null>(null);
@@ -136,6 +138,8 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
     // Graphics are secondary: a failed read hides them rather than keeping ones that may have been taken off air.
     setGraphics(production.status === "fulfilled" ? production.value.graphics ?? [] : []);
     setGraphicsTheme(production.status === "fulfilled" ? production.value.theme ?? null : null);
+    // A failed read keeps the current view, so the picture does not jump.
+    if (production.status === "fulfilled" && isPhoneView(production.value.phoneView)) setPhoneView(production.value.phoneView);
     if (source.status === "fulfilled") {
       setCameraChannel(source.value.cameraChannel); setPlaybackUrl(source.value.playbackUrl); setLoadError("");
     } else {
@@ -288,7 +292,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const onReplayReady = useReplayView(catalogVideoId);
   // After every hook: the lock can change while the room is open, and React crashes if that changes the hook count.
   if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
-  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
+  if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} phoneView={phoneView} onExit={() => router.replace("/live")} />;
 
   // Live players fill the video's frame edge to edge (immersive); the badges are a sibling layer, not a child of the player.
   const hostPlayer = live && cameraChannel
@@ -306,9 +310,10 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
     const split = Boolean(hostPlayer && guestChannel);
-    // One stream is always shown whole, over a blurred copy of itself where its shape leaves space; upright phone streams fill a phone.
+    // One stream is always shown whole, over a blurred copy of itself where its shape leaves space; upright phone streams fill a phone, and wide
+    // ones do too when the streamer chose that (phoneView).
     const video = <>
-      <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"} data-picture={split ? undefined : orientation}>
+      <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"} data-picture={split ? undefined : orientation} data-phone-view={phoneView}>
         <StreamBackdrop containerRef={stageRef} className={frameStyles.backdrop} />
         <div className={`${styles.liveVideo} ${frameStyles.video}`}>
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}

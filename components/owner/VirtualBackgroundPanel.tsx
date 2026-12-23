@@ -22,6 +22,7 @@ import {
 } from "@/app/owner/publish/camera/virtualBackground/settings";
 import type { VirtualBackgroundState } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import styles from "./VirtualBackground.module.css";
+import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 
 const MODES: Array<{ mode: VirtualBackgroundMode; name: string; detail: string }> = [
@@ -118,7 +119,7 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
         </div>
       ) : null}
 
-      {showAudience ? <SocietyLiveGateSelector /> : null}
+      {showAudience ? <><SocietyLiveGateSelector /><PhoneViewSelector /></> : null}
 
       <div role="status">
         {state === "loading" ? <p className={styles.notice}>Loading the background…</p> : null}

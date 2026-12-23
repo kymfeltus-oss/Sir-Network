@@ -8,6 +8,7 @@ import PostMedia from './PostMedia';
 import { CommentPanel } from './SocialComments';
 import { SocialIcon, type SocialIconName } from './SocialIcons';
 import { Avatar, FounderBadge, SafeImage, StoryMedia, fullDate, isFounder, longTime, mediaUrl, postHref, postMedia, profileHref, reducedMotion, relativeTime, useDialog, type FeedItem, type FeedProfile, type FeedUser, type PostAction, type ProfileDraft, type ProfileHighlight, type ProfileTab, type StoryGroup } from './SocialShared';
+import YourStats from './YourStats';
 import css from './Feed.module.css';
 
 /* ---------- Stories ---------- */
@@ -306,6 +307,7 @@ export function ProfileHeader({ account, own, editing, draft, tab, busy, highlig
         <button type="button" className={css.profileButton} onClick={onCancel} disabled={busy}>Cancel</button>
       </div>
     </form> : null}
+    {own ? <YourStats account={account} /> : null}
     {highlights.length || own ? <nav className={css.highlights} aria-label="Story highlights">
       {own ? <Link className={css.highlight} href="/social?view=highlights"><span className={css.highlightCircle}><SocialIcon name="plus" /></span><span>New</span></Link> : null}
       {highlights.map(highlight => {

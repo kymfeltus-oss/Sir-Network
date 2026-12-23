@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ChartNoAxesCombined } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import { canAdmin, useSirSession } from '../_sir/session';
@@ -97,7 +98,8 @@ export default function AdminDashboard() {
           <h1>Administrator workspace<span className="sir-dot">.</span></h1>
           <p>Review the persisted network counts, moderation queues, and audit activity available to your administrator account.</p>
         </div>
-        <button className="sir-btn sir-btn-lime" type="button" onClick={() => { setCatalogRefreshToken((value) => value + 1); void load(); }} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</button>
+        <div className={styles.heroActions}><Link className="sir-btn sir-btn-lime" href="/analytics"><ChartNoAxesCombined size={18} aria-hidden="true" />View analytics</Link>
+        <button className="sir-btn sir-btn-out" type="button" onClick={() => { setCatalogRefreshToken((value) => value + 1); void load(); }} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh data'}</button></div>
       </header>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       <section className={styles.metrics} aria-label="Network totals">

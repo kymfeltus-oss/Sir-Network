@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Compass, MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer, Wallpaper } from "lucide-react";
+import { ChartNoAxesCombined, Compass, MonitorDot, MonitorPlay, Palette, Play, Radio, ShieldCheck, Timer, Wallpaper } from "lucide-react";
 import LogoutButton from "@/app/_sir/LogoutButton";
 
 const PRODUCTION_NAV_ITEMS = [
@@ -18,6 +18,13 @@ const PRODUCTION_NAV_ITEMS = [
     eyebrow: "Network workspace",
     href: "/admin",
     icon: ShieldCheck,
+  },
+  {
+    id: "analytics",
+    label: "Analytics",
+    eyebrow: "Audience and revenue",
+    href: "/analytics",
+    icon: ChartNoAxesCombined,
   },
   {
     id: "cockpit",

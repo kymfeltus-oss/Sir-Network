@@ -144,3 +144,4 @@
 @media (max-width: 640px) {
   .pollAuthor { grid-template-columns: 1fr; }
 }
+.heroActions { display: flex; flex-wrap: wrap; gap: 10px; }

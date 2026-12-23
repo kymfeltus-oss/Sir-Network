@@ -21,6 +21,7 @@
     "db:live": "node --env-file-if-exists=.env.local scripts/migrate-live-additions.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@mediapipe/tasks-vision": "1.5.0",
     "@tailwindcss/postcss": "^4.3.0",
     "@vercel/blob": "^3.0.1",

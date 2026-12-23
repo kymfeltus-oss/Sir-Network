@@ -127,6 +127,19 @@ function Graphic({
   );
 }
 
+/** A viewer's question and the owner's answer. The stylesheet places it, clear of a lower third or ticker. */
+function PromptCard({ graphic }: { graphic: GraphicsRenderModel }) {
+  return (
+    <div className={styles.promptStage} style={{ zIndex: graphic.zIndex }}>
+      <div className={`${styles.graphic} ${styles.promptCard}`} data-graphic-id={graphic.id} data-layout-mode={graphic.layoutMode}>
+        {graphic.secondaryText ? <p className={styles.promptQuestion}>{graphic.secondaryText}</p> : null}
+        <p className={styles.promptAnswer}>{graphic.primaryText}</p>
+        {graphic.sponsorText ? <p className={styles.promptSponsor}>Presented by <b>{graphic.sponsorText}</b></p> : null}
+      </div>
+    </div>
+  );
+}
+
 export default function GraphicsRenderer({
   graphics,
   theme,
@@ -148,7 +161,7 @@ export default function GraphicsRenderer({
       className={`${styles.root} ${interactive ? styles.interactive : ""} ${phoneCompact ? styles.phoneCompact : ""} ${className}`}
       aria-label={visibleGraphics.length ? "Active broadcast graphics" : undefined}
     >
-      {visibleGraphics.map((graphic) => (
+      {visibleGraphics.map((graphic) => graphic.layoutMode === "prompt_card" ? <PromptCard key={graphic.id} graphic={graphic} /> : (
         <Graphic
           key={graphic.id}
           graphic={graphic}

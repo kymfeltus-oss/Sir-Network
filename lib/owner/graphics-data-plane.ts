@@ -34,6 +34,7 @@ export type GraphicLayoutMode =
   | "partial"
   | "ticker"
   | "corner_bug"
+  | "prompt_card"
   | "sanctuary_video";
 
 export type GraphicPositionAnchor = GraphicsPlacementAnchor | "FULLSCREEN";
@@ -50,6 +51,8 @@ export type OwnerGraphicsPresetMetadata = {
   zIndex: number;
   mediaUrl: string | null;
   imageUrl: string | null;
+  /** Prompt Reactor cards only: the name after "Presented by". */
+  sponsorText?: string | null;
 };
 
 export type OwnerGraphicsPreset = {
@@ -94,6 +97,7 @@ export type GraphicsRenderModel = {
   zIndex: number;
   mediaUrl: string | null;
   imageUrl: string | null;
+  sponsorText?: string | null;
 };
 
 export type CreateGraphicsPresetPayload = {
@@ -167,6 +171,14 @@ export const DEFAULT_GRAPHICS_PRESET_METADATA: OwnerGraphicsPresetMetadata = {
   zIndex: 10,
   mediaUrl: null,
   imageUrl: null,
+};
+
+/** A viewer's question and the owner's answer, from the Prompt Reactor. */
+export const PROMPT_CARD_METADATA: OwnerGraphicsPresetMetadata = {
+  ...DEFAULT_GRAPHICS_PRESET_METADATA,
+  builderKind: "SCRIPTURE",
+  layoutMode: "prompt_card",
+  zIndex: 15,
 };
 
 export function cleanGraphicsUuid(value: unknown): string | null {
@@ -243,6 +255,7 @@ export function normalizeGraphicLayoutMode(value: unknown, builderKind: Graphics
     value === "partial" ||
     value === "ticker" ||
     value === "corner_bug" ||
+    value === "prompt_card" ||
     value === "sanctuary_video"
   ) {
     return value;
@@ -372,6 +385,7 @@ export function decodeGraphicsPresetMetadata(
       zIndex: normalizeGraphicZIndex(parsed.zIndex),
       mediaUrl: cleanGraphicsMediaUrl(parsed.mediaUrl),
       imageUrl: cleanGraphicsImageUrl(parsed.imageUrl),
+      sponsorText: cleanGraphicsText(parsed.sponsorText, 40) || null,
       builderKind,
     };
   } catch {
@@ -415,6 +429,7 @@ export function normalizeGraphicsPreset(preset: {
     zIndex: metadata.zIndex,
     mediaUrl: metadata.mediaUrl,
     imageUrl: metadata.imageUrl,
+    sponsorText: metadata.sponsorText,
   };
 }
 

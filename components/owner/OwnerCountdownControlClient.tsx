@@ -383,16 +383,8 @@ export default function OwnerCountdownControlClient() {
                   }
                 >
                   <div className="mobile-artboard-art-fit holding-room-page__art-fit">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/holding page/holding-room.png"
-                      alt="300 Awakening holding room"
-                      width={HOLDING_ROOM_ART_NATIVE.width}
-                      height={HOLDING_ROOM_ART_NATIVE.height}
-                      className="holding-room-page__bg"
-                      loading="eager"
-                      draggable={false}
-                    />
+                    {/* Holds the artwork's place until the new countdown picture is supplied. */}
+                    <div aria-hidden="true" style={{ aspectRatio: `${HOLDING_ROOM_ART_NATIVE.width} / ${HOLDING_ROOM_ART_NATIVE.height}` }} />
 
                     <div className="absolute inset-0">
                       <HoldingRoomCountdownOverlay

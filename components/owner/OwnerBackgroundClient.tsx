@@ -155,7 +155,7 @@ export default function OwnerBackgroundClient() {
                 />
                 <canvas ref={previewRef} className={`${styles.layer} ${styles.camera}`} style={{ visibility: composited ? "visible" : "hidden" }} aria-hidden="true" />
                 {camera !== "on" && hasPicture ? <PicturePreview settings={settings} customImage={background.customImage} frame={frame} /> : null}
-                {hasPicture && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide upright={frame.height > frame.width} /> : null}
+                {hasPicture && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide upright={frame.height > frame.width} guideOffset={settings.guideOffset} guideScale={settings.guideScale} /> : null}
                 {camera === "on" ? null : (
                   <div className={styles.prompt}>
                     <button type="button" className={styles.primary} onClick={() => void startCamera()} disabled={camera === "starting"} aria-busy={camera === "starting"}>

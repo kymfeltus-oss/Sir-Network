@@ -1,19 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { X } from "lucide-react";
 import {
   DEFAULT_GUIDE_OFFSET,
   DEFAULT_GUIDE_SCALE,
-  DEFAULT_SETTINGS,
   MAX_GUIDE_OFFSET,
   MAX_GUIDE_SCALE,
   MAX_OFFSET,
   MAX_ZOOM,
   MIN_GUIDE_SCALE,
   MIN_ZOOM,
-  loadSettings,
-  subscribeSettings,
   usesPicture,
   type VirtualBackgroundMode,
   type VirtualBackgroundSettings,
@@ -166,23 +163,12 @@ export default function VirtualBackgroundPanel({ id, settings, state, notice, ha
 }
 
 /** Where to sit so the chair frames the shoulders. Only the streamer sees it: it is on the page, not in the video. */
-export function AlignmentGuide({ upright = false }: { upright?: boolean }) {
-  const [guide, setGuide] = useState({ guideOffset: DEFAULT_SETTINGS.guideOffset, guideScale: DEFAULT_SETTINGS.guideScale });
-
-  useEffect(() => {
-    const refresh = () => {
-      const saved = loadSettings();
-      setGuide({ guideOffset: saved.guideOffset, guideScale: saved.guideScale });
-    };
-    refresh();
-    return subscribeSettings(refresh);
-  }, []);
-
+export function AlignmentGuide({ upright = false, guideOffset, guideScale }: { upright?: boolean; guideOffset: number; guideScale: number }) {
   const baseHeight = upright ? 69 : 94;
   return (
     <svg
       className={`${styles.guide} ${upright ? styles.guideUpright : ""}`}
-      style={{ bottom: `${guide.guideOffset * 100}%`, height: `${baseHeight * guide.guideScale}%` }}
+      style={{ bottom: `${guideOffset * 100}%`, height: `${baseHeight * guideScale}%` }}
       viewBox="0 0 200 180"
       preserveAspectRatio="xMidYMax meet"
       aria-hidden="true"

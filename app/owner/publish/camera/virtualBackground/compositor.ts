@@ -18,6 +18,8 @@ const EDGE_SMOOTH_PX = 1;
 /** Taken off all round the outline, where bright things right behind the streamer stick to it. Same scale. */
 const EDGE_TRIM_PX = 1;
 const REFERENCE_LINES = 1080;
+/** Width of the rounded corner where a seated body leaves the camera picture, as a share of it. */
+const CORNER = 0.1;
 
 const VERTEX = `#version 300 es
 uniform float uFlip;
@@ -121,10 +123,23 @@ uniform vec2 uPixel;
 uniform float uEdge;
 uniform vec2 uSmooth;
 uniform vec2 uTrim;
+/** Size of the streamer in the frame, 1 for the camera's own. They sit on the middle of its bottom edge. */
+uniform float uScale;
+/** Where a body leaves the camera picture at the left and right: its top there, and how much to round that corner. */
+uniform vec4 uSides;
+uniform vec2 uCorner;
 in vec2 vUv;
 out vec4 outColor;
+/** Seated in a studio, the streamer never reaches above this share of the frame, where its logos hang. */
+const float HEADER_CEILING = 0.19;
+/** The height above which a body that leaves the picture sideways is rounded off, like the outside of a shoulder. */
+float cornerTop(float fromSide, vec2 side) {
+  float t = clamp(1.0 - fromSide / uCorner.x, 0.0, 1.0);
+  return mix(side.x - 0.1, side.x + uCorner.y, side.y * (1.0 - sqrt(1.0 - t * t)));
+}
 void main() {
   vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+  person = vec2(0.5, 1.0) + (person - vec2(0.5, 1.0)) / uScale;
 
   float here = texture(uAlpha, person).r;
   float left = texture(uAlpha, person - vec2(uSmooth.x, 0.0)).r;
@@ -144,6 +159,17 @@ void main() {
   // become fully transparent instead of leaving a gray edge around the face and jaw.
   float maskValue = min(level, inner);
   float alpha = smoothstep(0.42, 0.62, maskValue);
+  if (uScale < 1.0) {
+    // Smaller than the frame, the camera picture ends inside it.
+    if (person != clamp(person, 0.0, 1.0)) alpha = 0.0;
+    vec2 side = person.x < 0.5 ? uSides.xy : uSides.zw;
+    float fromSide = min(person.x, 1.0 - person.x);
+    if (side.y > 0.0 && fromSide < uCorner.x && person.y > side.x - 0.1) {
+      float top = cornerTop(fromSide, side);
+      alpha *= smoothstep(top - uPixel.y, top + uPixel.y, person.y);
+    }
+    alpha *= smoothstep(HEADER_CEILING - 0.015, HEADER_CEILING + 0.015, vUv.y);
+  }
 
   // Beside the edge, the colour comes from a little further inside the streamer. Which way that is takes a wider look
   // than the cut does, or single strands of hair would point it back at the room.
@@ -184,6 +210,11 @@ type Program = { program: WebGLProgram; uniform: (name: string) => WebGLUniformL
 /** Where the camera frame lies inside the square mask, 0-1 from the top left. The top is negative when the mask covers
     only the lower part of the frame; above it there is nobody. */
 export type MaskBox = { left: number; top: number; width: number; height: number };
+
+/** A body leaving the camera picture at one side: its top there, 0-1 from the top, and how much to round it, 0-1. */
+export type Side = { top: number; strength: number };
+/** How the streamer sits in the picture. The sides only count below full size. */
+export type Pose = { scale: number; left: Side; right: Side };
 
 /** A picture's background is always normal orientation; only its segmented foreground may be mirrored for the host. */
 export type Picture = { mirrorStreamer: boolean; placement: BackgroundPlacement | null };
@@ -286,11 +317,12 @@ export class VirtualBackgroundCompositor {
     }
   }
 
-  /** Draws both finished pictures in one go. Call once per frame, then copy them out with copyTo(). */
-  compose(pictures: readonly [Picture, Picture]) {
+  /** Draws both finished pictures in one go, the streamer sitting as `pose` says. Call once per frame, then copy them out
+      with copyTo(). */
+  compose(pictures: readonly [Picture, Picture], pose: Pose) {
     pictures.forEach((picture, index) => {
       this.drawBackground(picture, index);
-      this.drawStreamer(picture, index);
+      this.drawStreamer(picture, index, pose);
     });
   }
 
@@ -339,9 +371,9 @@ export class VirtualBackgroundCompositor {
     this.draw();
   }
 
-  /** Draws only the segmented streamer over the finished background, at the camera's own size and place: never zoomed,
-      moved, shrunk or rounded off. */
-  private drawStreamer({ mirrorStreamer }: Picture, index: number) {
+  /** Draws only the segmented streamer over the finished background, at a fixed size that never
+      follows them. */
+  private drawStreamer({ mirrorStreamer }: Picture, index: number, { scale, left, right }: Pose) {
     const gl = this.gl;
     if (!this.alpha) return;
     const { width, height } = this.frame;
@@ -353,6 +385,9 @@ export class VirtualBackgroundCompositor {
     this.bind(streamer, "uAlpha", 1, this.alpha.texture);
     // Mirroring is deliberately scoped to the segmented camera texture. The background pass above never sees it.
     gl.uniform1i(streamer.uniform("uMirror"), mirrorStreamer ? 1 : 0);
+    gl.uniform1f(streamer.uniform("uScale"), scale);
+    gl.uniform4f(streamer.uniform("uSides"), left.top, left.strength, right.top, right.strength);
+    gl.uniform2f(streamer.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
     gl.uniform2f(streamer.uniform("uPixel"), 1 / width, 1 / height);
     gl.uniform2f(streamer.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
     gl.uniform2f(streamer.uniform("uTrim"), EDGE_TRIM_PX * unit / width, EDGE_TRIM_PX * unit / height);

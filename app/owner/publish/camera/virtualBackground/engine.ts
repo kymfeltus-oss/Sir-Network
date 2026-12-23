@@ -1,5 +1,5 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox } from "./compositor";
+import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -39,6 +39,8 @@ const SHADOW_LIFT = 0.4;
 const SHAPE_LEVEL = 110;
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
+/** The streamer's size in front of a studio: shoulders in the chair, head below the logos. Fixed, so it never zooms. */
+const SEATED_SCALE = 0.84;
 /** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
     of its fixed input for the width, which is what separates a raised arm from a face. Below 0.85 it starts to lose
     hands, as it has less of the body to go by. */
@@ -133,6 +135,9 @@ export class VirtualBackgroundEngine {
   /** One still picture of the camera per frame. The video moves on by itself, so reading it twice would put the outline
       of one moment on the picture of another, and the real room would show beside a moving streamer. */
   private readonly frame: CanvasRenderingContext2D;
+  /** Where the streamer leaves the camera picture sideways; see updateSides(). */
+  private readonly left: Side = { top: 0, strength: 0 };
+  private readonly right: Side = { top: 0, strength: 0 };
   private readonly sampler: CanvasRenderingContext2D;
   private readonly mask = new Uint8Array(MASK_SIZE * MASK_SIZE);
   private readonly shapes = new Uint16Array(MASK_SIZE * MASK_SIZE);
@@ -360,13 +365,32 @@ export class VirtualBackgroundEngine {
       { mirrorStreamer: false, placement: placement(this.mirrorPreview) },
     ] as const;
     this.updateMask();
+    this.updateSides();
 
     // Keep the model-resolution mask unblurred here. The compositor owns thresholding and the
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
     compositor.prepare(this.mask, MASK_SIZE, maskBox(this.frame.canvas, this.reach), !useImage);
-    compositor.compose(pictures);
+    // Studio Blur shows the real room, where a smaller streamer would stand in front of their own outline.
+    const scale = useImage && settings.mode !== "custom" ? SEATED_SCALE : 1;
+    compositor.compose(pictures, { scale, left: this.left, right: this.right });
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
+  }
+
+  /** Seated smaller than the frame, a shoulder that runs out of the camera picture would end in a straight line. This
+      finds where that happens, smoothly, so the corner can be rounded. */
+  private updateSides() {
+    const box = maskBox(this.frame.canvas, this.reach);
+    const update = (side: Side, column: number) => {
+      let row = MASK_SIZE - 1;
+      while (row >= 0 && this.mask[row * MASK_SIZE + column] >= SHAPE_LEVEL) row -= 1;
+      const top = ((row + 1) / MASK_SIZE - box.top) / box.height;
+      const leaves = top < 0.95;
+      if (leaves) side.top = side.strength === 0 ? top : side.top + (top - side.top) * 0.3;
+      side.strength = Math.min(1, Math.max(0, side.strength + (leaves ? 0.12 : -0.12)));
+    };
+    update(this.left, Math.min(MASK_SIZE - 1, Math.ceil(box.left * MASK_SIZE) + 1));
+    update(this.right, Math.max(0, Math.floor((box.left + box.width) * MASK_SIZE) - 2));
   }
 
   private takeFrame() {

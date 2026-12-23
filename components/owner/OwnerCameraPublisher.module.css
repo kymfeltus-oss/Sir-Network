@@ -1,3 +1,8 @@
+/* Gifts and cutout: part of the status column, except on phones. */
+.statusBelow {
+  display: contents;
+}
+
 .quickControls {
   display: flex;
   min-width: 0;
@@ -330,6 +335,65 @@
 }
 
 @media (max-width: 640px) {
+  /* Where the studio's logos end on screen: an upright picture is 16:9, centred, and they take its top 15.5%. The
+     status row stays above them; gifts, cutout and viewers go below. */
+  .publisherRoot {
+    --below-logos: calc(50dvh - min(100dvh, 177.78vw) * 0.345 + 6px);
+  }
+
+  .publisherRoot header {
+    gap: 6px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+
+  .publisherRoot .statusRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .publisherRoot .statusRow > span {
+    min-height: 28px;
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 0.55rem;
+    line-height: 28px;
+  }
+
+  .quickButton {
+    padding: 7px 9px;
+    font-size: 0.52rem;
+    letter-spacing: 0.06em;
+  }
+
+  .quickButton svg {
+    display: none;
+  }
+
+  /* Says the same as the badge beside it. */
+  .quickStatus {
+    display: none;
+  }
+
+  .statusBelow {
+    position: absolute;
+    top: var(--below-logos);
+    left: 0.75rem;
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+  }
+
+  .publisherRoot .statusBelow button {
+    min-height: 30px;
+    padding: 3px 9px;
+  }
+
+  .statusBelow > span {
+    font-size: 0.6rem;
+  }
+
   /* Phones: two by two, between the top controls and the chat. */
   .stageGuests {
     top: 16rem;
@@ -379,9 +443,31 @@
   }
 
   .publisherInfoRail {
-    top: 12rem;
+    top: var(--below-logos);
     right: 0.75rem;
-    width: min(9.5rem, calc(100vw - 1.5rem));
+    justify-items: end;
+    width: auto;
+    gap: 6px;
+  }
+
+  .publisherInfoRail > * {
+    min-width: auto;
+    padding: 6px 10px;
+  }
+
+  .viewersCard {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .publisherRoot .viewersCard p {
+    margin: 0;
+    line-height: 1;
+  }
+
+  .publisherRoot .viewersCard p + p {
+    font-size: 0.8rem;
   }
 
   .publisherCameraRail {

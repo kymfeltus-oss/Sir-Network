@@ -984,7 +984,7 @@ export default function OwnerCameraPublisher({
         {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
 
         <header className={streamerStyles.topBar}>
-          <div className={streamerStyles.statusGroup}>
+          <div className={`${streamerStyles.statusGroup} ${publisherStyles.statusRow}`}>
             <span className={`${streamerStyles.liveBadge} ${broadcastIsLive ? "" : streamerStyles.offlineBadge}`}><i />{broadcastIsLive ? "LIVE" : status === "live" ? "CAMERA READY" : "OFFLINE"}</span>
             {status !== "idle" ? <span className="rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs text-white/85">{formatElapsed(elapsedSeconds)}</span> : null}
             <div className={publisherStyles.quickControls} aria-label="Quick broadcast controls">
@@ -1003,8 +1003,10 @@ export default function OwnerCameraPublisher({
               )}
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
+            <div className={publisherStyles.statusBelow}>
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
             {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
+            </div>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>
         </header>
@@ -1018,7 +1020,7 @@ export default function OwnerCameraPublisher({
         ) : null}
 
         <div className={publisherStyles.publisherInfoRail}>
-          <div className="rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur">
+          <div className={`${publisherStyles.viewersCard} rounded-xl border border-white/15 bg-black/60 px-3 py-2 backdrop-blur`}>
             <p className="font-ui text-[0.55rem] font-bold uppercase tracking-[0.14em] text-white/55">Viewers</p>
             <p className="mt-0.5 font-mono text-lg font-bold text-white">{displayedViewerCount}</p>
           </div>

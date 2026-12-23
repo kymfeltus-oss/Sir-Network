@@ -9,7 +9,8 @@ import { canAdmin, useSirSession } from '../_sir/session';
 import { goalFont, liveFont } from '../live/overlay/liveFont';
 import styles from './AdminShell.module.css';
 
-export type AdminSection = 'videos' | 'overview';
+export type AdminSection = 'videos' | 'overview' | 'analytics';
+const RETURN_TO: Record<AdminSection, string> = { videos: '/admin', overview: '/admin/overview', analytics: '/analytics' };
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
 const SITE_LINKS: NavItem[] = [
@@ -32,21 +33,22 @@ const TOOL_LINKS: NavItem[] = [
   { href: '/live', label: 'Streams', icon: Radio },
 ];
 
-/** The admin workspace's own header and sidebar. The page inside mounts only for an administrator; the API enforces it. */
+/** The admin workspace's own header and sidebar. An /admin page mounts only for an administrator (the API enforces it).
+    Analytics is also open to producers and has already been authorized on the server (app/analytics/page.tsx), so it is shown as is. */
 export default function AdminShell({ active, children }: { active: AdminSection; children: ReactNode }) {
   const session = useSirSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(true);
   const isAdmin = canAdmin(session.user);
-  const returnTo = active === 'overview' ? '/admin/overview' : '/admin';
-  const signIn = `/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`;
+  const signIn = `/account?mode=login&returnTo=${encodeURIComponent(RETURN_TO[active])}`;
 
   let content = children;
-  if (session.status === 'loading') content = <p className={styles.status} role="status">Checking administrator access…</p>;
+  if (active === 'analytics') content = children;
+  else if (session.status === 'loading') content = <p className={styles.status} role="status">Checking administrator access…</p>;
   else if (!session.user) content = <section className={styles.notice}><h1>Sign in to continue.</h1><p>Administrator tools are available only to authenticated admin accounts.</p><Link className="sir-btn sir-btn-lime" href={signIn}>Open account</Link></section>;
   else if (!isAdmin) content = <section className={styles.notice}><h1>Administrator access required.</h1><p>This account does not have the administrator flag required by the admin service.</p><Link className="sir-btn sir-btn-out" href="/">Back to SIR. NETWORK</Link></section>;
 
-  return <div className={`${styles.page} ${liveFont.variable} ${goalFont.variable}`}>
+  return <div className={`${styles.page} ${liveFont.variable} ${goalFont.variable}`} data-section={active}>
     <a className={styles.skip} href="#main">Skip to content</a>
     <header className={styles.top}>
       <Link className={styles.logo} href="/" aria-label="SIR. NETWORK home"><Crown aria-hidden="true" /><span>SIR<i>.</i><small>NETWORK</small></span></Link>
@@ -68,7 +70,7 @@ export default function AdminShell({ active, children }: { active: AdminSection;
             <button type="button" aria-expanded={adminOpen} aria-controls="admin-group" onClick={() => setAdminOpen(open => !open)}><Settings aria-hidden="true" />Admin<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
             <div id="admin-group" hidden={!adminOpen}><Link className={styles.child} href="/admin" aria-current={active === 'videos' ? 'page' : undefined}><CirclePlay aria-hidden="true" />Live Hub Videos</Link></div>
           </div>
-          {TOOL_LINKS.map(({ href, label, icon: Icon }) => <Link key={href} href={href}><Icon aria-hidden="true" />{label}</Link>)}
+          {TOOL_LINKS.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active === 'analytics' && href === '/analytics' ? 'page' : undefined}><Icon aria-hidden="true" />{label}</Link>)}
           {session.user ? <div className={styles.logout}><LogOut aria-hidden="true" /><LogoutButton /></div> : null}
         </nav>
       </aside>

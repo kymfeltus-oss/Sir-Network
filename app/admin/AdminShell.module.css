@@ -1,9 +1,10 @@
-/* The admin workspace frame: near-black, lime actions, gold accents. Used only by /admin and /admin/overview. */
-.page { --lime: #cbf62f; --gold: #e9b93c; --edge: #ffffff24; --edge-strong: #ffffff52; min-height: 100dvh; background: #060608; color: #fff; font-family: var(--font-live), 'Segoe UI', Arial, sans-serif; }
+/* The admin workspace frame: near-black, lime actions, gold accents. Used by /admin, /admin/overview and /analytics. */
+.page { --lime: #cbf62f; --gold: #e9b93c; --edge: #ffffff24; --edge-strong: #ffffff52; min-height: 100dvh; background: var(--ground, #060608); color: #fff; font-family: var(--font-live), 'Segoe UI', Arial, sans-serif; }
+.page[data-section='analytics'] { --ground: #09090b; --lime: #c6f832; --gold: #d4af37; }
 .skip { position: fixed; top: 8px; left: 10px; z-index: 60; padding: 10px 14px; transform: translateY(-160%); background: #000; border: 2px solid var(--lime); font-weight: 700; text-decoration: none; }
 .skip:focus { transform: none; }
 
-.top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px; height: calc(62px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 22px 0 0; background: #060608; border-bottom: 1px solid var(--edge); }
+.top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px; height: calc(62px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 22px 0 0; background: var(--ground, #060608); border-bottom: 1px solid var(--edge); }
 .logo { display: flex; flex: none; align-items: flex-start; justify-content: center; gap: 9px; width: 212px; padding: 1px 0 3px; border-right: 2px solid var(--gold); text-decoration: none; }
 .logo > svg { width: 40px; height: 34px; margin-top: 1px; color: var(--gold); stroke-width: 1.8; }
 .logo span { font-size: 34px; font-weight: 800; line-height: .92; letter-spacing: -.02em; }
@@ -16,7 +17,7 @@
 .search svg { width: 18px; height: 18px; }
 .search:hover { border-color: var(--lime); color: var(--lime); }
 
-.siteNav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; justify-content: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px)); background: #060608; border-top: 1px solid var(--edge); }
+.siteNav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; justify-content: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--ground, #060608); border-top: 1px solid var(--edge); }
 .siteNav a { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; max-width: 150px; min-height: 48px; color: #c9c9cf; font-size: clamp(9px, 2.6vw, 11px); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .siteNav svg { width: 20px; height: 20px; }
 .siteNav a:hover { color: #fff; }

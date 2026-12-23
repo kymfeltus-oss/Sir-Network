@@ -3,10 +3,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { ANALYTICS_RANGES, buildAnalyticsReport, reportWindow, type AnalyticsRange, type BusinessAnalytics } from '@/lib/owner/analytics-report';
-import styles from './BusinessAnalyticsPanel.module.css';
+import pageStyles from './BusinessAnalyticsPage.module.css';
+import panelStyles from './BusinessAnalyticsPanel.module.css';
 
-/** Sponsor, advertiser and investor totals. Loads once per period chosen; it never polls. */
-export default function BusinessAnalyticsPanel() {
+const shortDate = (seconds: number, year: boolean) => new Date(seconds * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' as const } : {}) });
+
+/** "Nov 22 – Dec 22, 2026", with both years when they differ. */
+function pageWindow(data: BusinessAnalytics) {
+  if (data.from == null) return reportWindow(data);
+  const sameYear = new Date(data.from * 1000).getFullYear() === new Date(data.to * 1000).getFullYear();
+  return `${shortDate(data.from, !sameYear)} – ${shortDate(data.to, true)}`;
+}
+
+/** A report table cell as a number, for the length of its bar. */
+const cellNumber = (cell: string) => Number(cell.replace(/,/g, '')) || 0;
+
+/**
+ * Sponsor, advertiser and investor totals. Loads once per period chosen; it never polls.
+ * `page` is the full-page layout of /analytics; without it this is the panel in the Production Cockpit. Same data, figures and PDF.
+ */
+export default function BusinessAnalyticsPanel({ page = false }: { page?: boolean }) {
+  const styles = page ? pageStyles : panelStyles;
   const [range, setRange] = useState<AnalyticsRange>('30d');
   const [data, setData] = useState<BusinessAnalytics | null>(null);
   const [error, setError] = useState('');
@@ -63,8 +80,10 @@ export default function BusinessAnalyticsPanel() {
   return <section className={styles.panel} aria-labelledby="business-analytics-title">
     <header className={styles.heading}>
       <div>
-        <h2 id="business-analytics-title">Sponsor, Advertiser and Investor Analytics</h2>
-        <p role="status">{current ? reportWindow(current) : error ? '' : 'Loading…'}</p>
+        {page
+          ? <h1 id="business-analytics-title">Sponsor, Advertiser &amp; Investor Analytics<i>.</i></h1>
+          : <h2 id="business-analytics-title">Sponsor, Advertiser and Investor Analytics</h2>}
+        <p role="status">{current ? page ? pageWindow(current) : reportWindow(current) : error ? '' : 'Loading…'}</p>
       </div>
       <div className={styles.controls}>
         <div className={styles.ranges} role="group" aria-label="Reporting period">
@@ -78,23 +97,30 @@ export default function BusinessAnalyticsPanel() {
     {pdfError ? <p className={styles.error} role="alert">{pdfError}</p> : null}
     {error && !current ? <p className={styles.error} role="alert">{error} <button type="button" onClick={() => void load(range)}>Try again</button></p> : null}
     {sections.map(section => <section key={section.id} className={styles.section} aria-labelledby={`analytics-${section.id}`}>
-      <div className={styles.sectionHeading}><h3 id={`analytics-${section.id}`}>{section.title}</h3><p>{section.summary}</p></div>
-      <dl className={styles.metrics}>
+      <div className={styles.sectionHeading}>{page
+        ? <><h2 id={`analytics-${section.id}`}>{section.title.replace(' and ', ' & ')}</h2><p>{section.summary.replace(', ', ' · ').replace('monthly recurring revenue', 'MRR')}</p></>
+        : <><h3 id={`analytics-${section.id}`}>{section.title}</h3><p>{section.summary}</p></>}</div>
+      <dl className={styles.metrics} data-section={section.id}>
         {section.metrics.map(metric => <div key={metric.label} data-kind={metric.kind}>
           <dt>{metric.label}</dt><dd className={styles.value}>{metric.value}</dd><dd className={styles.note}>{metric.note}</dd>
         </div>)}
       </dl>
       <div className={styles.tables}>
-        {section.tables.map(table => <div key={table.title} className={styles.tableWrap}>
+        {section.tables.map(table => {
+          const barColumn = page ? table.columns.indexOf('Impressions') : -1;
+          const barMax = barColumn < 0 ? 0 : Math.max(1, ...table.rows.map(row => cellNumber(row[barColumn])));
+          return <div key={table.title} className={styles.tableWrap}>
           <table>
             <caption>{table.title}</caption>
-            <thead><tr>{table.columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+            <thead><tr>{table.columns.map((column, index) => <th key={column} scope="col" data-bar={index === barColumn || undefined}>{column}</th>)}</tr></thead>
             <tbody>
-              {table.rows.map(row => <tr key={row[0]}>{row.map((cell, index) => index === 0 ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>)}</tr>)}
+              {table.rows.map(row => <tr key={row[0]} data-total={row[0] === 'Total' || undefined}>{row.map((cell, index) => index === 0 ? <th key={index} scope="row">{cell}</th> :
+                index === barColumn ? <td key={index} data-bar><span>{cell}<i aria-hidden="true"><b style={{ width: `${cellNumber(cell) / barMax * 100}%` }} /></i></span></td> : <td key={index}>{cell}</td>)}</tr>)}
               {table.rows.length ? null : <tr><td className={styles.empty} colSpan={table.columns.length}>{table.empty}</td></tr>}
             </tbody>
           </table>
-        </div>)}
+        </div>;
+        })}
       </div>
       {section.notes.map(note => <p key={note} className={styles.footnote}>{note}</p>)}
     </section>)}

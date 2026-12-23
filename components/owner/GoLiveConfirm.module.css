@@ -1,0 +1,8 @@
+/* The question before a show starts, on the Production Dashboard and the Broadcast page. */
+.box { width: 100%; margin-top: 12px; padding: 14px; border: 1px solid #c6f832; border-radius: 8px; background: #10160a; color: #fff; text-align: left; }
+.box h4 { margin: 0; font-size: 17px; font-weight: 800; line-height: 1.25; }
+.box p { margin: 6px 0 0; color: #dfe5f0; font-size: 14px; line-height: 1.45; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.actions button { min-height: 48px; padding: 4px 12px; border: 2px solid #ffffff66; border-radius: 6px; background: transparent; color: #fff; font-size: 15px; font-weight: 800; }
+.actions .yes { border-color: #c6f832; background: #c6f832; color: #0a0a0a; }
+.actions button:disabled { opacity: .5; }

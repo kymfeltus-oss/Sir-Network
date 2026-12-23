@@ -16,6 +16,7 @@ import HlsViewer from "@/app/live/players/HlsViewer";
 import GraphicsRenderer from "@/components/graphics/GraphicsRenderer";
 import LiveEngagement from "./LiveEngagement";
 import { useLiveMonitor, type LiveMonitor } from "./useLiveMonitor";
+import GoLiveConfirm from "./GoLiveConfirm";
 import styles from "./ProductionDashboard.module.css";
 
 type ApiPresetResponse = {
@@ -139,6 +140,8 @@ function formatDuration(totalSeconds: number) {
 
 const METER_SEGMENTS = 20;
 const CONFIRM_STOP_MS = 6_000;
+/** A second press this soon is a double click, not an answer. */
+const DOUBLE_CLICK_MS = 500;
 
 function Meter({ label, levelDb }: { label: string; levelDb: number | null }) {
   const lit = levelDb == null ? 0 : Math.max(0, Math.min(METER_SEGMENTS, Math.round(((60 + levelDb) / 60) * METER_SEGMENTS)));
@@ -240,8 +243,27 @@ function ProgramScreen({ monitor, activePresets, theme }: { monitor: LiveMonitor
 }
 
 /** Going live while off air; stopping, in two steps and away from those buttons, once there is something to stop. */
+/** Takes everything off the stream on the second tap, within a few seconds of the first. */
+function ClearAllButton({ clearing, onClear }: { clearing: boolean; onClear: () => void }) {
+  const [askedAt, setAskedAt] = useState(0);
+  useEffect(() => {
+    if (!askedAt) return;
+    const timer = window.setTimeout(() => setAskedAt(0), CONFIRM_STOP_MS);
+    return () => window.clearTimeout(timer);
+  }, [askedAt]);
+  const press = () => {
+    if (!askedAt) { setAskedAt(Date.now()); return; }
+    if (Date.now() - askedAt < DOUBLE_CLICK_MS) return;
+    setAskedAt(0);
+    onClear();
+  };
+  return <button type="button" className={styles.clear} data-confirm={askedAt > 0} disabled={clearing} onClick={press}>{clearing ? <Loader2 className={styles.spin} aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}<span aria-live="polite">{askedAt ? "Tap again to clear all" : "Clear All Graphics"}</span></button>;
+}
+
 function StreamControls({ monitor, unknown, pending, message, error, onGoLive, onGoLiveCamera, onStop }: { monitor: LiveMonitor; unknown: boolean; pending: boolean; message: string | null; error: string | null; onGoLive: () => void; onGoLiveCamera: () => void; onStop: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  /** Which Go Live button was pressed; the show starts once the question is answered. */
+  const [starting, setStarting] = useState<"external_hls" | "browser_camera" | null>(null);
   useEffect(() => {
     if (!confirming) return;
     const timer = window.setTimeout(() => setConfirming(false), CONFIRM_STOP_MS);
@@ -252,10 +274,12 @@ function StreamControls({ monitor, unknown, pending, message, error, onGoLive, o
 
   return (
     <>
-      {monitor.live ? null : (
+      {monitor.live ? null : starting ? (
+        <GoLiveConfirm camera={starting === "browser_camera"} onCancel={() => setStarting(null)} onConfirm={() => { setStarting(null); (starting === "browser_camera" ? onGoLiveCamera : onGoLive)(); }} />
+      ) : (
         <div className={styles.go}>
-          <button type="button" className={styles.goLive} disabled={pending} onClick={onGoLive}>{pending ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Play fill="currentColor" aria-hidden="true" />}GO LIVE</button>
-          <button type="button" className={styles.goCamera} disabled={pending} onClick={onGoLiveCamera}><Radio aria-hidden="true" />GO LIVE CAMERA</button>
+          <button type="button" className={styles.goLive} disabled={pending} onClick={() => setStarting("external_hls")}>{pending ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Play fill="currentColor" aria-hidden="true" />}GO LIVE</button>
+          <button type="button" className={styles.goCamera} disabled={pending} onClick={() => setStarting("browser_camera")}><Radio aria-hidden="true" />GO LIVE CAMERA</button>
         </div>
       )}
       {canStop ? (
@@ -782,7 +806,7 @@ export default function ProductionCockpitClient({ children }: { children?: React
         <h2>Production <span>Execution Deck</span></h2>
         {/* Beside the title rather than above the deck, where it would push the buttons down as it comes and goes. */}
         {error ? <p className={styles.message} data-error="true" role="alert">{error}</p> : graphicsSuccess ? <p className={styles.message} role="status">{graphicsSuccess}</p> : null}
-        <button type="button" className={styles.clear} disabled={clearing} onClick={() => void clearAllGraphics()}>{clearing ? <Loader2 className={styles.spin} aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}Clear All Graphics</button>
+        <ClearAllButton clearing={clearing} onClear={() => void clearAllGraphics()} />
       </div>
 
       <div className={styles.deck}>

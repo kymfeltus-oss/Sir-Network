@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import GoLiveConfirm from "@/components/owner/GoLiveConfirm";
 import type {
   OwnerBroadcastSnapshot,
   PreflightCheck,
@@ -146,6 +148,7 @@ export default function OwnerControlDashboard({
   onVmixCommand,
   onSwitchFeed,
 }: OwnerControlDashboardProps) {
+  const [starting, setStarting] = useState<"external_hls" | "rtmp_encoder" | "browser_camera" | null>(null);
   const isLive =
     snapshot.playback.status === "live" ||
     snapshot.playback.status === "playback_pending" ||
@@ -413,10 +416,13 @@ export default function OwnerControlDashboard({
           >
             Preflight Camera
           </button>
+          {starting ? (
+            <GoLiveConfirm key={starting} camera={starting === "browser_camera"} onCancel={() => setStarting(null)} onConfirm={() => { setStarting(null); onGoLive?.(starting); }} />
+          ) : <>
           <button
             type="button"
             disabled={actionPending}
-            onClick={() => onGoLive?.("external_hls")}
+            onClick={() => setStarting("external_hls")}
             className="min-h-11 rounded-full bg-citron px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
           >
             Go Live (HLS)
@@ -424,7 +430,7 @@ export default function OwnerControlDashboard({
           <button
             type="button"
             disabled={actionPending}
-            onClick={() => onGoLive?.("rtmp_encoder")}
+            onClick={() => setStarting("rtmp_encoder")}
             className="min-h-11 rounded-full bg-citron/80 px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
           >
             Go Live (RTMP)
@@ -432,11 +438,12 @@ export default function OwnerControlDashboard({
           <button
             type="button"
             disabled={actionPending}
-            onClick={() => onGoLive?.("browser_camera")}
+            onClick={() => setStarting("browser_camera")}
             className="min-h-11 rounded-full bg-white px-5 font-ui text-[0.68rem] font-bold uppercase tracking-[0.14em] text-black disabled:opacity-50"
           >
             Go Live (Camera)
           </button>
+          </>}
           <button
             type="button"
             disabled={actionPending || !isLive}

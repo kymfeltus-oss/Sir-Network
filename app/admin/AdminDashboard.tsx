@@ -5,6 +5,7 @@ import { ChartNoAxesCombined } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter } from '../_sir/SiteShell';
 import DiscoverPolls from './DiscoverPolls';
+import StreamDestinations from '@/components/owner/StreamDestinations';
 import styles from './Admin.module.css';
 
 type AdminRow = {
@@ -104,6 +105,7 @@ export default function AdminDashboard() {
           {snapshot?.audit.length ? <ul className={styles.list}>{snapshot.audit.slice(0, 20).map((row, index) => <li key={String(row.id ?? `audit-${index}`)}><strong>{rowLabel(row, 'Audit event')}</strong><span>Entry #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No audit entries are currently returned.</p>}
         </section>
       </div>
+      <StreamDestinations />
       <SiteFooter />
     </>
   );

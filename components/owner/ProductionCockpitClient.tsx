@@ -281,7 +281,7 @@ function StreamControls({ monitor, unknown, pending, message, error, onGoLive, o
       <p className={styles.streamNote} data-error={Boolean(error)} role="status">{error || message}</p>
       <div className={styles.streamLinks}>
         {monitor.live ? null : <Link href="/owner/control#live-alerts"><Info aria-hidden="true" />Review alert settings before going live</Link>}
-        <a href="#restream-destinations"><ExternalLink aria-hidden="true" />Restream destinations</a>
+        <a href="#stream-destinations"><ExternalLink aria-hidden="true" />Stream destinations</a>
       </div>
     </>
   );

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS live_session_reactions(id TEXT PRIMARY KEY,session_id
 CREATE INDEX IF NOT EXISTS live_session_reactions_cursor ON live_session_reactions(session_id,created_at);
 CREATE TABLE IF NOT EXISTS live_viewer_presence(session_id TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,last_seen BIGINT NOT NULL,PRIMARY KEY(session_id,viewer_id));
 CREATE INDEX IF NOT EXISTS live_viewer_presence_seen ON live_viewer_presence(session_id,last_seen);
+CREATE TABLE IF NOT EXISTS stream_destinations(id BIGSERIAL PRIMARY KEY,platform TEXT NOT NULL,server_url TEXT NOT NULL,key_sealed TEXT NOT NULL DEFAULT '',key_ending TEXT NOT NULL DEFAULT '',title TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 0,per_show INTEGER NOT NULL DEFAULT 0,created BIGINT NOT NULL,updated BIGINT NOT NULL,updated_by BIGINT);
 CREATE TABLE IF NOT EXISTS live_chat_blocks(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,blocked_by BIGINT,created BIGINT NOT NULL);
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT 'legacy';
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;

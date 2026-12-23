@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Upload } from "lucide-react";
 import {
   CAPTION_LEAD_MS, CAPTION_MAX, COHOST_NAME_MAX, formatTimer, LOOP_INTERVALS, loopTurn, STINGER_DETAIL_MAX, STINGER_HEADLINE_MAX, STINGER_MS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, timerRemaining,
-  type BroadcastMotion, type CohostLayout, type MotionCaption, type MotionStinger, type MotionStudioState, type ReactionKind, type StingerKind, type TimerPosition,
+  type AlertFont, type BroadcastMotion, type CohostLayout, type MotionCaption, type MotionStinger, type MotionStudioState, type ReactionKind, type StingerKind, type TimerPosition,
 } from "@/lib/owner/broadcast-motion";
 import type { GraphicsRenderModel, OwnerGraphicsTheme } from "@/lib/owner/graphics-data-plane";
 import ScaledGraphics from "./ScaledGraphics";
@@ -133,6 +133,7 @@ function StingerSection({ state, busy, send, preview }: SectionProps) {
   const [kind, setKind] = useState<StingerKind>("sweep");
   const [headline, setHeadline] = useState("");
   const [detail, setDetail] = useState("");
+  const [font, setFont] = useState<AlertFont>("gold");
   const [trial, setTrial] = useState<MotionStinger | null>(null);
   const [sent, setSent] = useState(false);
   const auto = state.auto;
@@ -150,9 +151,10 @@ function StingerSection({ state, busy, send, preview }: SectionProps) {
           <Field label="Headline"><input value={headline} maxLength={STINGER_HEADLINE_MAX} onChange={(event) => setHeadline(event.target.value)} /></Field>
           <Field label="Second line (optional)"><input value={detail} maxLength={STINGER_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} /></Field>
         </> : null}
+        {kind === "breaking" ? <Choice label="Alert font" value={font} onChange={setFont} options={[{ value: "gold", label: "Gold and White" }, { value: "red", label: "Red Font" }]} /> : null}
         <div className={styles.buttons}>
-          <button type="button" className={base.secondary} disabled={!ready} onClick={() => setTrial({ id: crypto.randomUUID(), kind, headline, detail, at: Date.now() })}>Preview</button>
-          <button type="button" className={base.primary} disabled={busy || sent || !ready} onClick={() => void send({ action: "stinger.play", kind, headline, detail }).then((ok) => { if (ok) setSent(true); })}>{sent ? "Playing…" : "Play On Air"}</button>
+          <button type="button" className={base.secondary} disabled={!ready} onClick={() => setTrial({ id: crypto.randomUUID(), kind, headline, detail, font, at: Date.now() })}>Preview</button>
+          <button type="button" className={base.primary} disabled={busy || sent || !ready} onClick={() => void send({ action: "stinger.play", kind, headline, detail, font }).then((ok) => { if (ok) setSent(true); })}>{sent ? "Playing…" : "Play On Air"}</button>
         </div>
         <h3>Play by themselves</h3>
         <Check checked={auto.milestone} disabled={busy} onChange={(milestone) => void send({ action: "auto", ...auto, milestone })}>Celebrate when gifts reach 25%, 50% and 100% of the goal</Check>

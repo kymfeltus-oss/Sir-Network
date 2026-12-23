@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { databaseMode, dbAll, dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import {
   CAPTION_LEAD_MS, CAPTION_MAX, canLoop, captionEndsAt, COHOST_LAYOUTS, COHOST_NAME_MAX, DEFAULT_AUTO, DEFAULT_COHOST, LOOP_INTERVALS, LOOP_MAX_PRESETS, MOMENT_FRESH_MS,
-  STINGER_DETAIL_MAX, STINGER_HEADLINE_MAX, STINGER_KINDS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, TIMER_POSITIONS,
+  ALERT_FONTS, STINGER_DETAIL_MAX, STINGER_HEADLINE_MAX, STINGER_KINDS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, TIMER_POSITIONS,
   type BroadcastMotion, type LoopSettings, type MotionAuto, type MotionCaption, type MotionCohost, type MotionReaction, type MotionStinger, type MotionStudioState, type MotionTimer, type ReactionKind, type StingerKind,
 } from "@/lib/owner/broadcast-motion";
 import { cleanGraphicsMediaUrl, cleanGraphicsText, type GraphicsRenderModel } from "@/lib/owner/graphics-data-plane";
@@ -171,7 +171,7 @@ export async function changeMotion(input: Record<string, unknown>, graphics: Gra
     case "stinger.play": {
       const kind = STINGER_KINDS.find((entry) => entry === input.kind);
       if (!kind) throw new MotionError("Choose a stinger.");
-      const next = stinger(kind, input.headline, input.detail);
+      const next = { ...stinger(kind, input.headline, input.detail), ...(kind === "breaking" ? { font: oneOf(ALERT_FONTS, input.font, "gold") } : {}) };
       if (kind !== "sweep" && !next.headline) throw new MotionError("Add a headline first.");
       return writeSlot("stinger", next, by);
     }

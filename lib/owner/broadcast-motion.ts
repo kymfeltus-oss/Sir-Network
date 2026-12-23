@@ -28,7 +28,10 @@ export type StingerKind = (typeof STINGER_KINDS)[number];
 export const STINGER_MS: Record<StingerKind, number> = { sweep: 2_000, breaking: 7_000, milestone: 7_000 };
 export const STINGER_HEADLINE_MAX = 60;
 export const STINGER_DETAIL_MAX = 80;
-export type MotionStinger = { id: string; kind: StingerKind; headline: string; detail: string; at: number };
+export const ALERT_FONTS = ["gold", "red"] as const;
+export type AlertFont = (typeof ALERT_FONTS)[number];
+/** `font` is for the breaking alert; without it the alert is gold and white. */
+export type MotionStinger = { id: string; kind: StingerKind; headline: string; detail: string; font?: AlertFont; at: number };
 /** A stinger or reaction older than this is not played: the viewer arrived after it. Longer than one graphics read. */
 export const MOMENT_FRESH_MS = 12_000;
 

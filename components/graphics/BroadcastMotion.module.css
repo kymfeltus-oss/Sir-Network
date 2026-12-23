@@ -48,6 +48,11 @@
 .breaking > div { min-width: 0; padding: clamp(9px, 1.7cqw, 34px) clamp(12px, 2.4cqw, 46px); }
 .breaking p:first-child { font-size: clamp(16px, 3.3cqw, 62px); font-weight: 800; line-height: 1.1; }
 .breaking p + p { margin-top: .4em; color: var(--gold-light); font-size: clamp(12px, 1.7cqw, 32px); }
+/* Red Font: the darkest panel and a dark glow keep the red sharp over any picture. */
+.breaking[data-font="red"] { background: rgb(8 7 6 / 97%); text-shadow: 0 1px 2px #000, 0 0 .4em rgb(8 7 6 / 90%); }
+.breaking[data-font="red"] > b { border-right: max(2px, .25cqw) solid var(--gold); background: transparent; color: #ff3b30; }
+.breaking[data-font="red"] p { color: #ff3b30; }
+.breaking[data-font="red"] p + p { font-weight: 600; }
 @keyframes unroll { 0% { clip-path: inset(0 100% 0 0); } 9%, 92% { clip-path: inset(0); } 100% { clip-path: inset(0 0 0 100%); } }
 
 /* Stinger: milestone celebration */

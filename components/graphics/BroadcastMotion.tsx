@@ -74,7 +74,7 @@ export function TimerRing({ timer, now }: { timer: MotionTimer; now: number }) {
 function Stinger({ stinger }: { stinger: MotionStinger }) {
   if (stinger.kind === "sweep") return <div className={styles.sweep} aria-hidden="true"><i /></div>;
   if (stinger.kind === "breaking") {
-    return <div className={styles.breaking} role="status"><b>Breaking</b><div><p>{stinger.headline}</p>{stinger.detail ? <p>{stinger.detail}</p> : null}</div></div>;
+    return <div className={styles.breaking} data-font={stinger.font} role="status"><b>Breaking</b><div><p>{stinger.headline}</p>{stinger.detail ? <p>{stinger.detail}</p> : null}</div></div>;
   }
   return (
     <div className={styles.milestone} role="status">

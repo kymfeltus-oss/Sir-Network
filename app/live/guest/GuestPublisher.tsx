@@ -234,7 +234,7 @@ export default function GuestPublisher({ sessionId, participantId, channel, stre
           reportState("reconnecting");
         }
       }
-      if (!cancelled) pollTimer = setTimeout(() => void poll(), 500);
+      if (!cancelled) pollTimer = setTimeout(() => void poll(), 1000);
     };
 
     const start = async () => {

@@ -70,7 +70,9 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [phoneView, setPhoneView] = useState<PhoneView>(DEFAULT_PHONE_VIEW);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
-  const [guest, setGuest] = useState<LiveGuestParticipant | null>(null);
+  const [guests, setGuests] = useState<LiveGuestParticipant[]>([]);
+  // One choice for the whole stage: a tap on Unmute turns on the host and every guest.
+  const [soundOn, setSoundOn] = useState(false);
   const [hostHandle, setHostHandle] = useState<string | null>(null);
   const [catalogVideos, setCatalogVideos] = useState<CatalogVideo[]>([]);
   const [selectedCatalogId, setSelectedCatalogId] = useState<number | null>(null);
@@ -236,7 +238,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   }, [mediaLive]);
 
   useEffect(() => {
-    if (!mediaLive) { setGuest(null); setHostHandle(null); return; }
+    if (!mediaLive) { setGuests([]); setHostHandle(null); return; }
     let cancelled = false;
     let timer: number | undefined;
     let inFlight = false;
@@ -251,7 +253,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
         const body = await response.json().catch(() => ({})) as { participants?: LiveGuestParticipant[] };
         const participants = body.participants ?? []; const host = participants.find((participant) => participant.role === "host");
         setHostHandle(host?.handle ?? null);
-        setGuest(participants.find((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel) ?? null);
+        setGuests(participants.filter((participant) => participant.role === "guest" && ["admitted", "connected"].includes(participant.status) && participant.mediaChannel));
       } catch {
         // A slow session read must not start another request or interrupt the camera player.
       } finally {
@@ -294,22 +296,29 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
   if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} phoneView={phoneView} onExit={() => router.replace("/live")} />;
 
+  // Inside the tap, which is what lets the browser play sound on every video.
+  const turnSoundOn = () => {
+    stageRef.current?.querySelectorAll("video").forEach((video) => { if (video.srcObject) { video.muted = false; void video.play().catch(() => undefined); } });
+    setSoundOn(true);
+  };
   // Live players fill the video's frame edge to edge (immersive); the badges are a sibling layer, not a child of the player.
   const hostPlayer = live && cameraChannel
-    ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onChannelUnavailable={load} onHealthChange={setHostHealth} />
+    ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onChannelUnavailable={load} onHealthChange={setHostHealth} soundOn={soundOn} onSoundOn={turnSoundOn} />
     : live && playbackUrl ? <HlsViewer url={playbackUrl} framed={false} immersive onHealthChange={setHostHealth} /> : null;
   // Only a mounted host player reports health; with no player there is nothing to be reconnecting.
   const reconnecting = Boolean(hostPlayer) && hostHealth === "reconnecting";
-  const guestChannel = guest?.mediaChannel ?? null;
   const graphicsNotice = graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null;
 
   /* Live: one screen between the site header and navigation, the video on top and the goal and chat below it. On phones
      the video is the whole screen and the rest floats over it. */
   if (live) {
-    const livePlayer = hostPlayer && guestChannel
-      ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
-      : hostPlayer;
-    const split = Boolean(hostPlayer && guestChannel);
+    const livePlayer = hostPlayer ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guests={guests.map((guest) => ({
+      id: guest.id,
+      label: guest.displayName || "Guest",
+      connected: guest.status === "connected",
+      player: <DirectCameraViewer channel={guest.mediaChannel!} guest framed={false} immersive soundOn={soundOn} onSoundOn={turnSoundOn} onChannelUnavailable={() => setGuests((current) => current.filter((item) => item.id !== guest.id))} />,
+    }))} /> : null;
+    const split = Boolean(hostPlayer && guests.length);
     // One stream is always shown whole, over a blurred copy of itself where its shape leaves space; upright phone streams fill a phone, and wide
     // ones do too when the streamer chose that (phoneView).
     const video = <>
@@ -319,7 +328,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
       </div>
-      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact className={!split && orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
+      {graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} phoneCompact className={split ? `${styles.hostGraphics} ${guests.length === 2 ? styles.twoGuests : ""}` : orientation === "landscape" ? styles.pictureGraphics : ""} /> : null}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
     </>;
     return <div className={styles.liveRoom}>

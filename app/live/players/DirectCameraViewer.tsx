@@ -29,19 +29,33 @@ const VIEWER_PHASE_HEALTH: Record<ViewerPhase, PlayerHealth> = {
 const VIEWER_DISCONNECT_GRACE_MS = 15_000;
 /* At most one early live-status recheck per window while the signaling channel refuses this viewer. */
 const CHANNEL_RECHECK_MS = 10_000;
+/* Signal checks once the video plays. A guest's are rarer: every guest adds them for every viewer, and the page itself
+   already notices when a guest leaves. */
+const CONNECTED_POLL_MS = 3_000;
+const GUEST_CONNECTED_POLL_MS = 6_000;
 type QueuedIce = { candidate: RTCIceCandidateInit; offerId?: string };
 type CameraAttempt = { number: number; peer: RTCPeerConnection; viewerId: string; publisherId: string | null; offerId: string | null; pendingIce: QueuedIce[]; localIce: RTCIceCandidateInit[]; gotTrack: boolean; fallbackStream: MediaStream | null };
 
 /* Watches the owner's camera over WebRTC. One peer connection per attempt, created inside this effect only, so
    status polling and re-renders never rebuild it. "Camera feed connected" is shown only once the peer is
-   connected, a remote track has arrived and the video element is actually playing frames. */
-export default function DirectCameraViewer({ channel, onChannelUnavailable, onHealthChange, framed = true, immersive = false, children }: { channel: string; onChannelUnavailable?: () => void; onHealthChange?: (health: PlayerHealth) => void; framed?: boolean; immersive?: boolean; children?: ReactNode }) {
+   connected, a remote track has arrived and the video element is actually playing frames.
+   `soundOn` / `onSoundOn` share one sound choice between the players on a stage. A `guest` player leaves the unmute pill
+   to the host's, unless the browser refuses to start this one with sound. */
+export default function DirectCameraViewer({ channel, onChannelUnavailable, onHealthChange, framed = true, immersive = false, soundOn = false, onSoundOn, guest = false, children }: { channel: string; onChannelUnavailable?: () => void; onHealthChange?: (health: PlayerHealth) => void; framed?: boolean; immersive?: boolean; soundOn?: boolean; onSoundOn?: () => void; guest?: boolean; children?: ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useFitStage(stageRef, framed);
   const [phase, setPhase] = useState<ViewerPhase>("connecting");
   // Starts muted so autoplay is allowed; the pill turns the host's microphone audio on.
-  const [audio, setAudio] = useState(false);
+  const [audio, setAudio] = useState(soundOn);
+  useEffect(() => {
+    if (!soundOn) return;
+    setAudio(true);
+    const video = videoRef.current;
+    if (!video?.srcObject) return;
+    video.muted = false;
+    void video.play().catch((error) => { if (error instanceof Error && error.name === "NotAllowedError") { video.muted = true; setAudio(false); void video.play().catch(() => undefined); } });
+  }, [soundOn]);
   // Kept in a ref so a new callback never re-runs the connection effect below (that would rebuild the peer).
   const onChannelUnavailableRef = useRef(onChannelUnavailable);
   useEffect(() => { onChannelUnavailableRef.current = onChannelUnavailable; }, [onChannelUnavailable]);
@@ -129,7 +143,14 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
         for (const name of ["mute", "unmute", "ended"] as const) event.track.addEventListener(name, () => { if (attempt === current) log(`remote-track-${name}`, { kind: event.track.kind }); });
         const element = videoRef.current;
         if (element && element.srcObject !== stream) { element.srcObject = stream; log("remote-stream-attached", { attempt: current.number }); }
-        void element?.play().catch((error) => log("video-play-blocked", { error: error instanceof Error ? error.name : "unknown" }));
+        void element?.play().catch((error) => {
+          log("video-play-blocked", { error: error instanceof Error ? error.name : "unknown" });
+          // A browser that will not start sound without a tap: play it muted and show the pill.
+          if (cancelled || element.muted || !(error instanceof Error) || error.name !== "NotAllowedError") return;
+          element.muted = true;
+          setAudio(false);
+          void element.play().catch(() => undefined);
+        });
         evaluate("track");
       });
       peer.addEventListener("icecandidate", (event) => {
@@ -213,7 +234,7 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
           if (!cancelled && !mediaConnected) show("reconnecting");
         }
       }
-      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), mediaConnected ? 3000 : 1000);
+      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), mediaConnected ? (guest ? GUEST_CONNECTED_POLL_MS : CONNECTED_POLL_MS) : 1000);
     };
     void connect();
     void poll();
@@ -226,6 +247,6 @@ export default function DirectCameraViewer({ channel, onChannelUnavailable, onHe
       attempt = null;
       if (video) video.srcObject = null;
     };
-  }, [channel]);
-  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline />{health !== "playing" ? <div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div> : null}{!audio ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
+  }, [channel, guest]);
+  return <div ref={stageRef} className={`${styles.stage} ${framed ? styles.framed : ""} ${immersive ? styles.immersive : ""}`}><video ref={videoRef} className={`${styles.video} ${immersive ? styles.immersiveVideo : ""}`} autoPlay muted={!audio} playsInline />{health !== "playing" ? <div className={styles.note} role="status">{VIEWER_PHASE_TEXT[phase]}</div> : null}{!audio && (!guest || soundOn) ? <button className={styles.unmuteButton} type="button" onClick={() => { setAudio(true); if (videoRef.current) { videoRef.current.muted = false; void videoRef.current.play().catch(() => undefined); } onSoundOn?.(); }} aria-label="Turn live audio on"><VolumeX size={15} aria-hidden="true" /><span className={styles.unmuteLong}>Tap to unmute</span><span className={styles.unmuteShort}>Unmute</span></button> : null}{children}</div>;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { LiveSessionError, previewGuestInvite, requestGuestJoin, updateGuestConnection } from "@/lib/live/session";
+import { keepGuestSpot, LiveSessionError, previewGuestInvite, requestGuestJoin, updateGuestConnection } from "@/lib/live/session";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,8 @@ function errorResponse(error: unknown) {
 export async function GET(request: Request) {
   const token = new URL(request.url).searchParams.get("token")?.trim() || "";
   if (!token || token.length > 200) return NextResponse.json({ error: "A guest invite token is required." }, { status: 400 });
+  // The guest page polls this while waiting and on stage, even after the invite expires, so it is also its check-in.
+  await currentUser(request).then((user) => user ? keepGuestSpot(user.id) : undefined).catch((error) => console.error("[api/live/guest] check-in failed:", error));
   try { return NextResponse.json(await previewGuestInvite(token), { headers: { "Cache-Control": "no-store" } }); } catch (error) { return errorResponse(error); }
 }
 

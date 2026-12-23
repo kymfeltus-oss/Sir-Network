@@ -19,6 +19,7 @@ type Participant = {
   audioMuted: boolean;
   videoMuted: boolean;
   mediaChannel: string | null;
+  requestedAt?: string | null;
 };
 
 type LiveEvent = {
@@ -130,7 +131,7 @@ export default function GuestJoinClient() {
             setMessage(muted ? "The host muted your microphone." : "The host restored your microphone.");
           } else if (event.type === "live.guest.removed" || event.type === "live.guest.left") {
             setViewState("removed");
-            setMessage(event.type === "live.guest.removed" ? "The host ended your guest slot." : "You left the guest stage.");
+            setMessage(event.type === "live.guest.removed" ? "The host ended your guest slot." : event.payload?.reason === "connection-lost" ? "You were disconnected for too long, so your spot was freed. Open your invite link again to come back." : "You left the guest stage.");
             stopPreview();
           }
         }
@@ -195,6 +196,8 @@ export default function GuestJoinClient() {
       setParticipant(data.participant);
       participantRef.current = data.participant.id;
       sessionRef.current = data.sessionId;
+      // Someone coming back keeps the same entry: skip the events of the earlier visit, which ended with "left".
+      cursorRef.current = Math.max(0, (Date.parse(data.participant.requestedAt ?? "") || 0) - 1);
       setViewState(data.participant.status === "admitted" ? "admitted" : "waiting");
       setMessage(data.participant.status === "admitted" ? "The host has already admitted you." : "Request sent. Keep this page open while the host reviews it.");
     } catch (error) {

@@ -65,9 +65,14 @@
 .liveStage { position: fixed; inset: 0; z-index: 40; width: 100vw; height: 100dvh; overflow: hidden; background: #000; color: #fff; font-family: Arial, sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .liveVideo { display: grid; }
 .liveVideo > * { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
-/* Host and guest share the frame side by side. */
-.liveVideo .liveGuestStage { height: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); border: 0; border-radius: 0; }
-.liveVideo .liveGuestStage > * { min-height: 0; }
+/* Host and guests share the frame: one guest beside the host, two stacked at the host's side, three or four in a square. */
+.liveVideo .liveGuestStage { height: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.liveVideo .liveGuestStage[data-guests='2'] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.liveVideo .liveGuestStage[data-guests='2'] > :first-child { grid-row: span 2; }
+.liveVideo .liveGuestStage:is([data-guests='3'], [data-guests='4']) { grid-template-columns: minmax(0, 4fr) repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.liveVideo .liveGuestStage:is([data-guests='3'], [data-guests='4']) > :first-child { grid-row: span 2; }
+.liveVideo .liveGuestStage:is([data-guests='3'], [data-guests='4']) > :not(:first-child) { grid-column: span 2; }
+.liveVideo .liveGuestStage[data-guests='3'] > :last-child { grid-column: 3 / span 2; }
 .liveWaiting { display: grid; place-content: center; gap: 10px; width: 100%; height: 100%; padding: 24px; background: radial-gradient(circle at 50% 40%, #242424, #060606 68%); text-align: center; }
 .liveWaiting strong { font-size: clamp(18px, 3vw, 30px); letter-spacing: .04em; }
 .liveWaiting span { color: #c6c6ca; font-size: 13px; }
@@ -76,7 +81,11 @@
 @media (max-width: 700px) {
   .liveError { top: calc(env(safe-area-inset-top, 0px) + 96px); }
   /* Upright phones: host above guest, so neither is squeezed into a thin column. */
-  .liveVideo .liveGuestStage { grid-template-columns: minmax(0, 1fr); }
+  .liveVideo .liveGuestStage[data-guests='1'] { grid-template-columns: minmax(0, 1fr); }
+  /* Two or more: the host over a row of guests, between the badges and the chat so every face shows. */
+  .liveVideo .liveGuestStage:not([data-guests='1']) { display: flex; flex-wrap: wrap; align-self: start; height: calc(100% - env(safe-area-inset-top, 0px) - 96px - var(--graphics-bottom, 0px) - 52px); margin-top: calc(env(safe-area-inset-top, 0px) + 96px); }
+  .liveVideo .liveGuestStage:not([data-guests='1']) > * { flex: 1 1 0; height: calc(44% - 1px); }
+  .liveVideo .liveGuestStage:not([data-guests='1']) > :first-child { flex: 1 0 100%; height: 56%; }
 }
 
 /* The narrowest phones: Unmute goes below the viewer and like counts. */
@@ -86,8 +95,11 @@
    it, and their text is sized to it. */
 @media (min-width: 701px) and (min-height: 521px) {
   .liveRoom .pictureGraphics { right: max(0px, calc(50% - var(--stage-h) * 8 / 9)); left: max(0px, calc(50% - var(--stage-h) * 8 / 9)); container-type: inline-size; }
-  .liveRoom .pictureGraphics strong { font-size: clamp(14px, 3.2cqw, 44px); }
-  .liveRoom .pictureGraphics span { font-size: clamp(9px, 1.5cqw, 18px); }
+  /* With guests, graphics stay on the host's own tile, so they never cover a guest. */
+  .liveRoom .hostGraphics { right: 50%; container-type: inline-size; }
+  .liveRoom .twoGuests { right: 33.4%; }
+  .liveRoom .pictureGraphics strong, .liveRoom .hostGraphics strong { font-size: clamp(14px, 3.2cqw, 44px); }
+  .liveRoom .pictureGraphics span, .liveRoom .hostGraphics span { font-size: clamp(9px, 1.5cqw, 18px); }
 }
 
 /* Off air: how a coin checkout started in the room went (the live HUD shows it in its status line). */

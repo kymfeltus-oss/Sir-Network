@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { databaseMode, dbAll, dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from "@/lib/db";
 import { PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { ensureLiveState } from "@/lib/live/state";
-import { LIVE_STREAM_STATE_ID, type LiveChatSettings, type LiveParticipant, type LiveParticipantStatus, type LiveSession, type LiveSessionEvent } from "@/lib/live/types";
+import { LIVE_STREAM_STATE_ID, MAX_LIVE_GUESTS, type LiveChatSettings, type LiveParticipant, type LiveParticipantStatus, type LiveSession, type LiveSessionEvent } from "@/lib/live/types";
 
 export class LiveSessionError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -23,8 +23,16 @@ const LEASE_CHECK_INTERVAL_MS = 5_000;
 let lastLeaseCheck = 0;
 const LIVE_VIEWER_WINDOW_MS = 50_000;
 
+/* The guest page checks in through its invite poll. One silent this long (phone died, no signal, browser closed) loses
+   its spot. A new server instance waits a little before its first check, so guests already on stage can check in. */
+const GUEST_SILENCE_MS = 90_000;
+const GUEST_CHECK_IN_MS = 15_000;
+const GUEST_CHECK_INTERVAL_MS = 10_000;
+const instanceStartedAt = Date.now();
+let lastGuestCheck = 0;
+
 function guestMediaContract() {
-  return { ready: true, architecture: "direct_p2p" as const, maxGuests: 1, blocker: null };
+  return { ready: true, architecture: "direct_p2p" as const, maxGuests: MAX_LIVE_GUESTS, blocker: null };
 }
 
 function isTrue(value: unknown) {
@@ -271,8 +279,9 @@ export async function getActiveLiveSession(): Promise<LiveSession | null> {
 }
 
 export async function getLiveSessionSnapshot(sessionId?: string, includePrivate = false) {
-  if (databaseMode() === "postgres") return getPostgresLiveSessionSnapshot(sessionId, includePrivate);
   await ensureDatabaseSchema();
+  await releaseSilentGuestsQuietly();
+  if (databaseMode() === "postgres") return getPostgresLiveSessionSnapshot(sessionId, includePrivate);
   const row = sessionId ? await sessionRowById(sessionId) : await activeSessionRow();
   if (!row) return null;
   const id = String(row.id);
@@ -427,6 +436,36 @@ function hashInviteToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** The guest page is still open: keeps the spot of this user's active guest entry. Writes at most every 15 seconds. */
+export async function keepGuestSpot(userId: number) {
+  const now = Date.now();
+  await dbRun(
+    `UPDATE live_session_participants SET updated_at=?
+      WHERE user_id=? AND role=? AND status IN (?,?,?) AND updated_at<?
+        AND session_id IN (SELECT id FROM live_sessions WHERE status IN (?,?,?))`,
+    [now, userId, "guest", ...ACTIVE_PARTICIPANT_STATUSES, now - GUEST_CHECK_IN_MS, ...ACTIVE_SESSION_STATUSES],
+  );
+}
+
+/** Frees the spots of guests whose page went silent. Runs on the reads viewers and the owner poll. */
+async function releaseSilentGuests(force = false) {
+  const now = Date.now();
+  if (now - instanceStartedAt < GUEST_CHECK_IN_MS || (!force && now - lastGuestCheck < GUEST_CHECK_INTERVAL_MS)) return;
+  lastGuestCheck = now;
+  const released = await dbAll<DbRow>(
+    `UPDATE live_session_participants SET status=?,left_at=?,updated_at=?
+      WHERE role=? AND status IN (?,?,?) AND updated_at<?
+        AND session_id IN (SELECT id FROM live_sessions WHERE status IN (?,?,?))
+      RETURNING id,session_id,user_id`,
+    ["left", now, now, "guest", ...ACTIVE_PARTICIPANT_STATUSES, now - GUEST_SILENCE_MS, ...ACTIVE_SESSION_STATUSES],
+  );
+  for (const guest of released) await publishLiveEvent(String(guest.session_id), "live.guest.left", guest.user_id == null ? null : Number(guest.user_id), String(guest.id), { reason: "connection-lost" });
+}
+
+async function releaseSilentGuestsQuietly() {
+  await releaseSilentGuests().catch((error) => console.error("[live/session] silent guest check failed:", error));
+}
+
 async function inviteRow(token: string) {
   const hash = hashInviteToken(token);
   return dbGet<DbRow>(
@@ -464,8 +503,7 @@ export async function requestGuestJoin(token: string, userId: number) {
   if (Number(row.host_user_id) === userId) throw new LiveSessionError("The host cannot join as a guest.", 400);
   const existing = await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.session_id=? AND p.user_id=? AND p.role=? AND p.status IN (?,?,?) ORDER BY p.updated_at DESC LIMIT 1", [row.session_id, userId, "guest", ...ACTIVE_PARTICIPANT_STATUSES]);
   if (existing) return { participant: participantFromRow(existing), sessionId: String(row.session_id), guestMedia: guestMediaContract() };
-  const occupied = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status IN (?,?,?)", [row.session_id, "guest", ...ACTIVE_PARTICIPANT_STATUSES]);
-  if (Number(occupied?.count || 0) > 0) throw new LiveSessionError("This broadcast already has an active guest.", 409);
+  await releaseSilentGuests(true);
   const user = await dbGet<{ handle: string; name: string }>("SELECT handle,name FROM users WHERE id=?", [userId]);
   if (!user) throw new LiveSessionError("Guest account is unavailable.", 401);
   const prior = await dbGet<{ id: string }>("SELECT id FROM live_session_participants WHERE session_id=? AND user_id=? AND role=? ORDER BY updated_at DESC LIMIT 1", [row.session_id, userId, "guest"]);
@@ -473,6 +511,10 @@ export async function requestGuestJoin(token: string, userId: number) {
   const now = Date.now();
   const mediaChannel = `sir-live-guest-${row.session_id}-${participantId}`;
   await dbTransaction(async () => {
+    // One request at a time per broadcast, so two people cannot both take the last spot.
+    if (hasConfiguredProductionDatabase()) await dbRun("SELECT pg_advisory_xact_lock(hashtext(?))", [`sir.live.guests.${row.session_id}`]);
+    const occupied = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status IN (?,?,?)", [row.session_id, "guest", ...ACTIVE_PARTICIPANT_STATUSES]);
+    if (Number(occupied?.count || 0) >= MAX_LIVE_GUESTS) throw new LiveSessionError(`The guest stage is full (${MAX_LIVE_GUESTS} guests). Ask the host to free a spot, then try again.`, 409);
     if (prior) {
       await dbRun("UPDATE live_session_participants SET status=?,display_name=?,media_channel=?,audio_muted=?,video_muted=?,requested_at=?,admitted_at=NULL,connected_at=NULL,left_at=NULL,removed_at=NULL,updated_at=? WHERE id=?", ["requested", user.name || user.handle, mediaChannel, dbBool(false), dbBool(false), now, now, participantId]);
     } else {
@@ -490,6 +532,8 @@ async function guestParticipant(participantId: string) {
 }
 
 export async function listOwnerParticipants(actorEmail: string) {
+  await ensureDatabaseSchema();
+  await releaseSilentGuestsQuietly();
   if (databaseMode() === "postgres") return listPostgresOwnerParticipants(actorEmail);
   const session = await activeSessionRow();
   if (!session) return { session: null, participants: [] as LiveParticipant[], guestMedia: guestMediaContract() };

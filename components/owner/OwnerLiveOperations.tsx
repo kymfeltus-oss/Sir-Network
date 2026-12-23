@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LiveChatSettings, LiveParticipant } from "@/lib/live/types";
+import { MAX_LIVE_GUESTS, type LiveChatSettings, type LiveParticipant } from "@/lib/live/types";
 
 type GuestState = {
   session: { id: string; title: string; status: string } | null;
@@ -216,10 +216,11 @@ export default function OwnerLiveOperations() {
     };
   }, [loadChat, loadGuests, loadRestream]);
 
-  const activeGuest = useMemo(
-    () => guestState?.participants.find((participant) => participant.role === "guest" && ["requested", "admitted", "connected"].includes(participant.status)) ?? null,
+  const activeGuests = useMemo(
+    () => guestState?.participants.filter((participant) => participant.role === "guest" && ["requested", "admitted", "connected"].includes(participant.status)) ?? [],
     [guestState],
   );
+  const stageFull = activeGuests.length >= MAX_LIVE_GUESTS;
 
   const createInvite = useCallback(async () => {
     setInvitePending(true);
@@ -418,9 +419,10 @@ export default function OwnerLiveOperations() {
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={`${buttonClass} border-[#00a8ff]/45 bg-[#00a8ff]/10 text-[#8bd8ff]`} disabled={invitePending} onClick={() => void createInvite()}>{invitePending ? "Creating…" : "Invite guest"}</button>
+            <button type="button" className={`${buttonClass} border-[#00a8ff]/45 bg-[#00a8ff]/10 text-[#8bd8ff]`} disabled={invitePending || stageFull} onClick={() => void createInvite()}>{invitePending ? "Creating…" : "Invite guest"}</button>
             <button type="button" className={buttonClass} disabled={!inviteUrl} onClick={() => void copyInvite()}>Copy guest URL</button>
           </div>
+          <p className="mt-3 font-body text-sm text-white/70" role="status">{stageFull ? `Stage full: ${MAX_LIVE_GUESTS} of ${MAX_LIVE_GUESTS} guest spots taken. Remove a guest to bring in someone else.` : `${activeGuests.length} of ${MAX_LIVE_GUESTS} guest spots taken${activeGuests.some((guest) => guest.status === "requested") ? ", counting people waiting for you to admit them" : ""}.`}</p>
 
           {invite ? (
             <div className="mt-3 grid gap-2 rounded-lg border border-[#00a8ff]/25 bg-[#00a8ff]/[0.06] p-3">
@@ -432,22 +434,22 @@ export default function OwnerLiveOperations() {
           {guestMessage ? <p className="mt-3 rounded border border-white/10 bg-black/25 px-3 py-2 font-body text-sm text-white/75" role="status">{guestMessage}</p> : null}
 
           {guestLoadState === "loading" && !guestState ? <p className="mt-4 font-body text-sm text-white/50">Loading guest requests…</p> : null}
-          {activeGuest ? (
-            <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3">
+          {activeGuests.length ? activeGuests.map((guest) => (
+            <div key={guest.id} className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="font-ui text-sm font-bold uppercase tracking-[0.08em] text-white">{activeGuest.displayName}</p>
-                  <p className={`mt-1 font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] ${participantTone(activeGuest.status)}`}>{activeGuest.status} · requested {formatDate(activeGuest.requestedAt)}</p>
+                  <p className="font-ui text-sm font-bold uppercase tracking-[0.08em] text-white">{guest.displayName}</p>
+                  <p className={`mt-1 font-ui text-[0.58rem] font-bold uppercase tracking-[0.12em] ${participantTone(guest.status)}`}>{guest.status} · requested {formatDate(guest.requestedAt)}</p>
                 </div>
-                <span className="font-body text-xs text-white/45">{activeGuest.audioMuted ? "Muted" : "Audio open"}</span>
+                <span className="font-body text-xs text-white/45">{guest.audioMuted ? "Muted" : "Audio open"}</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {activeGuest.status === "requested" ? <button type="button" className={`${buttonClass} border-emerald-400/40 text-emerald-300`} onClick={() => void guestAction(activeGuest.id, "admit")}>Admit</button> : null}
-                <button type="button" className={buttonClass} onClick={() => void guestAction(activeGuest.id, "mute", !activeGuest.audioMuted)}>{activeGuest.audioMuted ? "Unmute" : "Mute"}</button>
-                <button type="button" className={`${buttonClass} border-red-400/35 text-red-300`} onClick={() => void guestAction(activeGuest.id, "remove")}>{activeGuest.status === "requested" ? "Reject" : "Remove"}</button>
+                {guest.status === "requested" ? <button type="button" className={`${buttonClass} border-emerald-400/40 text-emerald-300`} onClick={() => void guestAction(guest.id, "admit")}>Admit</button> : null}
+                <button type="button" className={buttonClass} onClick={() => void guestAction(guest.id, "mute", !guest.audioMuted)}>{guest.audioMuted ? "Unmute" : "Mute"}</button>
+                <button type="button" className={`${buttonClass} border-red-400/35 text-red-300`} onClick={() => void guestAction(guest.id, "remove")}>{guest.status === "requested" ? "Reject" : "Remove"}</button>
               </div>
             </div>
-          ) : (
+          )) : (
             <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 font-body text-sm text-white/45">No waiting or admitted guest. The host stage remains available for host-only playback.</p>
           )}
         </section>

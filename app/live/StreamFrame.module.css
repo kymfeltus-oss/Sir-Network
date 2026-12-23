@@ -72,13 +72,16 @@
 
 /* The video is taken out of the player's own grid, which otherwise grows it past the stage and trims it, and the player's
    black is cleared so the blurred copy shows around the picture. */
-.canvas[data-orientation='landscape'] .video > :has(video) {
+.canvas[data-orientation='landscape'] .video :has(> video) {
   background: transparent;
 }
 
-.canvas[data-orientation='landscape'] .video video {
+.canvas:is([data-orientation='landscape'], [data-orientation='split']) .video video {
   position: absolute;
   inset: 0;
+}
+
+.canvas[data-orientation='landscape'] .video video {
   background: transparent;
 }
 

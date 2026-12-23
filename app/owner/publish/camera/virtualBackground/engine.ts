@@ -294,8 +294,8 @@ export class VirtualBackgroundEngine {
     // The preview shows the streamer as in a mirror, but never the background: its sign stays readable. Viewers get
     // the unmirrored camera, so there the shift is flipped and the chair stays behind the same shoulders.
     compositor.compose([
-      { mirror: this.mirrorPreview, placement: placement(false) },
-      { mirror: false, placement: placement(this.mirrorPreview) },
+      { mirrorStreamer: this.mirrorPreview, placement: placement(false) },
+      { mirrorStreamer: false, placement: placement(this.mirrorPreview) },
     ], {
       crop: cameraCrop(settings.personX, settings.personTop, useImage ? SEATED_SCALE : 1),
       scale: useImage ? SEATED_SCALE : 1,

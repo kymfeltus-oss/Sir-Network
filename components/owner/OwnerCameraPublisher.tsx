@@ -945,26 +945,25 @@ export default function OwnerCameraPublisher({
       <div className="relative min-h-dvh overflow-hidden bg-black">
         <video
           ref={videoRef}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
           style={{
             filter: "saturate(1.18) contrast(1.04) brightness(1.02)",
-            transform: facingMode === "user" ? "scaleX(-1)" : undefined,
           }}
           autoPlay
           muted
           playsInline
         />
-        {/* With a virtual background this covers the raw camera, which keeps playing underneath as its source. The
-            mirroring is already in the picture, so the studio sign reads correctly. */}
+        {/* The compositor owns preview mirroring for the segmented person only. Keeping this canvas untransformed
+            leaves the studio background and the outgoing picture in their normal orientation. */}
         <canvas
           ref={previewCanvasRef}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
           style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)", visibility: background.state === "on" ? "visible" : "hidden" }}
           aria-hidden="true"
         />
         <div className={streamerStyles.videoShade} aria-hidden="true" />
 
-        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} /> : null}
+        {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
 
         <header className={streamerStyles.topBar}>
           <div className={streamerStyles.statusGroup}>

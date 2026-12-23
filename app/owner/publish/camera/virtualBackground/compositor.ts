@@ -217,7 +217,8 @@ export type Side = { top: number; strength: number };
 /** How the streamer stands in the picture. */
 export type Pose = { crop: CameraCrop; scale: number; left: Side; right: Side };
 
-export type Picture = { mirror: boolean; placement: BackgroundPlacement | null };
+/** A picture's background is always normal orientation; only its segmented foreground may be mirrored for the host. */
+export type Picture = { mirrorStreamer: boolean; placement: BackgroundPlacement | null };
 
 export class VirtualBackgroundCompositor {
   readonly canvas: HTMLCanvasElement;
@@ -367,7 +368,7 @@ export class VirtualBackgroundCompositor {
   }
 
   /** Draws only the segmented streamer with alpha blending over the already complete background layer. */
-  private drawStreamer({ mirror }: Picture, index: number, { crop, scale, left, right }: Pose) {
+  private drawStreamer({ mirrorStreamer }: Picture, index: number, { crop, scale, left, right }: Pose) {
     const gl = this.gl;
     if (!this.alpha) return;
     const { width, height } = this.frame;
@@ -378,7 +379,8 @@ export class VirtualBackgroundCompositor {
     gl.uniform3f(streamer.uniform("uCrop"), crop.centerX, crop.centerY, crop.zoom);
     this.bind(streamer, "uCamera", 0, this.camera);
     this.bind(streamer, "uAlpha", 1, this.alpha.texture);
-    gl.uniform1i(streamer.uniform("uMirror"), mirror ? 1 : 0);
+    // Mirroring is deliberately scoped to the segmented camera texture. The background pass above never sees it.
+    gl.uniform1i(streamer.uniform("uMirror"), mirrorStreamer ? 1 : 0);
     gl.uniform2f(streamer.uniform("uPixel"), 1 / width, 1 / height);
     gl.uniform2f(streamer.uniform("uSmooth"), EDGE_SMOOTH_PX * unit / width, EDGE_SMOOTH_PX * unit / height);
     gl.uniform2f(streamer.uniform("uTrim"), EDGE_TRIM_PX * unit / width, EDGE_TRIM_PX * unit / height);

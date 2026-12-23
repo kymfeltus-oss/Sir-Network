@@ -122,7 +122,7 @@ export async function saveCountdown(input: Record<string, unknown>, updatedBy: s
   const start = new Date(String(input.start_time));
   const end = new Date(String(input.end_time));
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) throw new Error("Countdown end time must be after start time.");
-  const values = ["current_event", String(input.headline).trim(), String(input.eyebrow).trim(), String(input.subtitle).trim(), start.toISOString(), end.toISOString(), String(input.schedule_timezone || "America/Chicago"), String(input.status_label).trim(), String(input.cta_label_waiting).trim(), String(input.cta_label_live).trim(), String(input.helper_text).trim(), String(input.outro_headline || ""), String(input.outro_subtitle || ""), String(input.outro_status_label || ""), String(input.hero_background_url || ""), String(input.countdown_frame_url || ""), String(input.waiting_pill_url || ""), String(input.button_frame_url || ""), input.is_active === false ? 0 : 1, new Date().toISOString(), updatedBy];
+  const values = ["current_event", String(input.headline).trim(), String(input.eyebrow).trim(), String(input.subtitle).trim(), start.toISOString(), end.toISOString(), String(input.schedule_timezone || "America/Chicago"), String(input.status_label).trim(), String(input.cta_label_waiting).trim(), String(input.cta_label_live).trim(), String(input.helper_text).trim(), String(input.outro_headline || ""), String(input.outro_subtitle || ""), String(input.outro_status_label || ""), String(input.hero_background_url || ""), String(input.countdown_frame_url || ""), String(input.waiting_pill_url || ""), String(input.button_frame_url || ""), dbBool(input.is_active !== false), new Date().toISOString(), updatedBy];
   await dbRun(`INSERT INTO event_countdown_config(id,headline,eyebrow,subtitle,start_time,end_time,schedule_timezone,status_label,cta_label_waiting,cta_label_live,helper_text,outro_headline,outro_subtitle,outro_status_label,hero_background_url,countdown_frame_url,waiting_pill_url,button_frame_url,is_active,updated_at,updated_by)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET headline=excluded.headline,eyebrow=excluded.eyebrow,subtitle=excluded.subtitle,start_time=excluded.start_time,end_time=excluded.end_time,schedule_timezone=excluded.schedule_timezone,status_label=excluded.status_label,cta_label_waiting=excluded.cta_label_waiting,cta_label_live=excluded.cta_label_live,helper_text=excluded.helper_text,outro_headline=excluded.outro_headline,outro_subtitle=excluded.outro_subtitle,outro_status_label=excluded.outro_status_label,hero_background_url=excluded.hero_background_url,countdown_frame_url=excluded.countdown_frame_url,waiting_pill_url=excluded.waiting_pill_url,button_frame_url=excluded.button_frame_url,is_active=excluded.is_active,updated_at=excluded.updated_at,updated_by=excluded.updated_by`, values);
   const result = await loadProductionConfig();
@@ -132,7 +132,7 @@ export async function saveCountdown(input: Record<string, unknown>, updatedBy: s
 
 export async function setCountdownActive(active: boolean, updatedBy: string): Promise<CountdownConfig | null> {
   await ensureLiveState();
-  await dbRun("UPDATE event_countdown_config SET is_active=?,updated_at=?,updated_by=? WHERE id=?", [active ? 1 : 0, new Date().toISOString(), updatedBy, "current_event"]);
+  await dbRun("UPDATE event_countdown_config SET is_active=?,updated_at=?,updated_by=? WHERE id=?", [dbBool(active), new Date().toISOString(), updatedBy, "current_event"]);
   return (await loadProductionConfig()).countdown;
 }
 
@@ -156,7 +156,7 @@ export async function saveGraphicPreset(input: Record<string, unknown>, updatedB
     : active && duration > 0
       ? new Date(Date.now() + duration * 1000).toISOString()
       : null;
-  await dbRun("INSERT INTO owner_graphics_presets(id,type,content_primary,content_secondary,is_active_on_stream,duration_seconds,expires_at,updated_by) VALUES(?,?,?,?,?,?,?,?)", [id, type, primary, typeof input.content_secondary === "string" ? input.content_secondary.trim() || null : null, active ? 1 : 0, duration, expiresAt, updatedBy]);
+  await dbRun("INSERT INTO owner_graphics_presets(id,type,content_primary,content_secondary,is_active_on_stream,duration_seconds,expires_at,updated_by) VALUES(?,?,?,?,?,?,?,?)", [id, type, primary, typeof input.content_secondary === "string" ? input.content_secondary.trim() || null : null, dbBool(active), duration, expiresAt, updatedBy]);
   const row = await dbGet<Record<string, unknown>>("SELECT * FROM owner_graphics_presets WHERE id=?", [id]);
   if (!row) throw new Error("Graphic preset was not saved.");
   return normalizePreset(row);

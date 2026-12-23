@@ -281,7 +281,7 @@ export default function GraphicsSuitePrepClient() {
           <StagePreview graphic={graphic} theme={theme} shape={shape} guides={guides} surfaceRef={surfaceRef} drag={drag} onCovering={setCovering} />
           <p className={styles.hint} data-warn={covering} role="status">{covering
             ? "This covers the face area. Pick a placement below, or a smaller size."
-            : shape === "tall" ? "How viewers see it on a phone. Phones place it for you, above the live chat." : place.positionAnchor === "FULLSCREEN" ? "This fills the whole picture." : "How viewers see it on a computer. Drag it to move it by hand."}</p>
+            : shape === "tall" ? "How viewers see it on a phone. On phones it always sits above the live chat." : place.positionAnchor === "FULLSCREEN" ? "This fills the whole picture." : "How viewers see it on a computer. Drag it to move it by hand."}</p>
         </section>
       </div>
 
@@ -305,8 +305,8 @@ export default function GraphicsSuitePrepClient() {
 
         {isPromptCard ? null : <Section title="Placement">
           {isVideo ? <p className={styles.hint}>A roll-in video fills the whole picture.</p> : <>
-            <Pills grid label="Where it goes" value={pills?.spot ?? null} options={SPOTS.map((spot) => ({ value: spot, label: SPOT_LABELS[spot], disabled: Boolean(info && !info.spots.includes(spot)) }))} onChange={(spot) => setSpot(spot, sizeForMove)} />
-            <Pills label="Size" value={pills?.size ?? null} options={SIZES.map((size) => ({ value: size, label: SIZE_LABELS[size] }))} onChange={(size) => setSpot(pills?.spot ?? info?.spots[0] ?? "bottom_left", size)} />
+            <Pills grid label="Where it goes" value={pills?.spot ?? null} options={SPOTS.filter((spot) => !info || info.spots.includes(spot)).map((spot) => ({ value: spot, label: SPOT_LABELS[spot] }))} onChange={(spot) => setSpot(spot, sizeForMove)} />
+            {!template && pills?.spot === "full" ? null : <Pills label="Size" value={pills?.size ?? null} options={SIZES.map((size) => ({ value: size, label: SIZE_LABELS[size] }))} onChange={(size) => setSpot(pills?.spot ?? info?.spots[0] ?? "bottom_left", size)} />}
             <p className={styles.hint}>{pills ? pills.spot === "full" ? "Fills the whole picture, camera included." : "Stays clear of the face area and the live chat." : "Placed by hand. Pick a placement to snap it back to a clear spot."}</p>
           </>}
           <details className={styles.more}>

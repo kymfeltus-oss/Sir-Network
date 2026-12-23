@@ -39,7 +39,7 @@
 .society li { display: flex; align-items: baseline; gap: 2cqw; padding: max(2px, .8cqw) 0; border-top: 1px solid rgb(212 175 55 / 25%); font-size: clamp(11px, 3.5cqw, 44px); line-height: 1.25; }
 .society li b { flex: 0 0 24cqw; color: var(--gold); font-weight: 800; }
 
-.handles { --size: clamp(11px, calc(100cqw * .017), 34px); display: flex; align-items: stretch; overflow: hidden; border: 1px solid rgb(212 175 55 / 55%); border-radius: 999px; background: rgb(9 9 11 / 95%); box-shadow: 0 8px 26px rgb(0 0 0 / 40%); }
+.handles { --size: clamp(11px, var(--text), 40px); display: flex; align-items: stretch; overflow: hidden; border: 1px solid rgb(212 175 55 / 55%); border-radius: 999px; background: rgb(9 9 11 / 95%); box-shadow: 0 8px 26px rgb(0 0 0 / 40%); }
 .handles b { display: grid; flex: none; place-items: center; padding: 0 1.4em; border-radius: 999px; background: linear-gradient(110deg, #b8902a, #f3dfa9 48%, #c79f38); color: #17120a; font-size: var(--size); font-weight: 800; white-space: nowrap; }
 .track { display: flex; flex: 1; align-items: center; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
 .track ul { display: flex; flex: none; justify-content: space-around; min-width: 100%; animation: scroll var(--seconds) linear infinite; }
@@ -49,6 +49,13 @@
 
 .slot[data-creator="slate"] { background: radial-gradient(ellipse at 50% 40%, #1b160a, #09090b 68%); }
 .slot[data-creator="slate"]::after { content: ""; position: absolute; inset: 3.2%; border: 1px solid rgb(212 175 55 / 45%); }
+/* Not full screen, a slate is a card like the others. */
+.slot[data-creator="slate"]:not([data-spot="full"]) { overflow: hidden; border: 1px solid rgb(212 175 55 / 55%); border-radius: 8px; box-shadow: 0 12px 34px rgb(0 0 0 / 45%); }
+.slot[data-creator="slate"]:not([data-spot="full"])::after { content: none; }
+.slot[data-creator="slate"]:not([data-spot="full"]) .slate { align-content: center; padding: max(8px, 3cqw); }
+.slot[data-creator="slate"]:not([data-spot="full"]) .mark { width: 20cqw; }
+.slot[data-creator="slate"]:not([data-spot="full"]) .headline { font-size: clamp(14px, 7.6cqw, 80px); line-height: 1.16; }
+.slot[data-creator="slate"]:not([data-spot="full"]) .below { margin-top: .4em !important; font-size: clamp(11px, 3.6cqw, 40px); }
 .backdrop { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .42; }
 .slate { position: relative; display: grid; justify-items: center; text-align: center; }
 .slate .mark { width: 32cqw; background: none; mix-blend-mode: screen; }
@@ -68,19 +75,28 @@
 /* Live viewers on a phone: always just above the chat, clear of the face; a bug goes to the right, over a card that is
    already there. The screen sets --graphics-bottom and -left. */
 @media (max-width: 700px), (max-height: 520px) {
-  .phone.slot[data-spot="bottom"] { top: auto; bottom: var(--graphics-bottom, 24px); left: var(--graphics-left, 10px); width: clamp(180px, calc(var(--w) * 1.55), 78%); max-width: min(330px, calc(100% - var(--graphics-left, 10px) - 10px)); min-height: 0; }
+  .phone.slot[data-spot="bottom"] { top: auto; bottom: var(--graphics-bottom, 24px); left: var(--graphics-left, 10px); width: clamp(150px, calc(var(--w) * var(--grow, 1.55)), 84%); max-width: min(330px, calc(100% - var(--graphics-left, 10px) - 10px)); min-height: 0; }
   .phone.slot[data-spot="top"] { --lift: 0px; top: auto; right: 10px; bottom: calc(var(--graphics-bottom, 24px) + var(--lift)); left: auto; width: clamp(120px, calc(var(--w) * 1.5), 44%); max-width: 200px; min-height: 0; }
-  .phone.slot[data-creator="handles"] { width: calc(100% - var(--graphics-left, 10px) - 10px); max-width: 620px; height: 32px; }
-  .phone .handles { --size: 12px; }
-  .phone.slot[data-spot="bottom"]:has(~ [data-layout-mode="ticker"]) { bottom: calc(var(--graphics-bottom, 24px) + 38px); }
-  :has(> [data-creator="handles"]) > .phone.slot[data-spot="top"] { --lift: 38px; }
+  .phone.slot[data-creator="topic"] { --grow: 1.3; }
+  .phone.slot[data-creator="handles"] { --grow: 1.22; height: clamp(26px, calc(var(--rows) * 4.6px), 36px); }
+  .phone.slot[data-creator="handles"][data-wide="true"] { width: calc(100% - var(--graphics-left, 10px) - 10px); max-width: 620px; }
+  .phone.slot[data-creator="handles"][data-spot="top"] { width: calc(var(--w) * 2); max-width: 300px; }
+  .phone .handles { --size: clamp(11px, calc(var(--rows) * 1.72px), 15px); }
+  .phone.slot[data-spot="bottom"]:has(~ [data-layout-mode="ticker"]:not([data-spot="top"])) { bottom: calc(var(--graphics-bottom, 24px) + 38px); }
+  :has(> [data-creator="handles"][data-spot="bottom"]) > .phone.slot[data-spot="top"] { --lift: 38px; }
   :has(> [data-creator][data-layout-mode="lower_third"]) > .phone.slot[data-spot="top"] { --lift: 116px; }
-  :has(> [data-creator="handles"]):has(> [data-creator][data-layout-mode="lower_third"]) > .phone.slot[data-spot="top"] { --lift: 154px; }
+  :has(> [data-creator="handles"][data-spot="bottom"]):has(> [data-creator][data-layout-mode="lower_third"]) > .phone.slot[data-spot="top"] { --lift: 154px; }
   /* Centred in the part of the picture above the chat. */
   .phone.slot[data-spot="full"] { box-sizing: border-box; padding-bottom: calc(var(--graphics-bottom, 0px) * .6); }
-  .phone.slot[data-spot="full"] .card { width: min(92%, 520px); }
-  .phone .headline { font-size: clamp(30px, 13cqw, 64px); }
-  .phone .below { font-size: clamp(14px, 4.6cqw, 22px); }
+  .phone.slot[data-spot="full"] .card { width: min(calc(var(--w) * var(--grow-full, 1.25)), 94%, 520px); }
+  .phone.slot[data-creator="slate"] { --grow-full: 1; }
+  .phone.slot[data-spot="full"] .headline { font-size: clamp(30px, 13cqw, 64px); }
+  .phone.slot[data-spot="full"] .below { font-size: clamp(14px, 4.6cqw, 22px); }
+}
+
+/* Upright phones have room to centre; on its side, a phone keeps the left half for the chat. */
+@media (max-width: 700px) and (min-height: 521px) {
+  .phone.slot[data-spot="bottom"][data-align="center"] { left: 50%; transform: translateX(-50%); }
 }
 
 @media (prefers-reduced-motion: reduce) {

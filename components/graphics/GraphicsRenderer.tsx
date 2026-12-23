@@ -8,6 +8,7 @@ import {
 import type { BroadcastMotion as Motion } from "@/lib/owner/broadcast-motion";
 import BroadcastMotion from "./BroadcastMotion";
 import CreatorGraphic from "./CreatorGraphic";
+import { findPlacement } from "@/lib/owner/creator-templates";
 import styles from "./GraphicsRenderer.module.css";
 
 type GraphicsRendererProps = {
@@ -86,6 +87,8 @@ function Graphic({
   onPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
   onPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
 }) {
+  // Phones set their own place and size; the studio's placement buttons still count there. Placed by hand, nothing changes.
+  const pills = findPlacement(null, graphic);
   const hasMedia = Boolean(graphic.mediaUrl);
   const graphicStyle = {
     ...graphicPlacementStyle(graphic),
@@ -102,6 +105,8 @@ function Graphic({
       data-graphic-id={graphic.id}
       data-layout-mode={graphic.layoutMode}
       data-builder-kind={graphic.builderKind}
+      data-pill-spot={pills?.spot}
+      data-pill-size={pills?.size}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

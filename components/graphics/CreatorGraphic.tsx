@@ -48,7 +48,10 @@ export default function CreatorGraphic({ graphic, template, phone, draggable, on
   const Body = BODIES[template];
   const full = graphic.positionAnchor === "FULLSCREEN";
   const spot = full ? "full" : graphic.positionAnchor.startsWith("TOP") ? "top" : "bottom";
-  const style = { zIndex: graphic.zIndex, "--x": `${graphic.xPercent}%`, "--y": `${graphic.yPercent}%`, "--w": `${graphic.widthPercent}%`, "--h": `${graphic.heightPercent}%` } as CSSProperties;
+  const centered = !full && template !== "handles" && Math.abs(graphic.xPercent + graphic.widthPercent / 2 - 50) < 1;
+  // A strip's words follow its height and not its length.
+  const text = 1.7 * (92 / graphic.widthPercent) * (graphic.heightPercent / 7);
+  const style = { "--text": `${text}cqw`, "--rows": graphic.heightPercent, zIndex: graphic.zIndex, "--x": `${graphic.xPercent}%`, "--y": `${graphic.yPercent}%`, "--w": `${graphic.widthPercent}%`, "--h": `${graphic.heightPercent}%` } as CSSProperties;
   const backdrop = template === "slate";
   return (
     <div
@@ -58,6 +61,8 @@ export default function CreatorGraphic({ graphic, template, phone, draggable, on
       data-layout-mode={graphic.layoutMode}
       data-creator={template}
       data-spot={spot}
+      data-align={centered ? "center" : undefined}
+      data-wide={template === "handles" && graphic.widthPercent > 80}
       data-bug={graphic.layoutMode === "corner_bug"}
       onPointerDown={full ? undefined : onPointerDown}
       onPointerMove={full ? undefined : onPointerMove}

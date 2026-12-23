@@ -42,11 +42,11 @@ export function splitPerks(text: string | null): string[] {
 }
 
 export const TEMPLATE_INFO: Record<CreatorTemplate, TemplateInfo> = {
-  nameplate: { label: "Host and Guest Nameplate", about: "Who is on camera, with the SIR. NETWORK crown.", kind: "LOWER_THIRD", primaryLabel: "Name", primaryMax: 40, primary: "Guest Name", secondaryLabel: "Title or @handle", secondaryMax: 60, secondary: "Title or @handle", spots: ["bottom_left", "bottom_center", "top_right"] },
+  nameplate: { label: "Host and Guest Nameplate", about: "Who is on camera, with the SIR. NETWORK crown.", kind: "LOWER_THIRD", primaryLabel: "Name", primaryMax: 40, primary: "Guest Name", secondaryLabel: "Title or @handle", secondaryMax: 60, secondary: "Title or @handle", spots: SPOTS },
   society: { label: "SIR Society Promo Card", about: "What Socialite, Premier and Founding members get.", kind: "LOWER_THIRD", primaryLabel: "Headline", primaryMax: 40, primary: "Join SIR Society", secondaryLabel: "Perks", secondaryMax: 60, secondary: joinPerks(SOCIETY_PERKS), spots: SPOTS },
   topic: { label: "Show Topic or Question", about: "The question or subject you are talking about.", kind: "LOWER_THIRD", primaryLabel: "Topic or question", primaryMax: 110, primary: "What would you do in this situation?", secondaryLabel: "Small label", secondaryMax: 30, secondary: "Tonight's question", spots: SPOTS },
-  handles: { label: "Social Handles and Ticker", about: "A strip that scrolls along the bottom.", kind: "TICKER", primaryLabel: "Lead word", primaryMax: 24, primary: "Follow", secondaryLabel: "Scrolling text", secondaryMax: 56, secondary: joinItems(["@sirwilliamnetwork", "New lives every week", "Join SIR Society"]), spots: ["bottom_center"] },
-  slate: { label: "Show Bumper Slate", about: "Starting Soon, Be Right Back or Thanks for Watching.", kind: "SLATE", primaryLabel: "Headline", primaryMax: 40, primary: "Starting Soon", secondaryLabel: "Line below", secondaryMax: 90, secondary: "The show begins in a few moments", spots: ["full"] },
+  handles: { label: "Social Handles and Ticker", about: "A strip that scrolls along the bottom.", kind: "TICKER", primaryLabel: "Lead word", primaryMax: 24, primary: "Follow", secondaryLabel: "Scrolling text", secondaryMax: 56, secondary: joinItems(["@sirwilliamnetwork", "New lives every week", "Join SIR Society"]), spots: ["bottom_center", "bottom_left", "top_right"] },
+  slate: { label: "Show Bumper Slate", about: "Starting Soon, Be Right Back or Thanks for Watching.", kind: "SLATE", primaryLabel: "Headline", primaryMax: 40, primary: "Starting Soon", secondaryLabel: "Line below", secondaryMax: 90, secondary: "The show begins in a few moments", spots: ["full", "bottom_left", "bottom_center", "top_right"] },
 };
 
 export const SLATES = [
@@ -60,11 +60,11 @@ export type Placement = { layoutMode: GraphicLayoutMode; positionAnchor: Graphic
 type Look = CreatorTemplate | "classic";
 /** Widths in percent of the picture: compact, standard, large. */
 const WIDTHS: Record<Look, { bottom: number[]; bug: number[]; full: number[] }> = {
-  nameplate: { bottom: [32, 42, 54], bug: [20, 24, 29], full: [] },
+  nameplate: { bottom: [32, 42, 54], bug: [20, 24, 29], full: [50, 62, 76] },
   society: { bottom: [40, 47, 54], bug: [20, 24, 29], full: [50, 62, 76] },
   topic: { bottom: [40, 52, 64], bug: [22, 26, 31], full: [56, 70, 84] },
-  handles: { bottom: [92, 92, 92], bug: [], full: [] },
-  slate: { bottom: [], bug: [], full: [64, 80, 96] },
+  handles: { bottom: [44, 56, 68], bug: [22, 26, 31], full: [] },
+  slate: { bottom: [34, 42, 50], bug: [20, 24, 29], full: [64, 80, 96] },
   classic: { bottom: [36, 54, 70], bug: [18, 24, 31], full: [100, 100, 100] },
 };
 const STRIP_HEIGHTS = [5, 7, 9];
@@ -81,7 +81,10 @@ export function placeGraphic(template: CreatorTemplate | null, spot: Spot, size:
   const step = SIZES.indexOf(size);
   if (template === "handles") {
     const heightPercent = STRIP_HEIGHTS[step];
-    return { layoutMode: "ticker", positionAnchor: "BOTTOM_LEFT", xPercent: EDGE, yPercent: STRIP_BOTTOM - heightPercent, widthPercent: 92, heightPercent, zIndex: 20 };
+    const top = spot === "top_right";
+    // Centred, the strip runs from edge to edge.
+    const widthPercent = top ? WIDTHS.handles.bug[step] : spot === "bottom_left" ? WIDTHS.handles.bottom[step] : 100 - 2 * EDGE;
+    return { layoutMode: "ticker", positionAnchor: top ? "TOP_RIGHT" : "BOTTOM_LEFT", xPercent: top ? 100 - EDGE - widthPercent : EDGE, yPercent: top ? BUG_TOP : STRIP_BOTTOM - heightPercent, widthPercent, heightPercent, zIndex: 20 };
   }
   if (spot === "full") {
     // A full template covers every other graphic, but not a Show Motion countdown (30).

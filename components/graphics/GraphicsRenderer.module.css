@@ -338,4 +338,23 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
+
+  .phoneCompact .graphic[data-pill-size="compact"]:not(.fullscreen) .copy strong {
+    font-size: 12px;
+  }
+
+  .phoneCompact .graphic[data-pill-size="large"]:not(.fullscreen) .copy strong {
+    font-size: 18px;
+  }
+
+  .phoneCompact .graphic[data-pill-size="large"]:not(.fullscreen) .copy span {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 700px) and (min-height: 521px) {
+  .phoneCompact .lowerThird[data-pill-spot="bottom_center"] {
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+  }
 }

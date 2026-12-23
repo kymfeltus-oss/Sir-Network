@@ -30,6 +30,8 @@ export function useVirtualBackground(options: Options) {
   const settingsRef = useRef<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
   const customImageRef = useRef<Blob | null>(null);
   const restoredRef = useRef<Promise<void> | null>(null);
+  /** Choices made while the saved ones are still being read, which would otherwise undo them. Null from then on. */
+  const earlyChangesRef = useRef<Partial<VirtualBackgroundSettings> | null>({});
   const cameraOpenRef = useRef(false);
   const failedRef = useRef(false);
   const restartedAtRef = useRef(-RESTART_GAP_MS);
@@ -43,10 +45,15 @@ export function useVirtualBackground(options: Options) {
   const restore = useCallback(() => {
     restoredRef.current ??= (async () => {
       const saved = loadSettings();
-      const image = await loadCustomImage();
+      const stored = await loadCustomImage();
+      const image = customImageRef.current ?? stored;
       customImageRef.current = image;
+      const chosen = { ...saved, ...earlyChangesRef.current };
+      const changedEarly = Object.keys(earlyChangesRef.current ?? {}).length > 0;
+      earlyChangesRef.current = null;
       // The browser may have cleared the picture but kept the choice.
-      settingsRef.current = saved.mode === "custom" && !image ? { ...saved, mode: DEFAULT_SETTINGS.mode } : saved;
+      settingsRef.current = chosen.mode === "custom" && !image ? { ...chosen, mode: DEFAULT_SETTINGS.mode } : chosen;
+      if (changedEarly) saveSettings(settingsRef.current);
       setCustomImage(image);
       setSettings(settingsRef.current);
     })();
@@ -134,7 +141,7 @@ export function useVirtualBackground(options: Options) {
         // The engine may have failed, or the camera closed, while the track was being handed over.
         if (engineRef.current !== engine) return;
         setState("on");
-        optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode });
+        optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode, layout: settingsRef.current.layout });
       } catch (error) {
         fail(error);
       }
@@ -149,15 +156,18 @@ export function useVirtualBackground(options: Options) {
   useEffect(() => { engineRef.current?.update({ mirrorPreview }); }, [mirrorPreview]);
 
   const update = useCallback((changes: Partial<VirtualBackgroundSettings>) => {
-    const modeChanged = changes.mode !== undefined && changes.mode !== settingsRef.current.mode;
+    const { mode, layout } = settingsRef.current;
+    const modeChanged = (changes.mode ?? mode) !== mode || (changes.layout ?? layout) !== layout;
+    if (earlyChangesRef.current) Object.assign(earlyChangesRef.current, changes);
     settingsRef.current = { ...settingsRef.current, ...changes };
     setSettings(settingsRef.current);
-    saveSettings(settingsRef.current);
+    // Before the saved choices are read, saving would replace them with the defaults; restore() saves these instead.
+    if (!earlyChangesRef.current) saveSettings(settingsRef.current);
     if (modeChanged) {
       failedRef.current = false;
       setNotice(null);
     }
-    // Slider moves reach a running engine at once; only a mode change can start or stop it.
+    // Slider moves reach a running engine at once; only another mode or layout can start or stop it.
     if (!modeChanged && engineRef.current) engineRef.current.update({ settings: settingsRef.current });
     else if (modeChanged) void sync();
   }, [sync]);

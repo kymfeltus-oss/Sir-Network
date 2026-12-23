@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, CameraOff, Video } from "lucide-react";
 import { errorName, requestCameraStream } from "@/app/owner/publish/camera/capture";
-import { placeBackground } from "@/app/owner/publish/camera/virtualBackground/compositor";
-import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
+import { cameraWindow, placeBackground } from "@/app/owner/publish/camera/virtualBackground/compositor";
+import { isFramed, studioPictures, usesPicture, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import VirtualBackgroundPanel, { AlignmentGuide } from "./VirtualBackgroundPanel";
 import styles from "./OwnerBackground.module.css";
@@ -53,7 +53,8 @@ function PicturePreview({ settings, customImage, frame }: { settings: VirtualBac
 
   useEffect(() => {
     const context = canvasRef.current?.getContext("2d");
-    if (!context || !picture) return;
+    // A picture that was just closed for the next one has no width, and cannot be drawn.
+    if (!context || !picture?.width) return;
     const view = placeBackground(frame, picture, { offsetX: settings.offsetX, offsetY: settings.offsetY, zoom: settings.zoom });
     context.drawImage(
       picture,
@@ -63,7 +64,17 @@ function PicturePreview({ settings, customImage, frame }: { settings: VirtualBac
       view.height * picture.height,
       0, 0, frame.width, frame.height,
     );
-  }, [frame, picture, settings.offsetX, settings.offsetY, settings.zoom]);
+    if (!isFramed(settings)) return;
+    // Where the camera will be, once it is on.
+    const { x, y, width, height, radius, border } = cameraWindow(frame, settings.frameSize);
+    context.beginPath();
+    context.roundRect(x + border / 2, y + border / 2, width - border, height - border, radius - border / 2);
+    context.fillStyle = "#15151a";
+    context.fill();
+    context.lineWidth = border;
+    context.strokeStyle = "#f5f5f5";
+    context.stroke();
+  }, [frame, picture, settings]);
 
   return <canvas ref={canvasRef} className={styles.layer} width={frame.width} height={frame.height} aria-hidden="true" />;
 }
@@ -150,7 +161,7 @@ export default function OwnerBackgroundClient() {
                 />
                 <canvas ref={previewRef} className={`${styles.layer} ${styles.camera}`} style={{ visibility: composited ? "visible" : "hidden" }} aria-hidden="true" />
                 {camera !== "on" && hasPicture ? <PicturePreview settings={settings} customImage={background.customImage} frame={frame} /> : null}
-                {hasPicture && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide upright={frame.height > frame.width} guideOffset={settings.guideOffset} guideScale={settings.guideScale} /> : null}
+                {hasPicture && !isFramed(settings) && settings.guide && (camera !== "on" || composited) ? <AlignmentGuide upright={frame.height > frame.width} guideOffset={settings.guideOffset} guideScale={settings.guideScale} /> : null}
                 {camera === "on" ? null : (
                   <div className={styles.prompt}>
                     <button type="button" className={styles.primary} onClick={() => void startCamera()} disabled={camera === "starting"} aria-busy={camera === "starting"}>
@@ -160,7 +171,7 @@ export default function OwnerBackgroundClient() {
                 )}
               </div>
               <div className={styles.stageFooter}>
-                <p role="status">{error ?? (camera === "on" ? "You see yourself mirrored. Viewers see you the right way round." : "Turn on the camera to see yourself in front of the background.")}</p>
+                <p role="status">{error ?? (camera === "on" ? "You see yourself mirrored. Viewers see you the right way round." : isFramed(settings) ? "Turn on the camera to see yourself in the frame." : "Turn on the camera to see yourself in front of the background.")}</p>
                 {camera === "on" ? <button type="button" className={styles.secondary} onClick={stopCamera}><CameraOff size={16} aria-hidden="true" />Turn off camera</button> : null}
               </div>
             </section>

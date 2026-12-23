@@ -1025,36 +1025,42 @@ async function applyPostgresSchema() {
  * Added after the live database was created. ensureDatabaseSchema skips the full schema there, so these are checked and
  * applied by themselves. They carry no foreign keys: the app may not own the accounts table, and needs no lock on it.
  */
-const postgresLiveAdditions = [
-  'ALTER TABLE live_stream_state ADD COLUMN IF NOT EXISTS publisher_user_id BIGINT',
+const postgresLiveColumn = 'ALTER TABLE live_stream_state ADD COLUMN IF NOT EXISTS publisher_user_id BIGINT';
+const postgresLivePeers = [
   'CREATE TABLE IF NOT EXISTS live_signal_peers(channel TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,identity_key TEXT NOT NULL,last_seen BIGINT NOT NULL,revoked_at BIGINT,PRIMARY KEY(channel,viewer_id))',
   'CREATE INDEX IF NOT EXISTS live_signal_peers_channel_seen ON live_signal_peers(channel,last_seen)'
 ];
 const LIVE_ADDITIONS_RETRY_MS = 30_000;
 let liveAdditionsRetryAt = 0;
+let liveAdditionsReported = false;
 
-async function postgresLiveAdditionsPresent(executor: SqlExecutor) {
-  return await postgresColumnExists(executor, 'live_stream_state', 'publisher_user_id')
-    && await postgresRelationExists(executor, 'live_signal_peers');
+/** Only what is missing, so a database that already has the column is never asked to alter the table. */
+async function missingPostgresLiveAdditions(executor: SqlExecutor) {
+  const hasColumn = await postgresColumnExists(executor, 'live_stream_state', 'publisher_user_id');
+  const hasPeers = await postgresRelationExists(executor, 'live_signal_peers');
+  return [...(hasColumn ? [] : [postgresLiveColumn]), ...(hasPeers ? [] : postgresLivePeers)];
 }
 
-/** A failure is logged and tried again later. It never throws, so pages that do not need these keep working. */
+/** A failure is logged once and tried again later. It never throws, so pages that do not need these keep working. */
 async function ensurePostgresLiveAdditions() {
   if (Date.now() < liveAdditionsRetryAt) return false;
   try {
-    if (await postgresLiveAdditionsPresent(getPostgres())) return true;
+    if ((await missingPostgresLiveAdditions(getPostgres())).length === 0) return true;
     await getPostgres().begin(async transaction => {
       const tx = transaction as unknown as SqlExecutor;
       await tx.unsafe("SET LOCAL lock_timeout = '5s'");
       await tx.unsafe("SELECT pg_advisory_xact_lock(hashtext('sir_network_runtime_schema'))");
       // Another instance may have added them while this one waited for the lock.
-      if (await postgresLiveAdditionsPresent(tx)) return;
-      for (const statement of postgresLiveAdditions) await tx.unsafe(statement);
+      for (const statement of await missingPostgresLiveAdditions(tx)) await tx.unsafe(statement);
     });
     return true;
   } catch (error) {
     liveAdditionsRetryAt = Date.now() + LIVE_ADDITIONS_RETRY_MS;
-    console.error('[database] Live additions could not be applied:', error instanceof Error ? error.message : error);
+    if (!liveAdditionsReported) {
+      liveAdditionsReported = true;
+      const hint = isPostgresOwnershipError(error) ? ' Run "npm run db:live" once to add them.' : '';
+      console.error(`[database] Live additions could not be applied: ${error instanceof Error ? error.message : error}.${hint}`);
+    }
     return false;
   }
 }

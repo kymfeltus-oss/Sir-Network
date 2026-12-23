@@ -1,0 +1,45 @@
+// Adds the live column and table that a database created before the Society gate is missing. Safe to run again.
+// Run it as a role that owns live_stream_state, or one that administers the owning role (Neon's neondb_owner): then the
+// owning role is borrowed for this one transaction and handed back at the end of it.
+import postgres from 'postgres';
+
+const url = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
+const missing = async sql => (await sql`
+  SELECT to_regclass('public.live_stream_state') IS NULL AS no_state,
+    NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.live_stream_state') AND attname = 'publisher_user_id' AND NOT attisdropped) AS column_missing,
+    to_regclass('public.live_signal_peers') IS NULL AS table_missing`)[0];
+
+if (!url) {
+  console.error('BLOCKED: DATABASE_URL is not configured; nothing was changed.');
+  process.exitCode = 2;
+} else {
+  const sql = postgres(url, { max: 1, connect_timeout: 15, onnotice: () => {} });
+  try {
+    const before = await missing(sql);
+    if (before.no_state) throw new Error('live_stream_state does not exist here. Run npm run db:migrate first.');
+    if (!before.column_missing && !before.table_missing) {
+      console.log('PASS: the live additions are already there; nothing changed.');
+    } else {
+      await sql.begin(async tx => {
+        await tx`SET LOCAL lock_timeout = '10s'`;
+        const [role] = await tx`
+          SELECT current_user AS me, r.rolname AS owner, r.rolname = current_user AS is_owner, pg_has_role(current_user, r.oid, 'SET') AS can_set
+          FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid = 'public.live_stream_state'::regclass`;
+        const borrow = !role.is_owner && !role.can_set;
+        if (borrow) await tx`GRANT ${tx(role.owner)} TO ${tx(role.me)} WITH INHERIT FALSE, SET TRUE`;
+        if (!role.is_owner) await tx`SET LOCAL ROLE ${tx(role.owner)}`;
+        await tx`ALTER TABLE public.live_stream_state ADD COLUMN IF NOT EXISTS publisher_user_id BIGINT`;
+        await tx`CREATE TABLE IF NOT EXISTS public.live_signal_peers(channel TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,identity_key TEXT NOT NULL,last_seen BIGINT NOT NULL,revoked_at BIGINT,PRIMARY KEY(channel,viewer_id))`;
+        await tx`CREATE INDEX IF NOT EXISTS live_signal_peers_channel_seen ON public.live_signal_peers(channel,last_seen)`;
+        if (!role.is_owner) await tx`RESET ROLE`;
+        if (borrow) await tx`REVOKE ${tx(role.owner)} FROM ${tx(role.me)}`;
+      });
+      const after = await missing(sql);
+      if (after.column_missing || after.table_missing) throw new Error('The additions are still missing.');
+      console.log('PASS: the live additions were applied.');
+    }
+  } catch (error) {
+    console.error('FAILED, nothing was changed:', error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  } finally { await sql.end({ timeout: 5 }); }
+}

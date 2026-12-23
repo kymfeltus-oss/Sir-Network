@@ -17,7 +17,8 @@
     "test:youtube": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-youtube-thumbnails.mjs",
     "db:migrate": "node scripts/migrate-postgres.mjs",
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs",
-    "db:society": "node scripts/migrate-society.mjs"
+    "db:society": "node scripts/migrate-society.mjs",
+    "db:live": "node --env-file-if-exists=.env.local scripts/migrate-live-additions.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.5.0",

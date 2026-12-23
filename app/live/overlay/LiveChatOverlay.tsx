@@ -34,12 +34,20 @@ type LiveChatOverlayProps = {
   above?: ReactNode;
   limit?: number;
   className?: string;
+  /** `panel`: fills the space it is given instead of floating over the video, with authors' initials. */
+  variant?: 'overlay' | 'panel';
+  /** Shown at the top of the panel. */
+  header?: ReactNode;
+  /** Buttons beside the composer. */
+  actions?: ReactNode;
 };
 
-/* The bottom-left live chat shared by the viewer room, Streamer POV and the host camera screen. It has no position of
-   its own: each screen places it with `className`. */
-export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, notice, accessory, above, limit = 8, className = '' }: LiveChatOverlayProps) {
+/* The live chat shared by the viewer room (as a panel), Streamer POV and the host camera screen (over the video). It has
+   no position of its own: each screen places it with `className`. */
+export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, notice, accessory, above, limit = 8, className = '', variant = 'overlay', header, actions }: LiveChatOverlayProps) {
   const listRef = useRef<HTMLDivElement>(null);
+  const started = useRef(false);
+  const panel = variant === 'panel';
   const pinnedKey = pinned ? String(pinned.id) : '';
   const visible = lines.filter(line => !pinnedKey || String(line.id) !== pinnedKey).slice(-limit);
   const lastKey = visible.at(-1)?.id;
@@ -47,27 +55,36 @@ export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, not
   // Follow new lines unless the viewer has scrolled up to read older ones.
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    if (!list || lastKey === undefined) return;
+    // The panel holds a longer history: it opens at the newest line.
+    if (panel && !started.current) list.scrollTop = list.scrollHeight;
+    started.current = true;
     if (list.scrollHeight - list.scrollTop - list.clientHeight < 60) list.scrollTop = list.scrollHeight;
-  }, [lastKey]);
+  }, [lastKey, panel]);
 
-  return <section className={`${styles.chat} ${liveFont.variable} ${className}`} aria-label="Live chat">
-    {above}
+  return <section className={`${styles.chat} ${panel ? styles.panel : ''} ${liveFont.variable} ${className}`} aria-label="Live chat">
+    {header}
+    {panel ? null : above}
     {pinned ? <div className={styles.pinned} role="note" aria-label="Pinned comment"><Pin size={13} aria-hidden="true" /><span><b>@{pinned.author}</b>{pinned.text}</span></div> : null}
     <div className={styles.list} ref={listRef} aria-live="polite">
       {visible.map(line => <div className={`${styles.line} ${line.kind === 'gift' ? styles.gift : line.kind === 'event' ? styles.event : ''}`} key={line.id}>
+        {panel ? <i className={styles.initial} aria-hidden="true">{line.author.slice(0, 1).toUpperCase()}</i> : null}
         {onAuthor && line.kind !== 'event'
           ? <button className={styles.author} type="button" onClick={() => onAuthor(line.author)} aria-label={`Open ${line.author}'s profile`}>@{line.author}</button>
           : <strong className={styles.author}>{line.kind === 'gift' ? <img className={styles.giftMark} src={GENERIC_GIFT_ART} alt="" /> : line.kind === 'event' ? '' : '@'}{line.author}</strong>}
         <span>{line.text}</span>
       </div>)}
     </div>
+    {panel ? above : null}
     {notice}
+    <div className={styles.bar}>
     <form className={styles.composer} onSubmit={composer.onSubmit}>
       <input ref={composer.inputRef} value={composer.value} onChange={event => composer.onChange(event.target.value)} maxLength={500} disabled={composer.disabled} placeholder={composer.placeholder} aria-label={composer.label} enterKeyHint="send" />
       {accessory}
       <button className={styles.send} type="submit" disabled={!composer.value.trim() || composer.disabled || composer.sending} aria-label="Send chat message"><Send size={17} aria-hidden="true" /></button>
     </form>
+    {actions}
+    </div>
   </section>;
 }
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { canProduce, useSirSession } from "../_sir/session";
+import { SiteHeader, SiteNav, type SiteBrandLogo } from "../_sir/SiteShell";
 import styles from "./LiveRoom.module.css";
 import frameStyles from "./StreamFrame.module.css";
 import CatalogVideoPlayer from "./CatalogVideoPlayer";
@@ -32,6 +33,8 @@ async function errorInfo(response: Response, message: string) {
   return { message: body.error || body.detail || `${message} (${response.status}).`, code: body.code, minTierRank: body.minTierRank };
 }
 
+const BRAND_LOGO: SiteBrandLogo = { src: "/assets/sir-network-gold-crown-logo.webp", width: 1536, height: 1024 };
+
 /* After a failed status or source lookup, try again soon instead of waiting for the next 30-second refresh. */
 const LOAD_RETRY_MS = 5_000;
 
@@ -56,6 +59,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const searchParams = useSearchParams();
   const heroStageRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLElement>(null);
+  const pictureRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<LiveState | null>(null);
   const [locked, setLocked] = useState<{ minTierRank: number } | null>(null);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
@@ -286,7 +290,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   if (locked) return <SocietyLiveGateScreen minTierRank={locked.minTierRank} />;
   if (streamerPovOpen) return <StreamerPov live={live} playbackUrl={playbackUrl} cameraChannel={cameraChannel} viewerCount={viewerCount} graphics={graphics} graphicsTheme={graphicsTheme} onExit={() => router.replace("/live")} />;
 
-  // Live players fill the stage edge to edge (immersive); the HUD is a sibling layer, not a child of the player.
+  // Live players fill the video's frame edge to edge (immersive); the badges are a sibling layer, not a child of the player.
   const hostPlayer = live && cameraChannel
     ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onChannelUnavailable={load} onHealthChange={setHostHealth} />
     : live && playbackUrl ? <HlsViewer url={playbackUrl} framed={false} immersive onHealthChange={setHostHealth} /> : null;
@@ -295,27 +299,30 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
   const guestChannel = guest?.mediaChannel ?? null;
   const graphicsNotice = graphics.length ? <GraphicsRenderer graphics={graphics} theme={graphicsTheme} /> : null;
 
-  /* Live: the stage is the whole viewport (100vw x 100dvh, video cover) with the HUD over it; no header row, footer
-     or scrolling page. */
+  /* Live: one screen between the site header and navigation, the video on top and the goal and chat below it. */
   if (live) {
     const livePlayer = hostPlayer && guestChannel
       ? <GuestStage className={styles.liveGuestStage} host={hostPlayer} guest={<DirectCameraViewer channel={guestChannel} framed={false} immersive onChannelUnavailable={() => setGuest(null)} />} guestStatus={guest?.status} guestLabel={guest?.displayName || "Guest"} />
       : hostPlayer;
-    const stageShape = hostPlayer && guestChannel ? "split" : orientation;
-    return <main className={styles.liveStage} ref={stageRef} id="main" aria-labelledby="live-title" data-orientation={stageShape}>
-      <div className={frameStyles.canvas} id="live-stage" data-orientation={stageShape}>
+    const split = Boolean(hostPlayer && guestChannel);
+    // One stream is always shown whole, over a blurred copy of itself where its shape leaves space.
+    const video = <>
+      <div className={frameStyles.canvas} ref={pictureRef} data-orientation={split ? "split" : "landscape"}>
         <StreamBackdrop containerRef={stageRef} className={frameStyles.backdrop} />
         <div className={`${styles.liveVideo} ${frameStyles.video}`}>
           {livePlayer ?? <div className={styles.liveWaiting} role="status"><strong>{loadError ? "Live video unavailable" : "Connecting to the live video…"}</strong>{loadError ? <span>{loadError}</span> : null}</div>}
         </div>
-        <div className={styles.liveShade} aria-hidden="true" />
       </div>
       {graphicsNotice}
       {livePlayer && loadError ? <div className={styles.liveError} role="status">{loadError}</div> : null}
-      <div className={styles.liveHud}>
-        <LiveOverlay feedState={feedState} stageRef={stageRef} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} onExit={() => router.push("/live")} checkoutReturn={checkoutReturn} />
-      </div>
-    </main>;
+    </>;
+    return <div className={styles.liveRoom}>
+      <SiteHeader session={session} returnTo="/live/stream" brandLogo={BRAND_LOGO} accountInMenu />
+      <main className={styles.liveMain} id="main" tabIndex={-1} aria-labelledby="live-title">
+        <LiveOverlay feedState={feedState} stageRef={stageRef} pictureRef={pictureRef} video={video} shape={split ? "split" : orientation} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} checkoutReturn={checkoutReturn} />
+      </main>
+      <SiteNav active="live" session={session} returnTo="/live/stream" />
+    </div>;
   }
 
   if (!replayRequested) {

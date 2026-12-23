@@ -46,11 +46,12 @@ type LiveGiftDrawerProps = {
   gifts: LiveGiftItem[];
   totals?: { coins: number; gifts: number };
   send?: GiftSendOptions;
+  className?: string;
 };
 
 /* The gift drawer shared by the viewer room (sending gifts) and the creator screens, Streamer POV and the camera
    publisher (what came in: totals, top supporters, recent gifts). */
-export default function LiveGiftDrawer({ id, onClose, supporters, gifts, totals, send }: LiveGiftDrawerProps) {
+export default function LiveGiftDrawer({ id, onClose, supporters, gifts, totals, send, className = '' }: LiveGiftDrawerProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -58,7 +59,7 @@ export default function LiveGiftDrawer({ id, onClose, supporters, gifts, totals,
   }, [onClose]);
 
   const title = send ? 'Send a gift' : 'Gifts received';
-  return <section className={styles.drawer} id={id} aria-label={title}>
+  return <section className={`${styles.drawer} ${className}`} id={id} aria-label={title}>
     <div className={styles.header}>
       <strong>{title}</strong>
       <div className={styles.headerActions}>

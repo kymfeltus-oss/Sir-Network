@@ -44,3 +44,6 @@ CREATE TABLE IF NOT EXISTS content_views_daily(kind TEXT NOT NULL,day INTEGER NO
 
 -- "Notify Me When Live" signups (lib/live/alerts.ts creates this on first use).
 CREATE TABLE IF NOT EXISTS live_alert_signups(contact TEXT PRIMARY KEY,channel TEXT NOT NULL CHECK(channel IN ('email','phone')),user_id BIGINT,created BIGINT NOT NULL);
+
+-- Live Gift Goal and like counter (lib/live/goal-store.ts).
+ALTER TABLE live_sessions ADD COLUMN IF NOT EXISTS goal_title TEXT,ADD COLUMN IF NOT EXISTS goal_target_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS goal_current_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS top_gifter_name TEXT,ADD COLUMN IF NOT EXISTS top_gifter_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS latest_gifter_name TEXT,ADD COLUMN IF NOT EXISTS latest_gift_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS like_count BIGINT NOT NULL DEFAULT 0;

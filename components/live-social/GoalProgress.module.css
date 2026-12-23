@@ -1,0 +1,12 @@
+.progress { min-width: 0; }
+.track { height: 13px; overflow: hidden; border: 1px solid rgb(255 255 255 / 34%); border-radius: 999px; background: #1b1c20; }
+.track span { display: block; height: 100%; border-radius: 999px; background: var(--lime); transition: width .7s cubic-bezier(.2, .8, .3, 1); }
+.marks { position: relative; height: 24px; }
+.marks span { position: absolute; top: 3px; padding-top: 8px; color: #d6d6da; font-size: 11px; line-height: 13px; transform: translateX(-50%); }
+.marks span::before { content: ''; position: absolute; top: 0; left: 50%; width: 2px; height: 7px; background: rgb(255 255 255 / 70%); }
+/* The last mark sits at the bar's end: its label is right-aligned so it stays inside. */
+.marks span:last-child { transform: translateX(-100%); }
+.marks span:last-child::before { right: 1px; left: auto; }
+.marks span[data-reached='true'] { color: var(--lime); font-weight: 700; }
+.marks span[data-reached='true']::before { background: var(--lime); }
+@media (prefers-reduced-motion: reduce) { .track span { transition: none; } }

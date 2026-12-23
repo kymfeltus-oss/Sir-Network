@@ -611,11 +611,23 @@ CREATE INDEX IF NOT EXISTS live_catalog_videos_public_order ON live_catalog_vide
     'ALTER TABLE live_catalog_videos ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE live_catalog_videos ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE live_catalog_videos ADD COLUMN published_at INTEGER NOT NULL DEFAULT 0',
+    // The gift goal, gifter spotlight and like counter (lib/live/goal-store.ts).
+    'ALTER TABLE live_sessions ADD COLUMN goal_title TEXT',
+    'ALTER TABLE live_sessions ADD COLUMN goal_target_cents INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE live_sessions ADD COLUMN goal_current_cents INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE live_sessions ADD COLUMN top_gifter_name TEXT',
+    'ALTER TABLE live_sessions ADD COLUMN top_gifter_cents INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE live_sessions ADD COLUMN latest_gifter_name TEXT',
+    'ALTER TABLE live_sessions ADD COLUMN latest_gift_cents INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE live_sessions ADD COLUMN like_count INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
   database.exec("UPDATE live_catalog_videos SET source_type=CASE WHEN mux_playback_id<>'' THEN 'mux' WHEN playback_url LIKE '%.m3u8%' THEN 'hls' ELSE source_type END, is_featured=featured, is_active=CASE WHEN status='active' AND archived=0 THEN 1 ELSE 0 END, published_at=CASE WHEN published_at>0 THEN published_at ELSE created_at END");
 }
+
+/** The gift goal, gifter spotlight and like counter (lib/live/goal-store.ts). One statement, so all of it is there or none. */
+const postgresLiveGoal = 'ALTER TABLE live_sessions ADD COLUMN IF NOT EXISTS goal_title TEXT,ADD COLUMN IF NOT EXISTS goal_target_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS goal_current_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS top_gifter_name TEXT,ADD COLUMN IF NOT EXISTS top_gifter_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS latest_gifter_name TEXT,ADD COLUMN IF NOT EXISTS latest_gift_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS like_count BIGINT NOT NULL DEFAULT 0';
 
 const livePlatformPostgresSchema = `
 CREATE TABLE IF NOT EXISTS live_sessions(
@@ -708,6 +720,7 @@ ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT N
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_by BIGINT;
 ALTER TABLE sir_live_chat_messages ADD COLUMN IF NOT EXISTS moderated_at BIGINT;
 CREATE INDEX IF NOT EXISTS sir_live_chat_messages_session ON sir_live_chat_messages(session_id,created);
+${postgresLiveGoal};
 `;
 
 type SqlExecutor = {
@@ -1038,7 +1051,8 @@ let liveAdditionsReported = false;
 async function missingPostgresLiveAdditions(executor: SqlExecutor) {
   const hasColumn = await postgresColumnExists(executor, 'live_stream_state', 'publisher_user_id');
   const hasPeers = await postgresRelationExists(executor, 'live_signal_peers');
-  return [...(hasColumn ? [] : [postgresLiveColumn]), ...(hasPeers ? [] : postgresLivePeers)];
+  const hasGoal = !(await postgresRelationExists(executor, 'live_sessions')) || await postgresColumnExists(executor, 'live_sessions', 'like_count');
+  return [...(hasColumn ? [] : [postgresLiveColumn]), ...(hasPeers ? [] : postgresLivePeers), ...(hasGoal ? [] : [postgresLiveGoal])];
 }
 
 /** A failure is logged once and tried again later. It never throws, so pages that do not need these keep working. */

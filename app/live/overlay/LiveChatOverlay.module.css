@@ -39,3 +39,18 @@ button.author:hover, button.author:focus-visible { outline: none; text-decoratio
 @media (pointer: coarse) {
   .composer input { font-size: 16px; }
 }
+
+/* The composer and any buttons beside it; without buttons the composer has the whole row, as before. */
+.bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar .composer { flex: 1; min-width: 0; }
+
+/* The panel under the video in the viewer room: plain rows on black, filling the height left over. */
+.panel { display: flex; flex-direction: column; }
+.panel .list { flex: 1; align-content: start; gap: 2px; min-height: 0; height: auto; -webkit-mask-image: none; mask-image: none; }
+.panel .line { padding: 4px 0; border-radius: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; font-size: 14px; text-shadow: none; }
+.panel .author { color: #fff; font-size: 14px; font-weight: 700; }
+.initial { display: grid; flex: none; place-items: center; align-self: flex-start; width: 26px; height: 26px; margin-right: 3px; border: 1px solid rgb(212 175 55 / 55%); border-radius: 50%; background: #1d180b; color: #f3e3b0; font-size: 12px; font-style: normal; font-weight: 700; line-height: 1; }
+.panel .pinned { flex: none; }
+.panel .composer { min-height: 46px; background: #0f0f11; box-shadow: none; }
+.panel .send:disabled { display: none; }
+.panel .composer input { padding-inline: 8px 0; text-overflow: ellipsis; }

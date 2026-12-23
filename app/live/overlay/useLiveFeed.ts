@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { EMPTY_LIVE_GAME, normalizeLiveGame, type LiveGame } from '../../../lib/live/goal';
 
 export type LiveChatItem = {
   id: number;
@@ -52,6 +53,7 @@ export type LiveFeed = {
   supporters: Supporter[];
   totals: { coins: number; gifts: number; supporters: number };
   viewerCount: number;
+  game: LiveGame;
   serverTime: number;
 };
 
@@ -73,6 +75,7 @@ const EMPTY_FEED: LiveFeed = {
   supporters: [],
   totals: { coins: 0, gifts: 0, supporters: 0 },
   viewerCount: 0,
+  game: EMPTY_LIVE_GAME,
   serverTime: 0,
 };
 
@@ -181,6 +184,7 @@ function normalizeFeed(body: Record<string, unknown>): LiveFeed {
     supporters,
     totals: { coins: numberValue(totals.coins), gifts: numberValue(totals.gifts), supporters: numberValue(totals.supporters) },
     viewerCount: Math.max(0, numberValue(body.viewerCount)),
+    game: normalizeLiveGame(body.game),
     serverTime: numberValue(body.serverTime ?? body.fetchedAt, Date.now()),
   };
 }

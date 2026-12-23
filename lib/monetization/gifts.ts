@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/http";
 import { type UserRow } from "@/lib/auth";
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from "@/lib/db";
+import { countGiftTowardGoal } from "@/lib/live/goal-store";
 import { getActiveLiveSession, publishLiveEvent } from "@/lib/live/session";
 import { broadcastIdForSession as getBroadcastIdForSession } from "./broadcasts";
 import { giftArtFields } from "./giftArt";
@@ -203,6 +204,7 @@ export async function sendLiveGift(user: UserRow, input: Record<string, unknown>
   });
 
   if (!result.duplicate) {
+    await countGiftTowardGoal(session.id, Number(broadcast.id), { senderId: Number(user.id), sender: result.event.sender, coinsTotal: result.event.coinsTotal });
     await publishLiveEvent(session.id, "live.gift.created", user.id, null, {
       giftId: result.event.giftId,
       giftName: result.event.giftName,

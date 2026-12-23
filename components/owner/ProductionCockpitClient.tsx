@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -943,7 +943,8 @@ function InfrastructureFooter({ synced }: { synced: boolean }) {
   );
 }
 
-export default function ProductionCockpitClient() {
+/* `lead` is shown above the production deck, beside the side menu. */
+export default function ProductionCockpitClient({ lead }: { lead?: ReactNode }) {
   const [presets, setPresets] = useState<OwnerGraphicsPreset[]>([]);
   const [graphicsTheme, setGraphicsTheme] = useState<OwnerGraphicsTheme | null>(null);
   const [runtimeTimers, setRuntimeTimers] = useState<Record<string, RuntimeTimer>>({});
@@ -1348,6 +1349,7 @@ export default function ProductionCockpitClient() {
         <OwnerProductionSideMenu active="cockpit" />
 
         <div className="flex min-w-0 flex-col gap-2">
+        {lead}
         <header className="shrink-0 rounded-[6px] border border-white/10 bg-[#050814]/94 px-3 py-2 shadow-[0_0_28px_rgba(0,168,255,0.08)] sm:px-4">
           <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">

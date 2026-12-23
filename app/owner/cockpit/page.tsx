@@ -1,4 +1,5 @@
 import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
+import LiveGoalCockpit from "@/components/owner/LiveGoalCockpit";
 import OwnerLiveOperations from "@/components/owner/OwnerLiveOperations";
 import LiveMonetizationPanel from "@/components/owner/LiveMonetizationPanel";
 import BusinessAnalyticsPanel from "@/components/owner/BusinessAnalyticsPanel";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 export default function CockpitPage() {
   return (
     <>
-      <ProductionCockpitClient />
+      <ProductionCockpitClient lead={<LiveGoalCockpit />} />
       <div className="bg-[#020203] px-2 pb-8 pt-2 sm:px-4">
         <div className="mx-auto w-full max-w-[112rem]">
           <OwnerLiveOperations />

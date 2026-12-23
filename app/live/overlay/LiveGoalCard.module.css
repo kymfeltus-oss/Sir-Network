@@ -1,0 +1,44 @@
+/* Phones: stacked under the video. Wide screens: title, bar and gifter side by side. */
+.card { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: end; padding: 12px 14px 8px; }
+.name { min-width: 0; }
+.eyebrow { display: block; color: #e2e2e5; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.card h2 { overflow: hidden; color: #f0c96a; font-family: var(--font-goal), Georgia, serif; font-size: clamp(22px, 6.4vw, 30px); font-style: italic; font-weight: 500; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.amounts { display: grid; justify-items: end; color: #fff; font-size: 15px; line-height: 1.3; white-space: nowrap; }
+.amounts strong { font-weight: 600; }
+.amounts b { color: var(--lime); }
+.bar, .spotlight, .announce { grid-column: 1 / -1; min-width: 0; }
+.announce:empty { display: none; }
+
+.toast { display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 12px; border: 1px solid rgb(212 175 55 / 60%); border-radius: 10px; background: #231e0a; color: #fff; animation: toast-in .35s ease-out both; }
+.toast > svg { flex: none; color: #f0c96a; }
+.toast p { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
+.toast strong { font-style: italic; }
+.toast button { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: #fff; }
+.toast button:hover { color: var(--lime); }
+.toast button:focus-visible { outline: 2px solid var(--lime); outline-offset: -3px; }
+
+.spotlight { display: flex; align-items: center; gap: 11px; padding-bottom: 8px; border-bottom: 1px solid var(--hair-strong); }
+.spotlight > div { min-width: 0; }
+.crown { flex: none; color: #f0c96a; fill: #d4af37; }
+.top { overflow: hidden; color: #fff; font-size: 14px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.top strong { color: #f7e3a8; font-size: 15px; }
+.latest { overflow: hidden; color: #e2e2e5; font-size: 13px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (min-width: 900px) {
+  .card { grid-template-columns: minmax(180px, 1fr) minmax(0, 1.5fr) auto; gap: 2px 26px; padding: 14px 4px 12px; border-bottom: 1px solid rgb(212 175 55 / 45%); }
+  .name { grid-row: 1 / 3; align-self: center; }
+  .card h2 { font-size: 34px; }
+  .amounts { display: flex; grid-column: 2; justify-self: start; gap: 18px; font-size: 19px; }
+  .bar { grid-row: 2; grid-column: 2; }
+  .spotlight { grid-row: 1 / 3; grid-column: 3; align-self: center; max-width: 300px; padding: 10px 18px; border: 1px solid rgb(212 175 55 / 60%); border-radius: 12px; background: linear-gradient(110deg, #17130a, #3a2f10); }
+  /* Over the video's bottom-left corner, above the creator pill (LiveOverlay sets the video's height). */
+  .toast { position: absolute; top: calc(var(--stage-h) - 126px); left: 14px; z-index: 8; min-width: 300px; min-height: 56px; background: #16120af2; }
+  .toast p { font-size: 15px; }
+}
+@media (min-width: 900px) and (max-height: 760px) {
+  .card { padding-block: 8px 6px; }
+  .card h2 { font-size: 27px; }
+}
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

@@ -27,9 +27,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const user = await currentUser(request);
   if (!user) return NextResponse.json({ error: "Sign in required to react during LIVE." }, { status: 401 });
-  const body = await request.json().catch(() => ({})) as { reaction?: unknown; clientRequestId?: unknown };
+  const body = await request.json().catch(() => ({})) as { reaction?: unknown; clientRequestId?: unknown; count?: unknown };
   try {
-    return NextResponse.json(await recordLiveReaction(user.id, body.reaction, body.clientRequestId), { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(await recordLiveReaction(user.id, body.reaction, body.clientRequestId, body.count), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const status = error instanceof LiveSessionError ? error.status : 503;
     return NextResponse.json({ error: error instanceof Error ? error.message : "Live reaction is unavailable." }, { status });

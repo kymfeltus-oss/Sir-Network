@@ -1,5 +1,6 @@
 'use client';
 
+import { Heart as HeartIcon } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type Ref, type RefObject } from 'react';
 import { LIVE_REACTION_SET, reactionArt, type LiveReactionArt } from '../../../lib/live/reactions';
 import { wearableFor } from '../../../lib/live/wearables';
@@ -13,7 +14,7 @@ import styles from './LiveOverlay.module.css';
 type Visual = { id: string; event: LiveGiftItem; kind: 'trail' | 'mid' | 'combo'; drift: number; delay: number };
 /* A floating reaction. Each one gets its own start offset, sway direction and size, tilt, rise height and duration, so
    a run of reactions flows up as a loose stream instead of a single file. */
-type Heart = { id: string; art: LiveReactionArt; size: number; x: number; dir: 1 | -1; sway: number; tilt: number; rise: number; duration: number; delay: number };
+type Heart = { id: string; art: LiveReactionArt; size: number; x: number; dir: 1 | -1; sway: number; tilt: number; rise: number; duration: number; delay: number; gold: boolean };
 /* A gift that has the screen to itself for a moment: the centre card (high tier), the full-screen takeover
    (1,000+ coins) or a wearable worn on the streamer's head (lib/live/wearables.ts). They share one first-in,
    first-out queue so they never overlap. */
@@ -115,6 +116,7 @@ function floatingHeart(id: string, art: LiveReactionArt, delay: number): Heart {
     rise: 280 + Math.round(Math.random() * 80),
     duration: 2400 + Math.round(Math.random() * 800),
     delay,
+    gold: Math.random() < 0.35,
   };
 }
 
@@ -125,8 +127,8 @@ const reactionKey = (reaction: LiveReactionItem) => `reaction:${reaction.id}`;
    reactions sent before this viewer arrived): it is marked seen without animating, so only what happens after the
    viewer joins plays. */
 /* `shakeRef` is the stage the impact shakes (the viewer room passes its full-screen stage); without it, the layer's
-   parent shakes. */
-export default function GiftAnimationLayer({ gifts, reactions, ready, ref, shakeRef }: { gifts: LiveGiftItem[]; reactions: LiveReactionItem[]; ready: boolean; ref?: Ref<GiftAnimationHandle>; shakeRef?: RefObject<HTMLElement | null> }) {
+   parent shakes. `citronHearts` floats likes as flat citron and gold hearts (the viewer room) instead of the 3D art. */
+export default function GiftAnimationLayer({ gifts, reactions, ready, ref, shakeRef, citronHearts = false }: { gifts: LiveGiftItem[]; reactions: LiveReactionItem[]; ready: boolean; ref?: Ref<GiftAnimationHandle>; shakeRef?: RefObject<HTMLElement | null>; citronHearts?: boolean }) {
   const [visuals, setVisuals] = useState<Visual[]>([]);
   const [bursts, setBursts] = useState<Burst[]>([]);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -291,7 +293,7 @@ export default function GiftAnimationLayer({ gifts, reactions, ready, ref, shake
     {banner ? <div className={styles.giftBanner}><Asset event={banner} className={styles.bannerAsset} /><span><strong>@{banner.sender}</strong> sent {banner.giftName}{banner.quantity > 1 ? ` ×${banner.quantity}` : ''}</span></div> : null}
     <div className={styles.trails}>
       {visuals.map(item => <div className={`${styles.visual} ${styles[item.kind]}`} key={item.id} style={{ '--gift-drift': `${item.drift}px`, '--gift-delay': `${item.delay}ms` } as CSSProperties}><Asset event={item.event} className={styles.visualAsset} />{item.kind === 'combo' ? <b>x{item.event.comboCount}</b> : null}</div>)}
-      {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--r-size': `${heart.size}px`, '--r-x': `${heart.x}px`, '--r-dir': heart.dir, '--r-sway': heart.sway, '--r-tilt': heart.tilt, '--r-rise': `${heart.rise}px`, '--r-dur': `${heart.duration}ms`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}><span className={styles.heartGlyph}><img src={heart.art.asset} alt="" draggable={false} /></span></div>)}
+      {hearts.map(heart => <div className={styles.heart} key={heart.id} style={{ '--r-size': `${heart.size}px`, '--r-x': `${heart.x}px`, '--r-dir': heart.dir, '--r-sway': heart.sway, '--r-tilt': heart.tilt, '--r-rise': `${heart.rise}px`, '--r-dur': `${heart.duration}ms`, '--gift-delay': `${heart.delay}ms` } as CSSProperties}><span className={styles.heartGlyph}>{citronHearts && heart.art.key === 'heart' ? <HeartIcon className={`${styles.citronHeart} ${heart.gold ? styles.goldHeart : ''}`} aria-hidden="true" /> : <img src={heart.art.asset} alt="" draggable={false} />}</span></div>)}
     </div>
     {bursts.map(burst => <div className={fx.burst} key={burst.id} aria-hidden="true">
       {burst.bits.map((bit, index) => <span key={index} className={`${fx.bit} ${bit.kind === 'spark' ? fx.spark : ''}`} style={{ '--dx': `${bit.dx}px`, '--dy': `${bit.dy}px`, '--g': `${bit.g}px`, '--rot': `${bit.rot}deg`, '--bit-delay': `${bit.delay}ms` } as CSSProperties}>{bit.kind === 'icon' ? <Asset event={burst.event} /> : null}</span>)}

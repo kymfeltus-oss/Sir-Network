@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbGet, dbRun } from "@/lib/db";
-import { ACCEPTED_LIVE_REACTIONS } from "@/lib/live/reactions";
+import { addLikes } from "@/lib/live/goal-store";
+import { ACCEPTED_LIVE_REACTIONS, canonicalReaction } from "@/lib/live/reactions";
 import { getActiveLiveSession, publishLiveEvent, LiveSessionError } from "@/lib/live/session";
 
 /* The current reaction set plus the earlier keys older clients still send (lib/live/reactions.ts). */
 export const LIVE_REACTIONS = ACCEPTED_LIVE_REACTIONS;
 export type LiveReaction = (typeof LIVE_REACTIONS)[number];
 
-export async function recordLiveReaction(userId: number, value: unknown, requestIdValue: unknown) {
+/** Records one reaction. A heart is a like: it stands for `countValue` taps, which viewers send in batches. */
+export async function recordLiveReaction(userId: number, value: unknown, requestIdValue: unknown, countValue?: unknown) {
   const session = await getActiveLiveSession();
   if (!session || !["starting", "live"].includes(session.status)) throw new LiveSessionError("Live reactions are unavailable while the broadcast is offline.", 409);
   const reaction = typeof value === "string" && LIVE_REACTIONS.includes(value.trim().toLowerCase() as LiveReaction)
@@ -24,8 +26,9 @@ export async function recordLiveReaction(userId: number, value: unknown, request
   await dbRun("INSERT INTO live_session_reactions(id,session_id,user_id,reaction,client_request_id,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING", [id, session.id, userId, reaction, clientRequestId, Date.now()]);
   const inserted = await dbGet<{ id: string }>("SELECT id FROM live_session_reactions WHERE id=?", [id]);
   if (!inserted) return { accepted: false, duplicate: true, sessionId: session.id, reaction };
+  const likeCount = canonicalReaction(reaction) === "heart" ? await addLikes(session.id, countValue) : null;
   await publishLiveEvent(session.id, "live.reaction.created", userId, null, { reaction, clientRequestId });
-  return { accepted: true, duplicate: false, sessionId: session.id, reaction };
+  return { accepted: true, duplicate: false, sessionId: session.id, reaction, ...(likeCount === null ? {} : { likeCount }) };
 }
 
 /** Reactions sent in this broadcast since `sinceMs` (epoch milliseconds), oldest first, at most `limit`. */

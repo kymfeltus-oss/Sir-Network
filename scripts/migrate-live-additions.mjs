@@ -1,4 +1,4 @@
-// Adds the live column and table that a database created before the Society gate is missing. Safe to run again.
+// Adds the live columns and table that a database created before the Society gate or the gift goal is missing. Safe to run again.
 // Run it as a role that owns live_stream_state, or one that administers the owning role (Neon's neondb_owner): then the
 // owning role is borrowed for this one transaction and handed back at the end of it.
 import postgres from 'postgres';
@@ -7,6 +7,7 @@ const url = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL ||
 const missing = async sql => (await sql`
   SELECT to_regclass('public.live_stream_state') IS NULL AS no_state,
     NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.live_stream_state') AND attname = 'publisher_user_id' AND NOT attisdropped) AS column_missing,
+    to_regclass('public.live_sessions') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.live_sessions') AND attname = 'like_count' AND NOT attisdropped) AS goal_missing,
     to_regclass('public.live_signal_peers') IS NULL AS table_missing`)[0];
 
 if (!url) {
@@ -17,7 +18,7 @@ if (!url) {
   try {
     const before = await missing(sql);
     if (before.no_state) throw new Error('live_stream_state does not exist here. Run npm run db:migrate first.');
-    if (!before.column_missing && !before.table_missing) {
+    if (!before.column_missing && !before.table_missing && !before.goal_missing) {
       console.log('PASS: the live additions are already there; nothing changed.');
     } else {
       await sql.begin(async tx => {
@@ -31,11 +32,12 @@ if (!url) {
         await tx`ALTER TABLE public.live_stream_state ADD COLUMN IF NOT EXISTS publisher_user_id BIGINT`;
         await tx`CREATE TABLE IF NOT EXISTS public.live_signal_peers(channel TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,identity_key TEXT NOT NULL,last_seen BIGINT NOT NULL,revoked_at BIGINT,PRIMARY KEY(channel,viewer_id))`;
         await tx`CREATE INDEX IF NOT EXISTS live_signal_peers_channel_seen ON public.live_signal_peers(channel,last_seen)`;
+        if (before.goal_missing) await tx`ALTER TABLE public.live_sessions ADD COLUMN IF NOT EXISTS goal_title TEXT,ADD COLUMN IF NOT EXISTS goal_target_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS goal_current_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS top_gifter_name TEXT,ADD COLUMN IF NOT EXISTS top_gifter_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS latest_gifter_name TEXT,ADD COLUMN IF NOT EXISTS latest_gift_cents BIGINT NOT NULL DEFAULT 0,ADD COLUMN IF NOT EXISTS like_count BIGINT NOT NULL DEFAULT 0`;
         if (!role.is_owner) await tx`RESET ROLE`;
         if (borrow) await tx`REVOKE ${tx(role.owner)} FROM ${tx(role.me)}`;
       });
       const after = await missing(sql);
-      if (after.column_missing || after.table_missing) throw new Error('The additions are still missing.');
+      if (after.column_missing || after.table_missing || after.goal_missing) throw new Error('The additions are still missing.');
       console.log('PASS: the live additions were applied.');
     }
   } catch (error) {

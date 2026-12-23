@@ -1,5 +1,7 @@
 import { readLiveChat, readPinnedLiveChat, type LiveChatMessage } from '@/lib/live/chat';
 import { recentLiveReactions } from '@/lib/live/engagement';
+import { EMPTY_LIVE_GAME, type LiveGame } from '@/lib/live/goal';
+import { readLiveGame } from '@/lib/live/goal-store';
 import { countLiveViewers } from '@/lib/live/presence';
 import { getActiveLiveSession } from '@/lib/live/session';
 import { broadcastIdForSession, broadcastTotals, recentGiftEvents, topSupporters, type GiftEvent } from './gifts';
@@ -24,6 +26,8 @@ export type LiveFeed = {
   supporters: { sender: string; coins: number; gifts: number }[];
   totals: { coins: number; gifts: number; supporters: number };
   viewerCount: number;
+  /** The gift goal, gifter spotlight and like count. */
+  game: LiveGame;
   serverTime: number;
 };
 
@@ -33,10 +37,10 @@ export async function readLiveFeed(): Promise<LiveFeed> {
   const serverTime = Date.now();
   const session = await getActiveLiveSession();
   if (!session || !['starting', 'live'].includes(session.status)) {
-    return { live: false, sessionStatus: session?.status ?? 'offline', sessionId: null, broadcastId: null, title: session?.title ?? '', chat: [], pinned: null, gifts: [], reactions: [], supporters: [], totals: { coins: 0, gifts: 0, supporters: 0 }, viewerCount: 0, serverTime };
+    return { live: false, sessionStatus: session?.status ?? 'offline', sessionId: null, broadcastId: null, title: session?.title ?? '', chat: [], pinned: null, gifts: [], reactions: [], supporters: [], totals: { coins: 0, gifts: 0, supporters: 0 }, viewerCount: 0, game: EMPTY_LIVE_GAME, serverTime };
   }
   const broadcastId = await broadcastIdForSession(session, false);
-  const [chat, pinned, gifts, supporters, totals, reactionRows, viewerCount] = await Promise.all([
+  const [chat, pinned, gifts, supporters, totals, reactionRows, viewerCount, game] = await Promise.all([
     readLiveChat(),
     readPinnedLiveChat(session.id),
     broadcastId ? recentGiftEvents(broadcastId, 30) : Promise.resolve([]),
@@ -44,6 +48,7 @@ export async function readLiveFeed(): Promise<LiveFeed> {
     broadcastId ? broadcastTotals(broadcastId) : Promise.resolve({ coins: 0, hostCoins: 0, gifts: 0, supporters: 0 }),
     recentLiveReactions(session.id, serverTime - REACTION_WINDOW_MS),
     countLiveViewers(session.id),
+    readLiveGame(session.id),
   ]);
   return {
     live: true,
@@ -58,6 +63,7 @@ export async function readLiveFeed(): Promise<LiveFeed> {
     supporters,
     totals: { coins: totals.coins, gifts: totals.gifts, supporters: totals.supporters },
     viewerCount,
+    game,
     serverTime
   };
 }

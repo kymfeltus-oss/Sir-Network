@@ -1,31 +1,63 @@
-/* The viewer room's HUD layer over the full-screen video. It lets taps through to the stage (double-tap to like)
-   except on its own controls. */
+/* The viewer room under the site header: the video, then the goal, chat and message bar. It fills the height it is given
+   and only the chat scrolls. --stage-h is the video's height. */
+.room {
+  --stage-h: min(56.25vw, 46dvh);
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1128px;
+  min-height: 0;
+  margin: 0 auto;
+}
+.room[data-shape='portrait'] { --stage-h: 44dvh; }
+.stage { position: relative; flex: none; height: var(--stage-h); overflow: hidden; background: #000; }
+.below { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+/* The layer over the video. It lets taps through (double-tap to like) except on its own controls. Reactions rise along
+   the right edge. */
 .root {
+  --reaction-origin-right: 38px;
+  --reaction-origin-bottom: 40px;
   position: absolute;
   inset: 0;
   /* Above the players' unmute pill and status note (z-index 4); taps still reach the pill through this layer. */
   z-index: 5;
-  overflow: hidden;
   pointer-events: none;
   color: #fff;
   font-family: Arial, sans-serif;
 }
 
-/* Bottom left, 12px from the edge and clear of the action rail on the right. The composer is the bottom bar; the
-   240px chat box sits just above it. */
-.chat {
-  position: absolute;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: max(12px, env(safe-area-inset-left));
-  z-index: 8;
-  width: 72%;
-  max-width: 300px;
-}
+.badges { position: absolute; top: 10px; left: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.liveNow, .badge { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.liveNow { background: var(--lime); color: #000; letter-spacing: .02em; }
+.badge { background: rgb(0 0 0 / 62%); font-weight: 700; }
+.badge em { font-style: normal; font-weight: 500; }
+.likeCombo { position: absolute; right: 12px; bottom: 14px; z-index: 6; color: #fff; font-family: Georgia, serif; font-size: 19px; font-style: italic; font-weight: 700; text-shadow: 0 2px 8px #000, 0 0 2px #000; animation: combo-pop .22s ease-out both; }
+/* In the video's short frame the gift line sits just above the creator pill. */
+.root .giftBanner { top: auto; bottom: 54px; left: 10px; }
+.citronHeart { display: block; color: var(--lime); fill: var(--lime); }
+.goldHeart { color: var(--brushed); fill: var(--brushed); }
 
-.chatPending { margin: 0; padding: 7px 11px; width: fit-content; max-width: min(300px, 72%); border-radius: 999px; background: rgb(8 8 10 / 70%); color: rgb(255 255 255 / 80%); font-size: 12px; }
+.chat { flex: 1; min-height: 150px; padding: 0 14px 10px; }
+.chatHeader { display: flex; flex: none; align-items: center; gap: 2px; min-height: 36px; }
+.chatHeader h2 { flex: 1; font-size: 14px; font-weight: 700; }
+.tool { display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: #d6d6da; }
+.tool svg { width: 18px; height: 18px; }
+.tool span { display: none; }
+.tool:hover, .tool:focus-visible { color: var(--lime); }
+.likeButton, .giftButton { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border-radius: 999px; font: inherit; }
+.likeButton { width: 52px; padding: 0; border: 1px solid rgb(255 255 255 / 40%); background: #0f0f11; color: #fff; }
+.likeButton:hover, .likeButton:active { border-color: var(--lime); color: var(--lime); }
+.giftButton { padding: 0 16px; border: 0; background: var(--lime); color: #000; font-size: 14px; font-weight: 800; white-space: nowrap; }
+.giftButton:hover { background: #d7ff5c; }
+.likeButton:focus-visible, .giftButton:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.chatPending { margin: 0; padding: 14px; color: rgb(255 255 255 / 80%); font-size: 13px; }
+.room .drawer { right: 8px; bottom: 66px; }
 
-/* Seven 40x40 tap targets. The row may run wider than the chat column, but never under the action rail. */
-.picker { display: flex; flex-wrap: wrap; gap: 0; width: max-content; max-width: calc(100vw - 86px); padding: 4px; border-radius: 999px; background: rgb(8 8 10 / 76%); backdrop-filter: blur(8px); }
+/* Seven 40x40 tap targets. */
+.picker { display: flex; flex-wrap: wrap; gap: 0; width: max-content; max-width: 100%; padding: 4px; border-radius: 999px; background: rgb(8 8 10 / 76%); backdrop-filter: blur(8px); }
 .picker button { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; font: inherit; }
 .picker button:hover, .picker button:focus-visible { background: rgb(216 250 130 / 18%); outline: none; }
 .picker button span { position: absolute; top: 0; right: 0; min-width: 14px; padding: 0 3px; border-radius: 999px; background: rgb(8 8 10 / 82%); color: var(--citron); font-size: 9px; font-weight: 800; line-height: 14px; pointer-events: none; }
@@ -33,11 +65,10 @@
 .picker img { display: block; width: 34px; height: 34px; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35)); user-select: none; }
 
 /* Double-tap hearts, where the stage was tapped. */
-.tapHearts img { display: block; width: 74px; height: 74px; user-select: none; }
 .tapHearts { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
 .tapHearts span { position: absolute; line-height: 0; filter: drop-shadow(0 6px 14px rgb(0 0 0 / 45%)); transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)); animation: tap-heart .9s ease-out both; }
 
-.backdrop { position: absolute; inset: 0; z-index: 20; display: grid; place-items: end center; padding: max(14px, env(safe-area-inset-bottom)) 14px; background: rgb(0 0 0 / 58%); pointer-events: auto; }
+.backdrop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: end center; padding: max(14px, env(safe-area-inset-bottom)) 14px; background: rgb(0 0 0 / 58%); pointer-events: auto; }
 .sheet { display: grid; gap: 10px; width: min(420px, 100%); max-height: min(78dvh, 640px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid rgb(255 255 255 / 16%); border-radius: 18px; background: #151517f5; box-shadow: 0 22px 70px rgb(0 0 0 / 50%); }
 .sheetHeader, .modalHeader { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sheetHeader strong, .modalHeader strong { font-size: 14px; }
@@ -154,6 +185,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 .wearableOut .wearableAsset { opacity: 0; }
 
 /* The reaction art inside each floating reaction. */
+.heartGlyph .citronHeart { width: calc(var(--r-size, 44px) * .72); height: calc(var(--r-size, 44px) * .72); }
 .heartGlyph img { display: block; width: var(--r-size, 44px); height: var(--r-size, 44px); object-fit: contain; user-select: none; }
 
 .centerBurst {
@@ -178,6 +210,7 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 .centerBurst span { font-size: 12px; }
 
 
+@keyframes combo-pop { from { transform: scale(1.3); } to { transform: none; } }
 @keyframes tap-heart { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(.4); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1.15); } 32% { transform: translate(-50%, -50%) rotate(var(--tap-tilt, 0deg)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -140%) rotate(var(--tap-tilt, 0deg)) scale(.9); } }
 @keyframes banner-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes float-up { 0% { opacity: 0; transform: translate(0, 25px) scale(.65) rotate(-10deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--gift-drift, 0px), -64vh) scale(1.2) rotate(12deg); } }
@@ -195,11 +228,35 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
 @keyframes burst-in { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.65); } 10%, 84% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
 @keyframes ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.25); opacity: 0; } }
 
+@media (max-width: 700px) {
+  .badge .wideOnly { display: none; }
+  .likeButton { width: 46px; }
+  .giftButton { gap: 5px; padding: 0 13px; }
+}
+@media (min-width: 900px) {
+  .room { --stage-h: 52dvh; }
+  .room[data-shape='portrait'] { --stage-h: 56dvh; }
+  .stage { border: 1px solid rgb(212 175 55 / 55%); border-radius: 12px; }
+  .liveNow, .badge { min-height: 34px; padding-inline: 14px; font-size: 14px; }
+  .likeCombo { font-size: 25px; }
+  /* Above the milestone toast, which sits over the video at this width. */
+  .root .giftBanner { bottom: 136px; left: 14px; }
+  .chat { padding-inline: 4px; }
+  .room .drawer { right: 4px; }
+}
+/* A phone on its side: the whole room scrolls rather than squeezing the chat away. */
+@media (max-height: 520px) {
+  .room { --stage-h: 62dvh; overflow-y: auto; }
+  .room[data-shape='portrait'] { --stage-h: 62dvh; }
+  .below { flex: none; overflow: visible; }
+  .chat { flex: none; height: 230px; }
+}
+
 @media (max-width: 430px) {
   .visual { font-size: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .visual, .heart, .heartGlyph, .centerBurst, .giftBanner, .burstRing, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
+  .visual, .heart, .heartGlyph, .centerBurst, .giftBanner, .burstRing, .likeCombo, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
   .wearableAsset { animation: none; }
 }

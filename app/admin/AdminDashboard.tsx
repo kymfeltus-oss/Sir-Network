@@ -3,11 +3,8 @@
 import Link from 'next/link';
 import { ChartNoAxesCombined } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
-import { canAdmin, useSirSession } from '../_sir/session';
-import OwnerProductionSideMenu from '../../components/owner/OwnerProductionSideMenu';
+import { SiteFooter } from '../_sir/SiteShell';
 import DiscoverPolls from './DiscoverPolls';
-import LiveHubCatalog from './LiveHubCatalog';
 import styles from './Admin.module.css';
 
 type AdminRow = {
@@ -43,8 +40,8 @@ function dateLabel(value: unknown) {
   return seconds > 0 ? new Date(seconds * 1000).toLocaleString() : 'Time unavailable';
 }
 
+/** The admin overview (/admin/overview): network totals, Discover polls, reports and the audit log. */
 export default function AdminDashboard() {
-  const session = useSirSession();
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -71,26 +68,9 @@ export default function AdminDashboard() {
     }
   }, []);
 
-  useEffect(() => {
-    if (canAdmin(session.user)) void load();
-  }, [load, session.user]);
+  useEffect(() => { void load(); }, [load]);
 
-  const shell = (content: React.ReactNode) => (
-    <div className={styles.page}>
-      <SiteHeader session={session} returnTo="/admin" />
-      <main className={styles.main} id="main" tabIndex={-1}>
-        <OwnerProductionSideMenu active="admin" />
-        <div className={styles.content}>{content}<SiteFooter /></div>
-      </main>
-      <SiteNav active="admin" session={session} returnTo="/admin" />
-    </div>
-  );
-
-  if (session.status === 'loading') return shell(<p className={styles.status} role="status">Checking administrator access…</p>);
-  if (!session.user) return shell(<section className={styles.notice}><span className={styles.eyebrow}>ADMIN / SIGN IN</span><h1>Sign in to continue.</h1><p>Administrator tools are available only to authenticated admin accounts.</p><Link className="sir-btn sir-btn-lime" href="/account?mode=login&returnTo=%2Fadmin">Open account</Link></section>);
-  if (!canAdmin(session.user)) return shell(<section className={styles.notice}><span className={styles.eyebrow}>ADMIN / ACCESS CONTROL</span><h1>Administrator access required.</h1><p>This account does not have the administrator flag required by the admin service.</p><Link className="sir-btn sir-btn-out" href="/">Back to SIR. NETWORK</Link></section>);
-
-  return shell(
+  return (
     <>
       <header className={styles.hero}>
         <div>
@@ -108,7 +88,7 @@ export default function AdminDashboard() {
         <div className={styles.metric}><span>Reports</span><strong>{snapshot?.reports.length ?? '—'}</strong></div>
         <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
-      <LiveHubCatalog refreshToken={catalogRefreshToken} />
+      <p className={styles.toolLinks}>More production tools: <Link href="/owner/countdown">Countdown</Link></p>
       <DiscoverPolls refreshToken={catalogRefreshToken} />
       <div className={styles.grid}>
         <section className={styles.panel} aria-labelledby="reports-title">
@@ -124,6 +104,7 @@ export default function AdminDashboard() {
           {snapshot?.audit.length ? <ul className={styles.list}>{snapshot.audit.slice(0, 20).map((row, index) => <li key={String(row.id ?? `audit-${index}`)}><strong>{rowLabel(row, 'Audit event')}</strong><span>Entry #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No audit entries are currently returned.</p>}
         </section>
       </div>
+      <SiteFooter />
     </>
   );
 }

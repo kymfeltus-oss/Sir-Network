@@ -96,6 +96,8 @@ precision highp float;
 uniform sampler2D uCamera;
 uniform sampler2D uBackground;
 uniform bool uBlurMode;
+/** Studio Blur only: the room is mirrored with the streamer, or the unmirrored one would show behind them. */
+uniform bool uMirror;
 uniform vec2 uCenter;
 uniform vec2 uSize;
 in vec2 vUv;
@@ -104,8 +106,9 @@ void main() {
   vec3 background;
   if (uBlurMode) {
     // This pass is the complete frame-sized bottom layer. It never follows the streamer.
-    vec4 room = texture(uBackground, vUv);
-    background = room.a > 0.01 ? room.rgb / room.a : texture(uCamera, vUv).rgb;
+    vec2 at = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+    vec4 room = texture(uBackground, at);
+    background = room.a > 0.01 ? room.rgb / room.a : texture(uCamera, at).rgb;
   } else {
     vec2 uv = uCenter + (vUv - 0.5) * uSize;
     // The bias keeps a picture that is slightly larger than the frame crisp instead of dropping to its half-size copy.
@@ -216,7 +219,8 @@ export type Side = { top: number; strength: number };
 /** How the streamer sits in the picture. The sides only count below full size. */
 export type Pose = { scale: number; left: Side; right: Side };
 
-/** A picture's background is always normal orientation; only its segmented foreground may be mirrored for the host. */
+/** A studio picture is always in normal orientation; only the streamer, and the real room in Studio Blur, may be
+    mirrored for the host. */
 export type Picture = { mirrorStreamer: boolean; placement: BackgroundPlacement | null };
 
 export class VirtualBackgroundCompositor {
@@ -350,7 +354,7 @@ export class VirtualBackgroundCompositor {
   }
 
   /** Draws the complete background layer. It is never moved or resized with the streamer. */
-  private drawBackground({ placement }: Picture, index: number) {
+  private drawBackground({ mirrorStreamer, placement }: Picture, index: number) {
     const gl = this.gl;
     const { width, height } = this.frame;
     const { background } = this.programs;
@@ -367,6 +371,7 @@ export class VirtualBackgroundCompositor {
       if (!this.room) return;
       this.bind(background, "uBackground", 1, this.room.texture);
       gl.uniform1i(background.uniform("uBlurMode"), 1);
+      gl.uniform1i(background.uniform("uMirror"), mirrorStreamer ? 1 : 0);
     }
     this.draw();
   }
@@ -383,7 +388,7 @@ export class VirtualBackgroundCompositor {
     this.setViewport(index);
     this.bind(streamer, "uCamera", 0, this.camera);
     this.bind(streamer, "uAlpha", 1, this.alpha.texture);
-    // Mirroring is deliberately scoped to the segmented camera texture. The background pass above never sees it.
+    // Mirroring is deliberately scoped to the segmented camera texture. A studio picture never sees it.
     gl.uniform1i(streamer.uniform("uMirror"), mirrorStreamer ? 1 : 0);
     gl.uniform1f(streamer.uniform("uScale"), scale);
     gl.uniform4f(streamer.uniform("uSides"), left.top, left.strength, right.top, right.strength);

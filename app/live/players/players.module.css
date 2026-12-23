@@ -54,3 +54,5 @@
   }
   .framed .note { top: 58%; max-width: 86%; }
 }
+.stage .membersOnly { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; color: #fff; font-size: 18px; text-align: center; }
+.stage .membersOnly a { display: inline-flex; flex: none; align-items: center; height: 44px; padding: 0 20px; border-radius: 999px; background: #d9ff5a; color: #080808; font-size: 14px; font-weight: 800; text-decoration: none; }

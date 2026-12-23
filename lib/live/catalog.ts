@@ -1,6 +1,7 @@
 import { ApiError } from '@/lib/http';
 import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
 import { catalogMediaIdFromUrl, catalogMediaUrl } from '@/lib/live/catalog-media';
+import { removeUnusedRecording } from '@/lib/live/recordings';
 import { INVALID_YOUTUBE_URL_MESSAGE, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, resolveYoutubeThumbnail, youtubeIdFromPlaybackUrl, youtubePlaybackUrl, youtubeVideoId } from '@/lib/live/youtube';
 
 export type LiveCatalogSourceType = 'mux' | 'youtube' | 'mp4' | 'hls';
@@ -264,12 +265,14 @@ export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput
   if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
   const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
   const clean = await normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
-  return dbTransaction(async () => {
+  const video = await dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
     await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,published_at=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.publishedAt, timestamp, id]);
     await cleanupCatalogMedia([String(existing.playback_url || ''), String(existing.thumbnail_url || '')]);
     const row = await readVideo(id); if (!row) throw new ApiError('Catalog video could not be updated.', 500); return rowOutput(row);
   });
+  if (clean.playbackUrl !== existing.playback_url) await removeUnusedRecording(String(existing.playback_url || ''));
+  return video;
 }
 
 export async function deleteLiveCatalogVideo(id: number) {
@@ -280,5 +283,6 @@ export async function deleteLiveCatalogVideo(id: number) {
     await dbRun('DELETE FROM live_catalog_videos WHERE id=?', [id]);
     await cleanupCatalogMedia([String(existing.playback_url || ''), String(existing.thumbnail_url || '')]);
   });
+  await removeUnusedRecording(String(existing.playback_url || ''));
   return { deleted: true, id };
 }

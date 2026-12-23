@@ -197,6 +197,25 @@
   transform: translateY(-50%);
 }
 
+.savingLive {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font: 700 12px/1 Arial, sans-serif;
+}
+
+.savingLive i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4168;
+}
+
 .waitingCount {
   position: absolute;
   top: -4px;

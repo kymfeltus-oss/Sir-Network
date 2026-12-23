@@ -70,19 +70,33 @@ export async function societyLiveAccessForUser(request: Request, userId: number 
   }
 }
 
+/** Whether this viewer's membership covers a saved live published for `minTierRank` and up (0: everyone). */
+export async function societyReplayAccess(request: Request, minTierRank: number) {
+  if (minTierRank === 0) return true;
+  try {
+    return await hasTier(request, await currentUser(request), minTierRank);
+  } catch {
+    return false;
+  }
+}
+
+async function hasTier(request: Request, user: UserRow | null, minTierRank: number) {
+  const society = await defaultSociety();
+  const context = await societyViewerContext(request, user, society.id);
+  const cancellationExpired = Boolean(
+    context.membership
+    && Number(context.membership.cancel_at_period_end || 0)
+    && Number(context.membership.current_period_end || 0) > 0
+    && Number(context.membership.current_period_end) <= Math.floor(Date.now() / 1000),
+  );
+  return context.isCreator || (!cancellationExpired && context.realRank >= minTierRank);
+}
+
 async function hasLiveAccessForUser(request: Request, user: UserRow | null, minTierRank: number) {
   // The public mode must remain cheap for the frequently polled room endpoints.
   if (minTierRank === 0) return true;
   try {
-    const society = await defaultSociety();
-    const context = await societyViewerContext(request, user, society.id);
-    const cancellationExpired = Boolean(
-      context.membership
-      && Number(context.membership.cancel_at_period_end || 0)
-      && Number(context.membership.current_period_end || 0) > 0
-      && Number(context.membership.current_period_end) <= Math.floor(Date.now() / 1000),
-    );
-    if (context.isCreator || (!cancellationExpired && context.realRank >= minTierRank)) return true;
+    if (await hasTier(request, user, minTierRank)) return true;
     return await isAdmittedGuest(user?.id ?? null);
   } catch {
     // A failed membership/session lookup is a denial, never a public fallback.

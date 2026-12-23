@@ -31,6 +31,8 @@ import VirtualBackgroundPanel, { AlignmentGuide, backgroundName } from "./Virtua
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
+import PublishLiveDialog from "./PublishLive";
+import { useLiveRecording } from "@/app/owner/publish/camera/liveRecording/useLiveRecording";
 import PhoneViewSelector from "./PhoneViewSelector";
 import SocietyLiveGateSelector from "./SocietyLiveGateSelector";
 import publisherStyles from "./OwnerCameraPublisher.module.css";
@@ -191,6 +193,14 @@ export default function OwnerCameraPublisher({
   const hostFeed = useHostFeed(signalingActive);
   const broadcastLive = useBroadcastLive(signalingActive, broadcastRefresh);
   const localRecording = useLocalRecording();
+  const guestStageRef = useRef<HTMLElement | null>(null);
+  const liveRecording = useLiveRecording(status === "live" && broadcastLive, {
+    host: () => streamRef.current,
+    guests: () => Array.from(guestStageRef.current?.querySelectorAll<HTMLElement>('[role="group"]') ?? []).flatMap((tile) => {
+      const video = tile.querySelector("video");
+      return video ? [{ name: tile.getAttribute("aria-label") ?? "Guest", video }] : [];
+    }),
+  });
   const quality = useSendQuality(getPeerConnections, signalingActive);
 
   // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes
@@ -754,7 +764,8 @@ export default function OwnerCameraPublisher({
     setQuickBusy(false);
     setQuickLive(false);
     setQuickMessage("");
-    await localRecording.stop();
+    // Before the camera goes, so the end of the show is in the file. Slow storage must not keep the live on air.
+    await Promise.race([Promise.all([localRecording.stop(), liveRecording.stop()]), new Promise((resolve) => window.setTimeout(resolve, 3_000))]);
     stopPublishing();
     try {
       const response = await fetch("/api/owner/broadcast/end", {
@@ -767,11 +778,11 @@ export default function OwnerCameraPublisher({
         return;
       }
       setBroadcastRefresh((value) => value + 1);
-      setMessage("Broadcast ended. Your local camera recording is ready below if you made one.");
+      setMessage("Broadcast ended.");
     } catch {
       setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
     }
-  }, [clearQuickCountdown, localRecording.stop, stopPublishing]);
+  }, [clearQuickCountdown, liveRecording.stop, localRecording.stop, stopPublishing]);
 
   // One polling loop for the whole publishing session. It must not restart on the starting -> live status
   // change, or two loops briefly process the same signals and answer one offer with another peer.
@@ -1002,7 +1013,7 @@ export default function OwnerCameraPublisher({
         {signalingActive ? <GiftAnimationLayer gifts={hostFeed.gifts} reactions={hostFeed.reactions} ready={hostFeed.available} /> : null}
 
         {guests.length ? (
-          <section className={publisherStyles.stageGuests} aria-label="Guests on stage">
+          <section className={publisherStyles.stageGuests} aria-label="Guests on stage" ref={guestStageRef}>
             {guests.map((guest) => <StageTile key={guest.id} label={guest.displayName} channel={guest.mediaChannel!} className={publisherStyles.stageGuest} />)}
           </section>
         ) : null}
@@ -1130,7 +1141,9 @@ export default function OwnerCameraPublisher({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            {liveRecording.saving ? <span className={publisherStyles.savingLive} role="status"><i aria-hidden="true" />Saving this live</span> : null}
+            {/* A live saves itself; Record is for rehearsals off air. */}
+            {liveRecording.saving && !localRecording.recording ? null : <button
               type="button"
               onClick={() => {
                 const stream = streamRef.current;
@@ -1140,7 +1153,7 @@ export default function OwnerCameraPublisher({
               className="min-h-11 rounded-full border border-white/25 bg-black/60 px-4 font-ui text-[0.62rem] font-bold uppercase tracking-[0.12em] text-white backdrop-blur disabled:opacity-40"
             >
               {localRecording.recording ? "Recording…" : "Record"}
-            </button>
+            </button>}
             {localRecording.recording ? (
               <button
                 type="button"
@@ -1170,6 +1183,7 @@ export default function OwnerCameraPublisher({
             ) : null}
           </div>
 
+          {liveRecording.problem ? <p className="rounded-xl bg-red-950/80 px-3 py-2 font-body text-xs text-red-200" role="alert">{liveRecording.problem}</p> : null}
           {localRecording.error ? <p className="rounded-full bg-red-950/80 px-3 py-2 font-body text-xs text-red-200">{localRecording.error}</p> : null}
           {localRecording.files.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -1189,6 +1203,7 @@ export default function OwnerCameraPublisher({
           ) : null}
         </section>
 
+        {liveRecording.ended ? <PublishLiveDialog key={liveRecording.ended.id} live={liveRecording.ended} onClose={liveRecording.dismiss} /> : null}
         {giftDrawerOpen ? <LiveGiftDrawer id="publisher-gift-drawer" onClose={closeGiftDrawer} supporters={hostFeed.supporters} gifts={hostFeed.gifts} totals={{ coins: receivedCoins, gifts: receivedGifts }} /> : null}
       </div>
     </main>

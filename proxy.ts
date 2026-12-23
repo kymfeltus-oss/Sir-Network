@@ -13,6 +13,7 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 // loader script comes from cdn.jsdelivr.net (already a script source), the WASM binary is fetched from there and the
 // face model from storage.googleapis.com (connect-src), and 'wasm-unsafe-eval' allows compiling WebAssembly only;
 // JavaScript eval stays blocked in production.
+// Saved lives upload from the owner's browser straight to the Vercel Blob API (connect-src).
 function contentSecurityPolicy(production: boolean) {
   const scriptSrc = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", 'https://cdn.jsdelivr.net', ...(production ? [] : ["'unsafe-eval'"])];
   return [
@@ -21,7 +22,7 @@ function contentSecurityPolicy(production: boolean) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "media-src 'self' https: blob:",
-    "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com",
+    "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com https://vercel.com/api/blob https://vercel.com/api/blob/",
     "frame-src 'self' https://youtube.com https://www.youtube.com https://youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",

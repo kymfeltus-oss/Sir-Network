@@ -8,6 +8,7 @@ import CatalogVideoPlayer from '../live/CatalogVideoPlayer';
 import { adminCatalogMediaUrl } from '@/lib/live/catalog-media-url';
 import VideoPanel from './VideoPanel';
 import { adminFetch, dateLabel, errorText, jsonRequest, previewOf, type CatalogVideo, type PreviewSource } from './catalogClient';
+import SavedLives from '@/components/owner/SavedLives';
 import styles from './LiveHub.module.css';
 
 type Filter = 'all' | 'published' | 'hidden' | 'archived';
@@ -211,6 +212,8 @@ export default function LiveHubManager({ adding = false }: { adding?: boolean })
         <button className={styles.outline} type="button" onClick={() => setChoosing(true)} disabled={!published.length}><ArrowRightLeft aria-hidden="true" />{featured ? 'Change featured' : 'Choose featured'}</button>
       </div>
     </section> : null}
+
+    <SavedLives onPublished={() => void load()} />
 
     <div className={styles.columns} data-panel={panel.open}>
       <section className={styles.library} aria-labelledby="library-title">

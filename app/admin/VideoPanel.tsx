@@ -4,6 +4,8 @@ import { ChevronDown, Info, Link2, Play, Plus, RotateCw, Save, Upload, X } from 
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { adminCatalogMediaUrl, catalogMediaIdFromUrl } from '@/lib/live/catalog-media-url';
 import { INVALID_YOUTUBE_URL_MESSAGE, YOUTUBE_THUMBNAIL_DETAILS, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, youtubeIdFromPlaybackUrl, youtubeThumbnailUrl, youtubeVideoId, youtubeWatchUrl, type YoutubeThumbnailChoice, type YoutubeThumbnailQuality } from '@/lib/live/youtube';
+import { registerVideo, uploadVideo } from '@/app/owner/publish/camera/liveRecording/publish';
+import { recordingIdFromUrl } from '@/lib/live/recording-url';
 import { adminFetch, dateInputValue, errorText, jsonRequest, type CatalogVideo, type PreviewSource } from './catalogClient';
 import styles from './LiveHub.module.css';
 
@@ -111,7 +113,8 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
   onPreview: (source: PreviewSource) => void;
 }) {
   const [form, setForm] = useState<CatalogForm>(() => formFor(item));
-  const [tab, setTab] = useState<'file' | 'url'>(item && catalogMediaIdFromUrl(item.playbackUrl) ? 'file' : 'url');
+  const [tab, setTab] = useState<'file' | 'url'>(item && (catalogMediaIdFromUrl(item.playbackUrl) || recordingIdFromUrl(item.playbackUrl)) ? 'file' : 'url');
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [newCategory, setNewCategory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<UploadKind | null>(null);
@@ -126,7 +129,7 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
   const youtubeId = formYoutubeId(form.sourceValue, form.sourceType);
   const youtubeSourceInvalid = invalidYoutubeSource(form.sourceValue, form.sourceType);
   const autoChoice = thumbnailMode === 'auto' && youtubeId && thumbnailChoice?.id === youtubeId ? thumbnailChoice : null;
-  const uploadedSource = Boolean(catalogMediaIdFromUrl(form.sourceValue));
+  const uploadedSource = Boolean(catalogMediaIdFromUrl(form.sourceValue) || recordingIdFromUrl(form.sourceValue));
   const busy = saving || uploading !== null;
 
   // In auto mode a YouTube link fills the thumbnail with the best size YouTube has (maxresdefault, then sddefault, then hqdefault) as soon as it is pasted.
@@ -177,6 +180,19 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
     const body = new FormData(); body.set('file', file); body.set('kind', kind);
     try {
       const duration = kind === 'video' ? readDuration(file) : null;
+      // Videos go straight to video storage, whatever their size; the small upload below is for when none is connected.
+      const storage = kind === 'video' ? await adminFetch<{ ready?: boolean }>('/api/owner/recordings', 'Video storage could not be checked') : null;
+      if (storage?.ready) {
+        if (file.type !== 'video/mp4' && file.type !== 'video/webm') throw new Error('Video uploads must be MP4 or WebM.');
+        const id = crypto.randomUUID();
+        setUploadPercent(0);
+        const { url } = await registerVideo(id, await uploadVideo(id, file, setUploadPercent));
+        const length = await duration;
+        changeSource({ sourceValue: url, sourceType: 'mp4' });
+        setUploadName(file.name);
+        if (length) setField('durationLabel', length);
+        return;
+      }
       const response = await fetch('/api/admin/live-catalog/upload', { method: 'POST', credentials: 'include', body });
       const uploaded = await response.json().catch(() => ({})) as { url?: string; detail?: string; error?: string };
       if (response.status === 413) throw new Error(uploaded.detail || uploaded.error || 'That file is too large for this site to accept. Use a smaller file, or put the video on YouTube and paste its link.');
@@ -189,7 +205,7 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
       } else setCustomThumbnail(uploaded.url);
     } catch (cause) {
       setError(errorText(cause, 'File upload failed.'));
-    } finally { input.value = ''; setUploading(null); }
+    } finally { input.value = ''; setUploading(null); setUploadPercent(null); }
   };
 
   const preview = async () => {
@@ -245,8 +261,8 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
       </div>
 
       {tab === 'file' ? <div className={styles.field}><span>Video file</span>
-        <label className={styles.filePick} data-busy={uploading === 'video'}><Upload aria-hidden="true" /><span>{uploading === 'video' ? 'Uploading video…' : uploadName || (uploadedSource ? 'Uploaded video saved. Choose another to replace it.' : 'Choose an MP4 or WebM file')}</span><input type="file" accept="video/mp4,video/webm" aria-label="Video file" onChange={onFile('video')} disabled={busy} /></label>
-        <small>For short clips: the live site accepts files up to about 4 MB. For anything longer, use a YouTube link or URL.</small>
+        <label className={styles.filePick} data-busy={uploading === 'video'}><Upload aria-hidden="true" /><span>{uploading === 'video' ? `Uploading video${uploadPercent === null ? '' : ` ${uploadPercent}%`}…` : uploadName || (uploadedSource ? 'Uploaded video saved. Choose another to replace it.' : 'Choose an MP4 or WebM file')}</span><input type="file" accept="video/mp4,video/webm" aria-label="Video file" onChange={onFile('video')} disabled={busy} /></label>
+        <small>Full-length videos are fine. Keep this page open until the upload finishes.</small>
       </div> : <label className={styles.field}><span>Source URL</span>
         <span className={styles.withIcon}><Link2 aria-hidden="true" /><input value={form.sourceValue} onChange={(event) => changeSource({ sourceValue: event.target.value, ...(uploadedSource ? { sourceType: '' as const } : {}) })} placeholder="Paste a YouTube link or other video URL (e.g. https://youtu.be/...)" required aria-invalid={youtubeSourceInvalid || undefined} aria-describedby={youtubeSourceInvalid ? 'catalog-source-error' : undefined} /></span>
         {youtubeSourceInvalid ? <small className={styles.fieldError} id="catalog-source-error" role="alert">{INVALID_YOUTUBE_URL_MESSAGE}</small> : null}

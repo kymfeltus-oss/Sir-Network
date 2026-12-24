@@ -2,16 +2,19 @@ import { NextResponse } from "next/server";
 import { ensureLiveState } from "@/lib/live/state";
 import { readMotion } from "@/lib/live/motion";
 import { isGraphicOnAir, loadProductionConfig } from "@/lib/live/production";
+import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 import { normalizeGraphicsPreset, normalizeGraphicsTheme } from "@/lib/owner/graphics-data-plane";
 
 export const dynamic = "force-dynamic";
 
-/* Public production metadata for the live room. loadProductionConfig switches expired graphics off first, and
+/* Production metadata for the live room, for viewers whose SIR. Society level opens the live. loadProductionConfig switches expired graphics off first, and
    isGraphicOnAir drops any that expire between that write and this response; each graphic carries expiresAt so the
    room can take it down on time between reads. */
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const state = await ensureLiveState();
+    const gate = await societyLiveAccess(request);
+    if (state.is_live && !gate.allowed) return NextResponse.json({ ...societyLockedBody(gate), countdown: null, graphics: [], theme: null, motion: null }, { headers: { "Cache-Control": "no-store" } });
     const config = await loadProductionConfig();
     if (!state.is_live) return NextResponse.json({ countdown: null, graphics: [], theme: null, motion: null }, { headers: { "Cache-Control": "no-store" } });
     const graphics = config.graphics.presets.map(normalizeGraphicsPreset);

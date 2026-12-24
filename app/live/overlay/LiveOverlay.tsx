@@ -224,6 +224,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     setStatus('');
     try {
       const response = await fetch('/api/live/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
+      if (response.status === 403) void refresh(); // A level raised mid-live: the feed read shows the gate.
       if (!response.ok) throw new Error(await responseMessage(response, 'Chat message was not sent'));
       setComposer('');
       await refresh();
@@ -244,6 +245,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     reactionInFlight.current = true;
     try {
       const response = await fetch('/api/live/reactions', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reaction, clientRequestId: requestId() }) });
+      if (response.status === 403) void refresh(); // A level raised mid-live: the feed read shows the gate.
       if (!response.ok) throw new Error(await responseMessage(response, 'Reaction was not sent'));
       const result = await response.json().catch(() => null) as { accepted?: unknown } | null;
       own?.settle(result?.accepted !== false);
@@ -262,7 +264,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     window.setTimeout(() => setTapHearts(current => current.filter(item => item.id !== heart.id)), TAP_HEART_MS);
   }, []);
 
-  const { like, combo: likeCombo, likes } = useLikes({ live: feed.live, sessionId: feed.sessionId, likeCount: feed.game.likeCount, animations, onError: setStatus });
+  const { like, combo: likeCombo, likes } = useLikes({ live: feed.live, sessionId: feed.sessionId, likeCount: feed.game.likeCount, animations, onError: setStatus, onRefused: refresh });
   const likeAt = useCallback((point: { x: number; y: number }) => {
     showTapHeart(point.x, point.y);
     like();
@@ -296,6 +298,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     try {
       const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
       if (response.status === 402 && native) throw new Error(`Not enough coins for that gift. ${NATIVE_WALLET_MESSAGE}`);
+      if (response.status === 403) void refresh(); // A level raised mid-live: the feed read shows the gate.
       if (!response.ok) throw new Error(await responseMessage(response, 'Gift was not sent'));
       setStatus(`${label} sent${next.count > 1 ? ` · x${next.count} combo` : ''}.`);
       await Promise.all([refresh(), loadWallet()]);

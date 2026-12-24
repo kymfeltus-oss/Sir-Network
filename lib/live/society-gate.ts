@@ -2,6 +2,7 @@ import "server-only";
 
 import { currentUser, type UserRow } from "@/lib/auth";
 import { dbGet } from "@/lib/db";
+import { getActiveLiveSession } from "@/lib/live/session";
 import { defaultSociety, societyViewerContext, tierForRank, type SocietyTier } from "@/lib/society";
 
 export const SOCIETY_REQUIRED_CODE = "SOCIETY_REQUIRED";
@@ -68,6 +69,17 @@ export async function societyLiveAccessForUser(request: Request, userId: number 
   } catch {
     return access(false, minTierRank);
   }
+}
+
+/**
+ * The check before a signed-in member sends chat, a reaction or a gift: the same level that opens the video.
+ * Returns the refusal to send back, or null. The account hosting the broadcast is always let in, whatever its level.
+ */
+export async function societySendRefusal(request: Request, userId: number): Promise<SocietyLiveAccess | null> {
+  const gate = await societyLiveAccess(request);
+  if (gate.allowed) return null;
+  const session = await getActiveLiveSession();
+  return session && Number(session.hostUserId) === Number(userId) ? null : gate;
 }
 
 /** Whether this viewer's membership covers a saved live published for `minTierRank` and up (0: everyone). */

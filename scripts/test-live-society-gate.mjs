@@ -159,6 +159,75 @@ async function stopLocalServer() {
   await new Promise(resolve => setTimeout(resolve, 300));
 }
 
+/** Chat, on-screen graphics, reactions and gifts follow the same level as the video. Starts and ends at the Premier gate. */
+async function checkRoomExtras({ owner, nonMember, socialite, premier, founder, sessionId, societyId }) {
+  const setGate = async rank => assertStatus(await request('/api/society/live', { method: 'PUT', cookie: owner.cookie, body: { minTierRank: rank } }), 200, `gate ${rank}`);
+  const everyone = [['signed-out', '', 0], ['non-member', nonMember.cookie, 0], ['Socialite', socialite.cookie, 1], ['Premier', premier.cookie, 2], ['Founding', founder.cookie, 3], ['Owner', owner.cookie, 99]];
+  const giftId = (await request('/api/gifts/catalog')).json.gifts.sort((a, b) => a.coinCost - b.coinCost)[0].id;
+  const balance = userId => withDb(database => Number(database.prepare('SELECT balance FROM coin_wallets WHERE user_id=?').get(userId).balance));
+  const rows = table => withDb(database => Number(database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n));
+  for (const person of [nonMember, socialite, premier, founder]) withDb(database => database.prepare('INSERT INTO coin_wallets(user_id,balance,frozen,lifetime_purchased,lifetime_spent,updated) VALUES(?,?,0,0,0,?) ON CONFLICT(user_id) DO UPDATE SET balance=excluded.balance').run(person.user.id, 5000, Date.now()));
+
+  const secret = `Members graphic ${runId}`;
+  const graphic = await request('/api/owner/graphics/presets', { method: 'POST', cookie: owner.cookie, body: { type: 'LOWER_THIRD', contentPrimary: secret } });
+  assert.ok(graphic.response.ok, `save graphic: ${graphic.response.status}`);
+  const graphicId = withDb(database => database.prepare('SELECT id FROM owner_graphics_presets WHERE content_primary=?').get(secret).id);
+  assertStatus(await request('/api/owner/graphics/presets', { method: 'PATCH', cookie: owner.cookie, body: { id: graphicId, isActiveOnStream: true } }), 200, 'graphic on air');
+  const chatSecret = `Members chat ${runId}`;
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: owner.cookie, body: { body: chatSecret } }), 201, 'owner chat');
+  assertStatus(await request('/api/live/gifts', { method: 'POST', cookie: founder.cookie, body: { giftId, quantity: 1, clientRequestId: crypto.randomUUID() } }), 201, 'Founding gift');
+
+  for (const gate of [0, 1, 2, 3]) {
+    await setGate(gate);
+    for (const [label, cookie, rank] of everyone) {
+      const at = `gate ${gate} ${label}`;
+      const open = rank >= gate;
+      for (const [route, holds] of [['/api/live/chat', body => JSON.stringify(body).includes(chatSecret)], ['/api/live/production', body => JSON.stringify(body).includes(secret)], ['/api/live/gifts', body => body.gifts.length > 0]]) {
+        for (const headers of open ? [{}] : [{}, { 'x-society-view-as': 'founder' }]) {
+          const result = await request(route, { cookie, headers });
+          assertStatus(result, 200, `${at} ${route}`);
+          assert.equal(result.json.locked === true, !open, `${at} ${route}: locked`);
+          assert.equal(holds(result.json), open, `${at} ${route}: contents`);
+        }
+      }
+      const before = [rows('sir_live_chat_messages'), rows('live_session_reactions'), rows('live_gift_events')];
+      const user = { 'non-member': nonMember, Socialite: socialite, Premier: premier, Founding: founder }[label]?.user;
+      const coins = user && balance(user.id);
+      const sends = await Promise.all([
+        request('/api/live/chat', { method: 'POST', cookie, body: { body: `${at} hello` } }),
+        request('/api/live/reactions', { method: 'POST', cookie, body: { reaction: 'heart', count: 1, clientRequestId: crypto.randomUUID() } }),
+        ...(label === 'Owner' ? [] : [request('/api/live/gifts', { method: 'POST', cookie, body: { giftId, quantity: 1, clientRequestId: crypto.randomUUID() } })]),
+      ]);
+      const expected = !cookie ? [401, 401, 401] : open ? [201, 200, 201] : [403, 403, 403];
+      sends.forEach((result, index) => {
+        assertStatus(result, expected[index], `${at} send ${index}`);
+        if (expected[index] === 403) assert.equal(result.json.code, 'SOCIETY_REQUIRED', `${at} send ${index}: code`);
+      });
+      if (!cookie || !open) {
+        assert.deepEqual([rows('sir_live_chat_messages'), rows('live_session_reactions'), rows('live_gift_events')], before, `${at}: nothing saved`);
+        if (user) assert.equal(balance(user.id), coins, `${at}: no coins spent`);
+      } else if (user) assert.ok(balance(user.id) < coins, `${at}: gift charged`);
+    }
+  }
+
+  // The host keeps chatting whatever their level: a producer has no Society level of their own.
+  await setGate(2);
+  const setHost = (userId, role) => withDb(database => {
+    database.prepare('UPDATE users SET role=? WHERE id=?').run(role, nonMember.user.id);
+    database.prepare('UPDATE live_sessions SET host_user_id=? WHERE id=?').run(userId, sessionId);
+  });
+  setHost(nonMember.user.id, 'producer');
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Host here' } }), 201, 'producer host chat');
+  setHost(owner.user.id, 'user');
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Not host' } }), 403, 'former host chat');
+  // A membership that has run out closes all three at once.
+  setMembership(premier.user.id, societyId, 2, 'active', { cancelAtPeriodEnd: 1, currentPeriodEnd: Math.floor(Date.now() / 1000) - 10 });
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: premier.cookie, body: { body: 'Expired' } }), 403, 'expired member chat');
+  assertStatus(await request('/api/live/gifts', { method: 'POST', cookie: premier.cookie, body: { giftId, quantity: 1 } }), 403, 'expired member gift');
+  assert.equal((await request('/api/live/production', { cookie: premier.cookie })).json.locked, true, 'expired member graphics');
+  setMembership(premier.user.id, societyId, 2);
+}
+
 try {
   if (managedServer) await startLocalServer();
 
@@ -272,6 +341,7 @@ try {
   // Invite preview/request is allowed without media; only the current session's admitted guest record bypasses the gate.
   const guestSessionId = `gate-test-${runId}`;
   seedLiveSession(owner.user.id, guestSessionId);
+  await checkRoomExtras({ owner, nonMember, socialite, premier, founder, sessionId: guestSessionId, societyId: Number(society.id) });
   const invite = await request('/api/owner/live/guests', { method: 'POST', cookie: owner.cookie, body: { ttlSeconds: 600 } });
   assertStatus(invite, 201, 'owner creates guest invite');
   assert.ok(invite.json?.token, 'guest invite token');
@@ -282,14 +352,16 @@ try {
   assert.ok(guestParticipant?.mediaChannel, 'guest participant receives a private media channel only as metadata for the invite flow');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 403, 'unadmitted guest cannot watch');
   assertStatus(await request(`/api/live/guest?token=${encodeURIComponent(invite.json.token)}`, { cookie: forwarded.cookie }), 200, 'forwarded invite preview');
-  assertStatus(await request('/api/live/guest', { method: 'POST', cookie: forwarded.cookie, body: { action: 'request', token: invite.json.token } }), 409, 'forwarded invite cannot occupy the active guest slot');
+  assertStatus(await request('/api/live/guest', { method: 'POST', cookie: forwarded.cookie, body: { action: 'request', token: invite.json.token } }), 201, 'forwarded invite may ask to join, and waits for the host');
   assertStatus(await request('/api/stream/manifest', { cookie: forwarded.cookie }), 403, 'forwarded invite holder cannot watch');
   setGuestStatus(nonMember.user.id, guestSessionId, 'admitted');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 200, 'admitted guest can watch host');
   const guestSignal = await request('/api/live/signaling', { method: 'POST', cookie: nonMember.cookie, body: { channel: guestParticipant.mediaChannel, senderId: 'guest-client', targetId: 'publisher', payload: { type: 'ice', candidate: {} } } });
   assertStatus(guestSignal, 200, 'admitted guest can publish on own channel');
   assertStatus(await request(`/api/live/signaling?channel=${encodeURIComponent(guestParticipant.mediaChannel)}&targetId=publisher&after=0`, { cookie: forwarded.cookie }), 403, 'unadmitted forwarded viewer cannot receive guest camera');
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Hello from the stage' } }), 201, 'admitted guest can chat');
   setGuestStatus(nonMember.user.id, guestSessionId, 'removed');
+  assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Still here?' } }), 403, 'removed guest cannot chat');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 403, 'removed guest loses host access');
   withDb(database => database.prepare('UPDATE live_sessions SET status=?,updated_at=? WHERE id=?').run('ended', Date.now(), guestSessionId));
 
@@ -321,7 +393,7 @@ try {
   seedLiveState();
 
   await stopLocalServer();
-  console.log(JSON.stringify({ status: 'PASS', mode: 'sqlite', checks: ['all_account_types_at_gate_0_and_2', 'gate_1_and_gate_3', 'locked_responses_without_media_secrets', 'media_and_signaling_403', 'view_as_and_session_spoofing', 'expired_and_canceled_memberships', 'mid_stream_revoke_and_public_restore', 'invite_preview_and_admission', 'guest_camera_channel_gate', 'publisher_signaling', 'cross_instance_revoke', 'stale_viewer_revoke', 'publisher_identity_isolated_from_admin_edits'], simulation: false, liveDatabase: false }));
+  console.log(JSON.stringify({ status: 'PASS', mode: 'sqlite', checks: ['all_account_types_at_gate_0_and_2', 'gate_1_and_gate_3', 'locked_responses_without_media_secrets', 'media_and_signaling_403', 'view_as_and_session_spoofing', 'expired_and_canceled_memberships', 'mid_stream_revoke_and_public_restore', 'invite_preview_and_admission', 'guest_camera_channel_gate', 'chat_graphics_reactions_gifts_gate', 'publisher_signaling', 'cross_instance_revoke', 'stale_viewer_revoke', 'publisher_identity_isolated_from_admin_edits'], simulation: false, liveDatabase: false }));
 } finally {
   await stopLocalServer();
   if (temporaryDb) await fsp.rm(dbPath, { force: true }).catch(() => {});

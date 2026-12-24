@@ -13,11 +13,13 @@ type LikesOptions = {
   likeCount: number;
   animations: RefObject<GiftAnimationHandle | null>;
   onError: (message: string) => void;
+  /** The server refused the likes (403): the viewer's level may no longer open this live. */
+  onRefused: () => void;
 };
 
 /* Likes: each tap floats a heart, adds to the combo and shows in the count at once, and taps go to the server together
    every few seconds (POST /api/live/reactions with `count`). */
-export function useLikes({ live, sessionId, likeCount, animations, onError }: LikesOptions) {
+export function useLikes({ live, sessionId, likeCount, animations, onError, onRefused }: LikesOptions) {
   // Taps the server has not answered for yet, and its latest answer, which can be newer than the feed.
   const [unsent, setUnsent] = useState(0);
   const [confirmed, setConfirmed] = useState<{ sessionId: string | null; count: number }>({ sessionId: null, count: 0 });
@@ -28,7 +30,8 @@ export function useLikes({ live, sessionId, likeCount, animations, onError }: Li
   const comboTimer = useRef<number | undefined>(undefined);
   const session = useRef(sessionId);
   const report = useRef(onError);
-  useEffect(() => { session.current = sessionId; report.current = onError; }, [onError, sessionId]);
+  const refused = useRef(onRefused);
+  useEffect(() => { session.current = sessionId; report.current = onError; refused.current = onRefused; }, [onError, onRefused, sessionId]);
 
   const flush = useCallback(async (leaving = false) => {
     window.clearTimeout(flushTimer.current);
@@ -44,6 +47,7 @@ export function useLikes({ live, sessionId, likeCount, animations, onError }: Li
       const clientRequestId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const response = await fetch('/api/live/reactions', { method: 'POST', credentials: 'include', keepalive: leaving, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reaction: 'heart', count, clientRequestId }) });
       const body = await response.json().catch(() => ({})) as { accepted?: boolean; likeCount?: number; error?: string };
+      if (response.status === 403) refused.current();
       if (!response.ok) throw new Error(body.error || 'Your likes were not sent.');
       own?.settle(body.accepted !== false);
       if (typeof body.likeCount === 'number') setConfirmed({ sessionId: sentFor, count: body.likeCount });

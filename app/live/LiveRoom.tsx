@@ -28,7 +28,7 @@ import type { GraphicsRenderModel, OwnerGraphicsTheme } from "../../lib/owner/gr
 type LiveState = { isLive?: boolean; active?: boolean; status?: string; state?: string; source?: string; publishMode?: string; playbackStatus?: string; title?: string; headliner?: string; updatedAt?: string; locked?: boolean; code?: string; minTierRank?: number; requiredTier?: string };
 type LiveGuestParticipant = { id: string; role: "host" | "guest"; status: "admitted" | "connected"; displayName: string; handle?: string | null; mediaChannel: string | null };
 type CatalogVideo = { id: number; title: string; category: string; description: string; sourceType: "mux" | "youtube" | "mp4" | "hls"; playbackUrl: string; thumbnailUrl: string; durationLabel: string; featured: boolean; active: boolean };
-type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null; motion?: BroadcastMotion | null };
+type ProductionGraphicsResponse = { graphics?: GraphicsRenderModel[]; theme?: OwnerGraphicsTheme | null; motion?: BroadcastMotion | null; locked?: boolean; minTierRank?: number };
 
 async function errorInfo(response: Response, message: string) {
   const body = await response.json().catch(() => ({})) as { error?: string; detail?: string; code?: string; minTierRank?: number };
@@ -114,7 +114,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
       return;
     }
     const [production, source] = await Promise.allSettled([
-      fetch("/api/live/production", { cache: "no-store" }).then(async (response) => {
+      fetch("/api/live/production", { cache: "no-store", credentials: "include" }).then(async (response) => {
         if (!response.ok) throw new Error((await errorInfo(response, "Live graphics unavailable")).message);
         return (await response.json()) as ProductionGraphicsResponse;
       }),
@@ -138,6 +138,12 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
           return { cameraChannel: null, playbackUrl: (await response.json() as { playbackUrl?: string | null }).playbackUrl ?? null };
         }),
     ]);
+    // The level was raised between the status read and this one: show the gate, and none of the broadcast.
+    if (production.status === "fulfilled" && production.value.locked) {
+      setLocked({ minTierRank: production.value.minTierRank ?? 1 });
+      setGraphics([]); setGraphicsTheme(null); setMotion(null); setPlaybackUrl(null); setCameraChannel(null); setLoadError("");
+      return;
+    }
     // Graphics are secondary: a failed read hides them rather than keeping ones that may have been taken off air.
     setGraphics(production.status === "fulfilled" ? production.value.graphics ?? [] : []);
     setGraphicsTheme(production.status === "fulfilled" ? production.value.theme ?? null : null);

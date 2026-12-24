@@ -11,6 +11,9 @@
 .panel { min-width: 0; padding: 20px; background: #1b1b1d; border: 1px solid var(--line); }
 .wide { grid-column: 1 / -1; }
 .panel h2 { margin: 8px 0 14px; font-size: clamp(26px, 3vw, 38px); line-height: 1; letter-spacing: -.05em; }
+.auditViews { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+.auditViews .catalogAction { min-height: 44px; padding: 0 14px; font-size: 13px; }
+.auditViews [aria-pressed='true'] { border-color: var(--citron); color: var(--citron); }
 .list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .list li { display: grid; gap: 4px; min-height: 52px; padding: 11px 12px; border-left: 3px solid var(--rose); background: #242427; }
 .list strong { overflow-wrap: anywhere; }

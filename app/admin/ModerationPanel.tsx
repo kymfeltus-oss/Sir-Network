@@ -9,6 +9,7 @@ type Report = { type: keyof typeof TYPES; id: number; reason: string; created: n
 type Queue = { reports: Report[]; suspended: Account[] };
 
 const TYPES = { post: 'Post', comment: 'Comment', live_chat: 'Live chat message', message: 'Direct message', society_comment: 'Society comment', society_thread: 'Society discussion', society_reply: 'Society reply' };
+const nounFor = (type: Report['type']) => TYPES[type].toLowerCase().replace('society', 'Society');
 
 async function call(url: string, body?: object) {
   const response = await fetch(url, body ? { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' });
@@ -34,7 +35,10 @@ export default function ModerationPanel({ refreshToken, onChange }: { refreshTok
     setBusy(true); setError(''); setMessage('');
     try { await work(); setMessage(done); await load(); onChange(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'That did not work.'); } finally { setBusy(false); }
   };
-  const settle = (report: Report, decision: 'remove' | 'dismiss') => act(() => call(`/api/admin/report/${report.id}`, { report_type: report.type, decision }), decision === 'remove' ? `${TYPES[report.type]} removed.` : 'Report dismissed.');
+  const settle = (report: Report, decision: 'remove' | 'dismiss') => {
+    if (decision === 'remove' && !window.confirm(`Remove this ${nounFor(report.type)} by @${report.author.handle}? Members will no longer see it, and every open report about it is settled. It can't be put back from here.`)) return;
+    void act(() => call(`/api/admin/report/${report.id}`, { report_type: report.type, decision }), decision === 'remove' ? `${TYPES[report.type]} removed.` : 'Report dismissed.');
+  };
   const suspend = (account: Account, suspended: boolean) => {
     if (suspended && !window.confirm(`Suspend @${account.handle}? They are signed out everywhere, can't sign in, and their posts, comments and chat are hidden until you lift it. A paid membership keeps billing unless it is cancelled.`)) return;
     void act(() => call(`/api/admin/users/${account.id}/suspend`, { suspended }), suspended ? `@${account.handle} is suspended.` : `@${account.handle}'s suspension is lifted.`);
@@ -50,8 +54,8 @@ export default function ModerationPanel({ refreshToken, onChange }: { refreshTok
     {report.status === 'open' ? null : <span>{report.status === 'dismiss' ? 'Dismissed' : 'Removed'}</span>}
     <div className={styles.catalogButtons}>
       {report.status === 'open' ? <>
-        {report.removed ? null : <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" disabled={busy} onClick={() => void settle(report, 'remove')}>Remove {TYPES[report.type].toLowerCase().replace('society', 'Society')}</button>}
-        <button className={styles.catalogAction} type="button" disabled={busy} onClick={() => void settle(report, 'dismiss')}>Dismiss report</button>
+        {report.removed ? null : <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" disabled={busy} onClick={() => settle(report, 'remove')}>Remove {nounFor(report.type)}</button>}
+        <button className={styles.catalogAction} type="button" disabled={busy} onClick={() => settle(report, 'dismiss')}>Dismiss report</button>
       </> : null}
       {report.author.staff ? null : <button className={`${styles.catalogAction} ${report.author.suspended ? '' : styles.catalogDanger}`} type="button" disabled={busy} onClick={() => suspend(report.author, !report.author.suspended)}>{report.author.suspended ? 'Lift suspension' : 'Suspend user'}</button>}
       {report.postId && !report.removed && !report.author.suspended ? <Link className={styles.catalogAction} href={`/social/post/${report.postId}`} target="_blank">Open post</Link> : null}

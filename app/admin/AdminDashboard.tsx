@@ -10,28 +10,18 @@ import StreetCommitteeDesk from '@/components/owner/StreetCommitteeDesk';
 import StreamDestinations from '@/components/owner/StreamDestinations';
 import styles from './Admin.module.css';
 
-type AdminRow = {
-  id?: number;
-  title?: string;
-  kind?: string;
-  action?: string;
-  created?: number;
-  [key: string]: unknown;
-};
+type AuditEntry = { id: number; who: string; did: string; created: number };
+type AuditView = 'audit' | 'memberActivity';
 
 type AdminSnapshot = {
   users: number;
   channels: number;
   openReports: number;
-  audit: AdminRow[];
+  audit: AuditEntry[];
+  memberActivity: AuditEntry[];
 };
 
-function rowLabel(row: AdminRow, fallback: string) {
-  if (row.title) return row.title;
-  if (row.kind) return String(row.kind).replaceAll('_', ' ');
-  if (row.action) return String(row.action).replaceAll('_', ' ');
-  return fallback;
-}
+const AUDIT_VIEWS: Array<[AuditView, string]> = [['audit', 'Admin actions'], ['memberActivity', 'Member activity']];
 
 function dateLabel(value: unknown) {
   const seconds = Number(value || 0);
@@ -43,6 +33,7 @@ export default function AdminDashboard() {
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [auditView, setAuditView] = useState<AuditView>('audit');
   const [catalogRefreshToken, setCatalogRefreshToken] = useState(0);
 
   const load = useCallback(async () => {
@@ -56,7 +47,8 @@ export default function AdminDashboard() {
         users: Number(body.users || 0),
         channels: Number(body.channels || 0),
         openReports: Number(body.openReports || 0),
-        audit: Array.isArray(body.audit) ? body.audit : []
+        audit: Array.isArray(body.audit) ? body.audit : [],
+        memberActivity: Array.isArray(body.memberActivity) ? body.memberActivity : []
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Admin data could not be loaded.');
@@ -83,7 +75,7 @@ export default function AdminDashboard() {
         <div className={styles.metric}><span>Users</span><strong>{snapshot?.users ?? '—'}</strong></div>
         <div className={styles.metric}><span>Channels</span><strong>{snapshot?.channels ?? '—'}</strong></div>
         <div className={styles.metric}><span>Open reports</span><strong>{snapshot?.openReports ?? '—'}</strong></div>
-        <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
+        <div className={styles.metric}><span>Admin actions</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
       <p className={styles.toolLinks}>More production tools: <Link href="/owner/countdown">Countdown</Link></p>
       <div id="discover-polls"><DiscoverPolls refreshToken={catalogRefreshToken} /></div>
@@ -91,7 +83,8 @@ export default function AdminDashboard() {
         <ModerationPanel refreshToken={catalogRefreshToken} onChange={() => void load()} />
         <section className={`${styles.panel} ${styles.wide}`} aria-labelledby="audit-title">
           <div><span className={styles.eyebrow}>AUDIT</span><h2 id="audit-title">Recent activity</h2></div>
-          {snapshot?.audit.length ? <ul className={styles.list}>{snapshot.audit.slice(0, 20).map((row, index) => <li key={String(row.id ?? `audit-${index}`)}><strong>{rowLabel(row, 'Audit event')}</strong><span>Entry #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No audit entries are currently returned.</p>}
+          <div className={styles.auditViews} role="group" aria-label="Show">{AUDIT_VIEWS.map(([key, label]) => <button key={key} className={styles.catalogAction} type="button" aria-pressed={auditView === key} onClick={() => setAuditView(key)}>{label}</button>)}</div>
+          {snapshot?.[auditView].length ? <ul className={styles.list}>{snapshot[auditView].slice(0, 20).map(row => <li key={row.id}><strong>{row.did}</strong><span>By {row.who} · {dateLabel(row.created)} · Entry #{row.id}</span></li>)}</ul> : <p className={styles.muted}>{snapshot ? auditView === 'audit' ? 'No admin actions yet.' : 'No member activity yet.' : 'No audit entries are currently returned.'}</p>}
         </section>
       </div>
       <StreetCommitteeDesk />

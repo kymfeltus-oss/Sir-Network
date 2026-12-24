@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin';
-import { DatabaseUnavailableError, dbAll, dbGet } from '@/lib/db';
+import { auditLog } from '@/lib/audit-log';
+import { DatabaseUnavailableError, dbGet } from '@/lib/db';
 import { handleError } from '@/lib/http';
 import { countOpenReports } from '@/lib/moderation';
 
@@ -11,18 +12,19 @@ export async function GET(request: Request) {
     const access = await requireAdmin(request);
     if ('response' in access) return access.response;
 
-    const [users, channels, openReports, audit] = await Promise.all([
+    const [users, channels, openReports] = await Promise.all([
       dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM users WHERE role<>'deleted'"),
       dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM channels'),
       countOpenReports(),
-      dbAll('SELECT * FROM audit ORDER BY id DESC LIMIT 100'),
     ]);
+    const { audit, memberActivity } = await auditLog();
 
     return NextResponse.json({
       users: Number(users?.count || 0),
       channels: Number(channels?.count || 0),
       openReports,
       audit,
+      memberActivity,
     });
   } catch (error) {
     if (error instanceof DatabaseUnavailableError) return handleError(error);

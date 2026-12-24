@@ -9,6 +9,8 @@ const VIDEO_BITS = 2_500_000;
 const AUDIO_BITS = 128_000;
 const SHORTEST_MS = 5_000;
 const THUMBNAIL_AT_MS = 8_000;
+/** At the end of the live, the file matters more than its picture. */
+const THUMBNAIL_WAIT_MS = 2_000;
 
 /* H.264 with AAC first: it plays on iPhones. A plain "video/mp4" would give VP9 in Chrome, which many do not play. */
 const TYPES = ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4;codecs=avc1.640028,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm"];
@@ -28,6 +30,7 @@ export class StageRecorder {
   private writes: Promise<unknown> = Promise.resolve();
   private stopping: Promise<SavedLive | null> | null = null;
   private failed = false;
+  private thumbnailAsked = false;
 
   constructor(source: StageSource, live: Pick<SavedLive, "title" | "minTierRank">, private readonly onFailure: (message: string) => void) {
     const type = recorderType();
@@ -74,12 +77,12 @@ export class StageRecorder {
   private onFrame(guests: number) {
     const stage = this.live.stage ??= [];
     if (stage.at(-1)?.guests !== guests) stage.push({ at: this.elapsed(), guests });
-    if (this.startedMs && !this.live.thumbnail && performance.now() - this.startedMs > THUMBNAIL_AT_MS) this.takeThumbnail();
+    if (this.startedMs && !this.thumbnailAsked && performance.now() - this.startedMs > THUMBNAIL_AT_MS) void this.takeThumbnail();
   }
 
-  private takeThumbnail() {
-    this.live.thumbnail = new Blob();
-    this.mixer.canvas.toBlob((blob) => { this.live.thumbnail = blob; }, "image/jpeg", 0.82);
+  private async takeThumbnail() {
+    this.thumbnailAsked = true;
+    this.live.thumbnail = await this.mixer.photo();
   }
 
   private save(blob: Blob) {
@@ -109,13 +112,15 @@ export class StageRecorder {
   }
 
   private async finish(): Promise<SavedLive | null> {
-    if (!this.live.thumbnail) this.takeThumbnail();
     this.mixer.stop();
+    // A short live, or a browser that could not take one while it was on.
+    const thumbnail = this.live.thumbnail ? null : this.takeThumbnail();
     const recorder = this.recorder;
     if (recorder && recorder.state !== "inactive") {
       await new Promise<void>((resolve) => { recorder.onstop = () => resolve(); recorder.stop(); });
     }
     await this.writes;
+    await Promise.race([thumbnail, new Promise((resolve) => setTimeout(resolve, THUMBNAIL_WAIT_MS))]);
     this.mixer.close();
     if (this.live.durationMs < SHORTEST_MS || this.live.bytes <= 0) {
       await deleteLive(this.live.id);

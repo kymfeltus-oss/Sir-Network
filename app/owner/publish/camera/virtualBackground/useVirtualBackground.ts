@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import type { FinderStatus, VirtualBackgroundEngine } from "./engine";
+import type { BackgroundLoad, FinderStatus, VirtualBackgroundEngine } from "./engine";
 import { DEFAULT_SETTINGS, loadCustomImage, loadSettings, prepareCustomImage, saveCustomImage, saveSettings, type VirtualBackgroundSettings } from "./settings";
 
 const START_TIMEOUT_MS = 25_000;
@@ -42,6 +42,7 @@ export function useVirtualBackground(options: Options) {
   const [state, setState] = useState<VirtualBackgroundState>("off");
   const [notice, setNotice] = useState<string | null>(null);
   const [finder, setFinder] = useState<FinderStatus>("loading");
+  const [load, setLoad] = useState<BackgroundLoad | null>(null);
 
   const restore = useCallback(() => {
     restoredRef.current ??= (async () => {
@@ -78,6 +79,7 @@ export function useVirtualBackground(options: Options) {
     let timer: number | undefined;
     let expired = false;
     setFinder("loading");
+    setLoad(null);
     const creating = Engine.create({
       video,
       preview,
@@ -87,6 +89,10 @@ export function useVirtualBackground(options: Options) {
       onFinder: (status, ms) => {
         setFinder(status);
         optionsRef.current.log("virtual-background-finder", ms === undefined ? { status } : { status, ms });
+      },
+      onLoad: (next) => {
+        setLoad(next);
+        optionsRef.current.log("virtual-background-load", { ...next });
       },
       onFailure: (error) => {
         engineRef.current = null;
@@ -214,5 +220,5 @@ export function useVirtualBackground(options: Options) {
 
   const isPublishing = useCallback(() => engineRef.current !== null, []);
 
-  return { settings, state, finder: state === "on" ? finder : null, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
+  return { settings, state, finder: state === "on" ? finder : null, load: state === "on" ? load : null, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
 }

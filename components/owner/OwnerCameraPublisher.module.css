@@ -3,6 +3,17 @@
   display: contents;
 }
 
+/* On air, but the picture reaches nobody. */
+.publisherRoot .noVideoBadge {
+  background: #ffc24b;
+  color: #1b1200;
+}
+
+.noVideoBadge > i {
+  background: #1b1200;
+  box-shadow: none;
+}
+
 .quickControls {
   display: flex;
   min-width: 0;

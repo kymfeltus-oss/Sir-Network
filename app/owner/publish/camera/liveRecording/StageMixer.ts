@@ -1,7 +1,14 @@
 /* What viewers see and hear, as one steady picture and one steady sound: the streamer and any guests drawn on one canvas,
    with everyone's sound mixed. Flipping the camera, changing the background or bringing on a guest never breaks it. */
 
+import { FrameClock, LoadGovernor } from "../frameClock";
+import { StageReader } from "./stageReader";
+
 export const STAGE_FPS = 30;
+/** Pictures per second, step by step, when the device cannot keep up. */
+const RATES = [STAGE_FPS, 20, 12];
+/** The recording and the other platforms come after the live itself: each takes at most about a sixth of the page. */
+const REST_SHARE = 5;
 
 export type StageGuest = { name: string; video: HTMLVideoElement };
 export type StageSource = { host: () => MediaStream | null; guests: () => StageGuest[] };
@@ -34,8 +41,10 @@ export class StageMixer {
   private readonly audio: AudioContext;
   private readonly mix: MediaStreamAudioDestinationNode;
   private readonly voices = new Map<string, MediaStreamAudioSourceNode>();
-  private worker: Worker | null = null;
-  private timer: number | null = null;
+  private readonly governor = new LoadGovernor(RATES);
+  private readonly clock: FrameClock;
+  /** Null in browsers without OffscreenCanvas. */
+  private readonly reader: StageReader | null;
   private closed = false;
 
   /** `onFrame` runs after each picture, with the number of guests in it. */
@@ -55,21 +64,22 @@ export class StageMixer {
     this.tune();
     this.stream = new MediaStream([...this.canvas.captureStream(STAGE_FPS).getVideoTracks(), ...this.mix.stream.getAudioTracks()]);
 
-    // The page's own timers slow down in a background tab, and the Control Room is often in front during a live.
-    const tick = () => this.tick();
-    const pageTimer = () => { this.worker = null; if (!this.closed) this.timer ??= window.setInterval(tick, 1000 / STAGE_FPS); };
-    try {
-      this.worker = new Worker("/publisher-heartbeat-worker.js");
-      this.worker.onmessage = tick;
-      this.worker.onerror = pageTimer;
-      this.worker.postMessage(1000 / STAGE_FPS);
-    } catch { pageTimer(); }
+    this.reader = StageReader.supported() ? new StageReader(this.canvas) : null;
+    this.clock = new FrameClock({ draw: (lateMs) => this.tick(lateMs), frameMs: () => this.governor.frameMs, restShare: REST_SHARE });
   }
 
-  private tick() {
+  private tick(lateMs: number) {
     if (this.closed || this.paused) return;
-    this.draw();
+    const startedAt = performance.now();
+    // Drawing only queues work for the graphics processor. Pictures added faster than it draws them would hold up the
+    // virtual background, the viewers' video and in the end the whole page, so they wait here instead.
+    if (this.reader?.ready(startedAt) !== false) {
+      this.draw();
+      this.reader?.drawn(performance.now());
+    }
     this.tune();
+    const now = performance.now();
+    this.governor.record(now - startedAt, Math.max(lateMs, this.reader?.lagMs ?? 0), now);
   }
 
   private draw() {
@@ -129,15 +139,21 @@ export class StageMixer {
     }
   }
 
+  /** The picture as it is now, or null. Never holds up the page while the live is on. */
+  async photo(): Promise<Blob | null> {
+    if (this.reader) return this.reader.jpeg();
+    return this.closed ? new Promise((resolve) => this.canvas.toBlob(resolve, "image/jpeg", 0.82)) : null;
+  }
+
   /** Stops drawing and listening. The canvas keeps its last picture until `close`. */
   stop() {
     this.closed = true;
-    this.worker?.terminate();
-    if (this.timer !== null) window.clearInterval(this.timer);
+    this.clock.stop();
   }
 
   close() {
     this.stop();
+    this.reader?.close();
     for (const voice of this.voices.values()) voice.disconnect();
     this.stream.getTracks().forEach((track) => track.stop());
     void this.audio.close();

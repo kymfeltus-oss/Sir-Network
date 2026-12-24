@@ -330,16 +330,16 @@ export class VirtualBackgroundCompositor {
     });
   }
 
-  /** Copies picture 0 or 1 onto a canvas of its own, resizing that canvas to match. */
-  copyTo(context: CanvasRenderingContext2D, index: 0 | 1) {
+  /** Copies picture 0 or 1 onto a canvas of its own, at `size`: the full picture even when it was made smaller. */
+  copyTo(context: CanvasRenderingContext2D, index: 0 | 1, size: { width: number; height: number }) {
     const { width, height } = this.frame;
     const target = context.canvas;
-    if (target.width !== width || target.height !== height) {
-      target.width = width;
-      target.height = height;
+    if (target.width !== size.width || target.height !== size.height) {
+      target.width = size.width;
+      target.height = size.height;
     }
     const { x, top } = this.slot(index);
-    context.drawImage(this.canvas, x, top, width, height, 0, 0, width, height);
+    context.drawImage(this.canvas, x, top, width, height, 0, 0, size.width, size.height);
   }
 
   private slot(index: number) {

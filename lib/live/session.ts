@@ -405,14 +405,18 @@ async function endSessionRow(session: SessionRow, actorUserId: number | null, pa
     await dbRun("UPDATE live_session_participants SET status=?,left_at=?,updated_at=? WHERE session_id=? AND status IN (?,?,?)", ["left", now, now, session.id, ...ACTIVE_PARTICIPANT_STATUSES]);
     await closeOpenGiftBroadcasts(now);
     await publishLiveEvent(String(session.id), "live.session.ended", actorUserId, null, payload);
+    // The admin audit log (lib/audit-log.ts) names whoever ended a show that someone else was hosting.
+    if (actorUserId !== null && actorUserId !== Number(session.host_user_id)) {
+      await dbRun("INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)", [actorUserId, "broadcast.end_other_host", session.host_user_id ?? null, Math.floor(now / 1000)]);
+    }
   });
   // Every way a live can end comes through here: the owner, a closed camera page, a lapsed lease.
   const { stopRelay } = await import("@/lib/live/relay");
   await stopRelay(String(session.id));
 }
 
-/** Any production account may end the show, not only its host: the picture is already off air when this runs, and a
-    refusal here would leave the room open with nothing in it. Callers check the account (requireOwner). */
+/** Any owner, admin or producer account may end the show, not only its host: the picture is already off air when this
+    runs, and a refusal here would leave the room open with nothing in it. Callers check the account (requireOwner). */
 export async function endActiveLiveSession(actorEmail: string) {
   const session = await activeSessionRow();
   if (!session) return null;
@@ -521,6 +525,11 @@ async function placeGuestRequest(sessionId: string, userId: number, check: { inv
   let participantId = "";
   await dbTransaction(async () => {
     await lockGuests(sessionId);
+    if (check.inviteId) {
+      // A link belongs to the first person who uses it. They can come back with it until the host removes them.
+      const [claimed] = await dbAll<DbRow>("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=? AND revoked_at IS NULL AND (accepted_at IS NULL OR accepted_by=?) RETURNING id", [userId, Date.now(), check.inviteId, userId]);
+      if (!claimed) throw new LiveSessionError("This guest invite has already been used. Ask the host for a new one.", 409);
+    }
     const prior = await dbGet<ParticipantRow>("SELECT * FROM live_session_participants WHERE session_id=? AND user_id=? AND role=? ORDER BY updated_at DESC LIMIT 1", [sessionId, userId, "guest"]);
     participantId = prior ? String(prior.id) : randomUUID();
     if (prior && ACTIVE_PARTICIPANT_STATUSES.includes(String(prior.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return;
@@ -537,7 +546,6 @@ async function placeGuestRequest(sessionId: string, userId: number, check: { inv
     } else {
       await dbRun("INSERT INTO live_session_participants(id,session_id,user_id,role,status,display_name,media_channel,requested_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)", [participantId, sessionId, userId, "guest", "requested", user.name || user.handle, mediaChannel, now, now]);
     }
-    if (check.inviteId) await dbRun("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=?", [userId, now, check.inviteId]);
     await publishLiveEvent(sessionId, "live.guest.requested", userId, participantId, { displayName: user.name || user.handle });
   });
   const participant = await dbGet<ParticipantRow>("SELECT p.*,u.handle,u.name FROM live_session_participants p LEFT JOIN users u ON u.id=p.user_id WHERE p.id=?", [participantId]);
@@ -684,7 +692,12 @@ export async function removeGuest(actorEmail: string, participantId: string) {
   if (!ACTIVE_PARTICIPANT_STATUSES.includes(String(participant.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return participantFromRow(participant);
   const now = Date.now();
   const waiting = participant.status === "requested";
-  await dbRun("UPDATE live_session_participants SET status=?,removed_at=?,updated_at=? WHERE id=? AND status IN (?,?,?)", [waiting ? "declined" : "removed", now, now, participantId, ...ACTIVE_PARTICIPANT_STATUSES]);
+  await dbTransaction(async () => {
+    await lockGuests(String(participant.session_id));
+    await dbRun("UPDATE live_session_participants SET status=?,removed_at=?,updated_at=? WHERE id=? AND status IN (?,?,?)", [waiting ? "declined" : "removed", now, now, participantId, ...ACTIVE_PARTICIPANT_STATUSES]);
+    // Taken off the stage: the link they came in with stops working too.
+    if (!waiting) await dbRun("UPDATE live_session_invites SET revoked_at=? WHERE session_id=? AND accepted_by=? AND revoked_at IS NULL", [now, participant.session_id, participant.user_id]);
+  });
   await publishLiveEvent(String(participant.session_id), waiting ? "live.guest.declined" : "live.guest.removed", host.id, participantId, {});
   return participantFromRow((await guestParticipant(participantId))!);
 }

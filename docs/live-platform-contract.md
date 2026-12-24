@@ -25,6 +25,7 @@ This contract is the backend handoff for the TikTok-LIVE-style experience. The e
 ## Guests
 
 - `POST /api/owner/live/guests` creates a short-lived invite token for the active host session.
+- An invite is single-use: it belongs to the first account that requests with it, and any other account gets 409. That account can come back with it until the host removes them from the stage, which revokes it.
 - `GET /api/live/guest?token=...` previews an invite.
 - Authenticated guests call `POST /api/live/guest` with `{ action: "request", token }`.
 - Hosts call `PATCH /api/owner/live/guests/:participantId` with `{ action: "admit" | "remove" | "mute", muted? }`.

@@ -62,8 +62,8 @@ export default function ShowCountdown({ initial, overlay = false }: { initial: P
         {timer}
         <p className={styles.detail}>{startLine(show.startsAt)}</p>
       </> : <>
-        <h1>{data ? "No show is scheduled yet" : "The countdown couldn’t be loaded"}</h1>
-        <p className={styles.detail}>{data ? "Check back soon." : "This page keeps trying."}</p>
+        <h1>{data?.ended ? "The show has ended" : data ? "No show is scheduled yet" : "The countdown couldn’t be loaded"}</h1>
+        <p className={styles.detail}>{data?.ended ? "Thanks for watching. Check back for the next one." : data ? "Check back soon." : "This page keeps trying."}</p>
       </>}
     </main>
   );

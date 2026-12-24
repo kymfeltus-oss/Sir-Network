@@ -352,7 +352,9 @@ try {
   assert.ok(guestParticipant?.mediaChannel, 'guest participant receives a private media channel only as metadata for the invite flow');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 403, 'unadmitted guest cannot watch');
   assertStatus(await request(`/api/live/guest?token=${encodeURIComponent(invite.json.token)}`, { cookie: forwarded.cookie }), 200, 'forwarded invite preview');
-  assertStatus(await request('/api/live/guest', { method: 'POST', cookie: forwarded.cookie, body: { action: 'request', token: invite.json.token } }), 201, 'forwarded invite may ask to join, and waits for the host');
+  assertStatus(await request('/api/live/guest', { method: 'POST', cookie: forwarded.cookie, body: { action: 'request', token: invite.json.token } }), 409, 'forwarded invite cannot be used by a second account');
+  assertStatus(await request('/api/live/guest', { method: 'POST', cookie: nonMember.cookie, body: { action: 'request', token: invite.json.token } }), 201, 'the invited guest can come back with their own link');
+  withDb(database => assert.equal(database.prepare("SELECT COUNT(*) AS n FROM live_session_participants WHERE session_id=? AND role='guest'").get(guestSessionId).n, 1, 'one invite makes one guest entry'));
   assertStatus(await request('/api/stream/manifest', { cookie: forwarded.cookie }), 403, 'forwarded invite holder cannot watch');
   setGuestStatus(nonMember.user.id, guestSessionId, 'admitted');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 200, 'admitted guest can watch host');
@@ -360,7 +362,13 @@ try {
   assertStatus(guestSignal, 200, 'admitted guest can publish on own channel');
   assertStatus(await request(`/api/live/signaling?channel=${encodeURIComponent(guestParticipant.mediaChannel)}&targetId=publisher&after=0`, { cookie: forwarded.cookie }), 403, 'unadmitted forwarded viewer cannot receive guest camera');
   assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Hello from the stage' } }), 201, 'admitted guest can chat');
-  setGuestStatus(nonMember.user.id, guestSessionId, 'removed');
+  assertStatus(await request(`/api/owner/live/guests/${guestParticipant.id}`, { method: 'PATCH', cookie: owner.cookie, body: { action: 'remove' } }), 200, 'host removes the guest');
+  for (const [label, cookie] of [['removed guest', nonMember.cookie], ['forwarded viewer', forwarded.cookie]]) {
+    assertStatus(await request('/api/live/guest', { method: 'POST', cookie, body: { action: 'request', token: invite.json.token } }), 404, `${label} cannot use the link after the removal`);
+  }
+  const race = await request('/api/owner/live/guests', { method: 'POST', cookie: owner.cookie, body: { ttlSeconds: 600 } });
+  const racers = await Promise.all([socialite, forwarded].map(person => request('/api/live/guest', { method: 'POST', cookie: person.cookie, body: { action: 'request', token: race.json.token } })));
+  assert.deepEqual(racers.map(result => result.response.status).sort(), [201, 409], 'two accounts at once: only one gets the invite');
   assertStatus(await request('/api/live/chat', { method: 'POST', cookie: nonMember.cookie, body: { body: 'Still here?' } }), 403, 'removed guest cannot chat');
   assertStatus(await request('/api/stream/manifest', { cookie: nonMember.cookie }), 403, 'removed guest loses host access');
   withDb(database => database.prepare('UPDATE live_sessions SET status=?,updated_at=? WHERE id=?').run('ended', Date.now(), guestSessionId));

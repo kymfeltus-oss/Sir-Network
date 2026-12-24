@@ -63,6 +63,7 @@ const ACTIONS: Record<string, [string, Kind?]> = {
   'stream_destination.updated': ['Changed *', 'destination'],
   'stream_destination.key_replaced': ['Replaced the stream key of *', 'destination'],
   'stream_destination.deleted': ['Removed *', 'destination'],
+  'broadcast.end_other_host': ['Ended the live hosted by *', 'account'],
   'moderation.hide': ['Removed a reported *', 'record'],
   'moderation.dismiss': ['Dismissed a report: *', 'record'],
   'account.suspended': ['Suspended *', 'account'],

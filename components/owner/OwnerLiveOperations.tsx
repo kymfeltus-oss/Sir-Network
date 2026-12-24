@@ -152,7 +152,7 @@ export default function OwnerLiveOperations() {
       const data = await readJson<GuestInvite & { error?: string }>(response);
       if (!response.ok || !data.token) throw new Error(data.error || "Guest invite could not be created.");
       setInvite({ token: data.token, expiresAt: data.expiresAt });
-      setGuestMessage("Guest invite created. Copy the private link before it expires.");
+      setGuestMessage("Guest invite created. Copy the private link before it expires. It works for one person.");
     } catch (error) {
       setGuestMessage(error instanceof Error ? error.message : "Guest invite could not be created.");
     } finally {

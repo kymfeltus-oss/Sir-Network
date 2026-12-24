@@ -21,6 +21,8 @@ const MAX_DETAILED_MS = 32;
 /** The first frames of a model include its set-up and say nothing about its speed. */
 const WARM_UP_FRAMES = 15;
 const SPEED_FRAMES = 45;
+/** On a slow device those counts take minutes, all of them without a usable picture: this much time is enough for each. */
+const SPEED_CHECK_MS = 1_500;
 
 const FPS = 30;
 const FRAME_MS = 1000 / FPS;
@@ -155,6 +157,9 @@ export class VirtualBackgroundEngine {
   /** Frames the detailed model has done, and the time the measured ones took. */
   private detailedFrames = 0;
   private detailedMs = 0;
+  private measuredFrames = 0;
+  private detailedSince = 0;
+  private speedKnown = false;
   private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
@@ -299,11 +304,17 @@ export class VirtualBackgroundEngine {
 
   /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
   private checkSpeed(ms: number) {
+    if (this.speedKnown) return;
     this.detailedFrames += 1;
-    if (this.detailedFrames <= WARM_UP_FRAMES || this.detailedFrames > WARM_UP_FRAMES + SPEED_FRAMES) return;
+    const now = performance.now();
+    if (this.detailedFrames === 1) this.detailedSince = now;
+    if (this.measuredFrames === 0 && this.detailedFrames <= WARM_UP_FRAMES && (this.detailedFrames === 1 || now - this.detailedSince < SPEED_CHECK_MS)) return;
+    this.measuredFrames += 1;
     this.detailedMs += ms;
-    if (this.detailedFrames < WARM_UP_FRAMES + SPEED_FRAMES || this.detailedMs / SPEED_FRAMES <= MAX_DETAILED_MS) return;
-    const average = Math.round(this.detailedMs / SPEED_FRAMES);
+    if (this.measuredFrames < SPEED_FRAMES && this.detailedMs < SPEED_CHECK_MS) return;
+    this.speedKnown = true;
+    const average = Math.round(this.detailedMs / this.measuredFrames);
+    if (average <= MAX_DETAILED_MS) return;
     void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => {
       this.useFinder(finder);
       if (!this.destroyed) this.onFinder("slow", average);

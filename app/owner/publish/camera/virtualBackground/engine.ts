@@ -26,8 +26,9 @@ const SPEED_CHECK_MS = 1_500;
 
 const FPS = 30;
 const FRAME_MS = 1000 / FPS;
-/** Rest after each picture, as a share of its cost; the background never takes more than about 60% of the page. */
-const REST_SHARE = 0.65;
+/** Rest after each picture, as a share of its cost. Short: the page answers viewers between any two pictures anyway, and
+    a longer rest (0.65) only gave slow devices fewer pictures and a later start. */
+const REST_SHARE = 0.1;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
 const MASK_SIZE = 256;
 const CURRENT_MASK_WEIGHT = 0.85;

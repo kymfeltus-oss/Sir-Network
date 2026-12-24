@@ -6,7 +6,7 @@
 /** Shortest rest after a picture. */
 const MIN_REST_MS = 4;
 
-/** Rest after a picture that took `workMs`, as a share of it: 0.65 means pictures take at most about 60% of the thread. */
+/** Rest after a picture that took `workMs`, as a share of it: 0.25 means pictures take at most 80% of the thread. */
 export function restAfter(workMs: number, frameMs: number, restShare: number): number {
   return Math.max(MIN_REST_MS, frameMs - workMs, workMs * restShare);
 }

@@ -5,8 +5,8 @@ import { FrameClock } from "../frameClock";
 import { StageReader } from "./stageReader";
 
 export const STAGE_FPS = 30;
-/** The recording and the other platforms come after the live itself: each takes at most half of the page. */
-const REST_SHARE = 1;
+/** The recording and the other platforms come after the live itself: each rests longer than the background does. */
+const REST_SHARE = 0.25;
 
 export type StageGuest = { name: string; video: HTMLVideoElement };
 export type StageSource = { host: () => MediaStream | null; guests: () => StageGuest[] };

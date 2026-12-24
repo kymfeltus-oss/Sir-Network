@@ -9,8 +9,8 @@ const VIDEO_BITS = 2_500_000;
 const AUDIO_BITS = 128_000;
 const SHORTEST_MS = 5_000;
 const THUMBNAIL_AT_MS = 8_000;
-/** At the end of the live, the file matters more than its picture. */
-const THUMBNAIL_WAIT_MS = 2_000;
+/** At the end of a short live. The file itself is already stored by then, so a slow device gets time for its picture. */
+const THUMBNAIL_WAIT_MS = 10_000;
 
 /* H.264 with AAC first: it plays on iPhones. A plain "video/mp4" would give VP9 in Chrome, which many do not play. */
 const TYPES = ["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4;codecs=avc1.640028,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm"];

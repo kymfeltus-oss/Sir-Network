@@ -147,6 +147,36 @@ const STALE_VIEWER_READY_MS = 30_000;
 /** How often the camera page looks for new viewers and their answers, and how long one look may take before it is given up. */
 const SIGNAL_POLL_MS = 750;
 const SIGNAL_POLL_TIMEOUT_MS = 8_000;
+/** Longer than the server's own 5 s limit, so a slow database is reported as such and only a lost request ends here. */
+const SESSION_REQUEST_TIMEOUT_MS = 8_000;
+const ACTIVATION_ATTEMPTS = 2;
+
+/** Tells the site this camera is publishing. A request that stalls or finds the site busy is sent once more, then reported. */
+async function requestActivation(sessionId: string, onRetry: (reason: string) => void): Promise<Response> {
+  for (let attempt = 1; ; attempt += 1) {
+    const last = attempt === ACTIVATION_ATTEMPTS;
+    try {
+      const response = await fetch("/api/owner/publisher/session", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS),
+        body: JSON.stringify({ sessionId }),
+      });
+      if (response.status !== 503 || last) return response;
+      onRetry("status-503");
+    } catch (error) {
+      const reason = errorName(error);
+      if (last) {
+        throw new Error(reason === "TimeoutError"
+          ? "The site did not answer, so the camera could not connect. Check this device's internet connection, then refresh this page and start the camera again."
+          : "The site could not be reached, so the camera could not connect. Check this device's internet connection, then refresh this page and start the camera again.");
+      }
+      onRetry(reason);
+    }
+  }
+}
 
 /** The viewer a signal is about: one viewer's signals are handled in order, and never wait for another viewer's. */
 function signalViewer(payload: DirectCameraSignal): string {
@@ -639,13 +669,7 @@ export default function OwnerCameraPublisher({
     if (sessionActivationRef.current) return sessionActivationRef.current;
 
     const activation = (async () => {
-      const response = await fetch("/api/owner/publisher/session", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ sessionId }),
-      });
+      const response = await requestActivation(sessionId, (reason) => log("publisher-session-retry", { reason }));
       const data = (await response.json().catch(() => ({}))) as { error?: string; reason?: string };
       if (!response.ok) {
         const activationError = new Error(data.error ?? "Publisher session could not connect.");
@@ -692,6 +716,7 @@ export default function OwnerCameraPublisher({
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
+        signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS),
         body: JSON.stringify({ sessionId, action: "heartbeat" }),
       });
       if (response.status === 409 && !sessionClearedRef.current) {

@@ -79,7 +79,9 @@ function normalizeRow(row: StateRow): LiveStreamState {
 }
 
 export async function ensureLiveState(): Promise<LiveStreamState> {
-  await ensureDatabaseSchema();
+  // The row exists on every call but the first ever, so the busy live routes read it without writing.
+  const existing = await readLiveState();
+  if (existing) return existing;
   await dbRun(
     `INSERT INTO live_stream_state (id, is_live, current_state, active_source, publish_mode, publish_status, playback_status, concert_title, headliner_name, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { currentUser } from "@/lib/auth";
-import { dbAll, dbRun, type DbRow } from "@/lib/db";
+import { dbAll, dbGet, dbRun, ensureDatabaseSchema, type DbRow } from "@/lib/db";
 import { DIAGNOSTICS_TARGET, PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { expireSocietyLiveGate, resetSocietyLiveGate } from "@/lib/live/gate-reset";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
@@ -250,25 +250,31 @@ export async function createPublisherSession(actor: string, actorUserId: number)
   return { session: { sessionId, channel, expiresAt: new Date(expiresAt).toISOString() }, state: next, error: null };
 }
 
-export async function activatePublisherSession(sessionId: string, actor: string, actorUserId: number): Promise<{ state: LiveStreamState | null; error: string | null }> {
-  const state = await ensureLiveState();
-  if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= Date.now()) {
-    return { state: null, error: "Publisher session is no longer active." };
-  }
-  return { state: await updateLiveState({ publish_mode: "browser_camera", publish_status: "publishing", publish_error_message: null, publisher_session_expires_at: Date.now() + PUBLISHER_LEASE_MS, publisher_user_id: actorUserId, updated_by: actor }), error: null };
+/** The camera is publishing. One statement that only touches a session that is still current, so it neither waits on a
+    separate read nor overwrites a newer session that replaced this one in between. */
+export async function activatePublisherSession(sessionId: string, actor: string, actorUserId: number): Promise<{ ok: boolean; error: string | null }> {
+  await ensureDatabaseSchema();
+  const now = Date.now();
+  const row = await dbGet<DbRow>(
+    `UPDATE live_stream_state SET publish_mode=?,publish_status=?,publish_error_message=NULL,publisher_session_expires_at=?,publisher_user_id=?,updated_by=?,updated_at=?
+     WHERE id=? AND publisher_session_id=? AND publisher_channel IS NOT NULL AND publisher_session_expires_at>? RETURNING id`,
+    ["browser_camera", "publishing", now + PUBLISHER_LEASE_MS, actorUserId, actor, new Date(now).toISOString(), LIVE_STREAM_STATE_ID, sessionId, now],
+  );
+  return row ? { ok: true, error: null } : { ok: false, error: "Publisher session is no longer active." };
 }
 
 /* The camera page's heartbeat. Extends the lease of a session that is still current; a lapsed lease is final
    (endLapsedBrowserCameraBroadcast ends it), so the page must start a new session. */
 export async function renewPublisherSession(sessionId: string): Promise<{ expiresAt: number | null; error: string | null }> {
-  const state = await ensureLiveState();
+  await ensureDatabaseSchema();
   const now = Date.now();
-  if (state.publisher_session_id !== sessionId || !state.publisher_channel || (state.publisher_session_expires_at ?? 0) <= now) {
-    return { expiresAt: null, error: "Publisher session is no longer active." };
-  }
   const expiresAt = now + PUBLISHER_LEASE_MS;
-  await dbRun("UPDATE live_stream_state SET publisher_session_expires_at=? WHERE id=? AND publisher_session_id=? AND publisher_session_expires_at>?", [expiresAt, LIVE_STREAM_STATE_ID, sessionId, now]);
-  return { expiresAt, error: null };
+  const row = await dbGet<DbRow>(
+    `UPDATE live_stream_state SET publisher_session_expires_at=?
+     WHERE id=? AND publisher_session_id=? AND publisher_channel IS NOT NULL AND publisher_session_expires_at>? RETURNING id`,
+    [expiresAt, LIVE_STREAM_STATE_ID, sessionId, now],
+  );
+  return row ? { expiresAt, error: null } : { expiresAt: null, error: "Publisher session is no longer active." };
 }
 
 export async function clearPublisherSession(sessionId: string | null, actor: string): Promise<LiveStreamState> {

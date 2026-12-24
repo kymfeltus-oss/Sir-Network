@@ -4,6 +4,7 @@ import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { createTestAccount } from './lib/test-account.mjs';
 
 if (process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL) {
   throw new Error('Social SQLite contract tests refuse a configured PostgreSQL URL. Use a disposable local database only.');
@@ -18,7 +19,7 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(parsedBase.hostname)) throw ne
 const temporaryDb = !process.env.SIR_DB;
 const dbPath = process.env.SIR_DB || path.join(os.tmpdir(), `sir-social-contract-${process.pid}-${Date.now()}.sqlite3`);
 const runId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-const password = 'Social-local-test-password';
+const password = 'Social-local-test-password1';
 let server;
 
 function cookieFrom(response) {
@@ -51,26 +52,11 @@ function assertStatus(result, status, label) {
 
 async function register(label) {
   const email = `${label}-${runId}@example.test`;
-  const result = await request('/api/register', {
-    method: 'POST',
-    body: {
-      email,
-      handle: `${label}_${runId}`.slice(0, 30),
-      name: `Social ${label}`,
-      password,
-      birthDate: '1990-01-01',
-      termsAccepted: true,
-      privacyAcknowledged: true
-    }
-  });
-  assertStatus(result, 201, `register ${label}`);
-  assert.equal(result.json?.verificationRequired, true, `register ${label}: verification should be required`);
-  assert.equal(result.json?.email, email, `register ${label}: email should be echoed`);
-  assert.equal(result.cookie, '', `register ${label}: must not issue a session cookie`);
+  const user = await createTestAccount({ baseUrl, dbPath, email, handle: `${label}_${runId}`.slice(0, 30), name: `Social ${label}`, password });
   const login = await request('/api/login', { method: 'POST', body: { identifier: email, password } });
   assertStatus(login, 200, `login ${label} after registration`);
   assert.ok(login.cookie, `login ${label}: session cookie missing`);
-  return { cookie: login.cookie, user: result.json.user };
+  return { cookie: login.cookie, user };
 }
 
 async function startLocalServer() {

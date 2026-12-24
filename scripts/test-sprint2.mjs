@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import process from 'node:process';
+import { createTestAccount } from './lib/test-account.mjs';
 
 const managedServer = !process.env.SIR_TEST_BASE_URL;
 const port = Number(process.env.SIR_TEST_PORT || 3137);
@@ -20,7 +21,7 @@ if (process.env.DATABASE_URL) {
 }
 
 const runId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-const password = 'Sprint2-local-test-password';
+const password = 'Sprint2-local-test-password1';
 
 let server;
 async function startLocalServer() {
@@ -80,22 +81,7 @@ function assertPage(result, limit, label) {
 
 async function register(suffix) {
   const email = `sprint2-${suffix}-${runId}@example.test`;
-  const result = await request('/api/register', {
-    method: 'POST',
-    body: {
-      email,
-      handle: `s2_${suffix}_${runId}`.slice(0, 30),
-      name: `Sprint Two ${suffix}`,
-      password,
-      birthDate: '1990-01-01',
-      termsAccepted: true,
-      privacyAcknowledged: true
-    }
-  });
-  assertStatus(result, 201, `register ${suffix}`);
-  assert.equal(result.json?.verificationRequired, true, `register ${suffix}: verification should be required`);
-  assert.equal(result.json?.email, email, `register ${suffix}: email should be echoed`);
-  assert.equal(result.cookie, '', `register ${suffix}: must not issue a session cookie`);
+  await createTestAccount({ baseUrl, dbPath: process.env.SIR_DB, databaseUrl: process.env.DATABASE_URL, email, handle: `s2_${suffix}_${runId}`.slice(0, 30), name: `Sprint Two ${suffix}`, password });
   const login = await request('/api/login', { method: 'POST', body: { identifier: email, password } });
   assertStatus(login, 200, `login ${suffix} after registration`);
   assert.ok(login.cookie, `login ${suffix}: session cookie missing`);

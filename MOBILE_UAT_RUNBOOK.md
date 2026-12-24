@@ -184,7 +184,7 @@ For Create, verify the two-step wizard:
 
 | Mobile control | Client route | API mapping | Expected persisted/read result |
 |---|---|---|---|
-| Register / Sign in | `#register`, `#login` | `POST /api/register`, `POST /api/login` | `users`, `sessions`; `me` refresh |
+| Register / Sign in | `/account?mode=register`, `/account?mode=login` | `POST /api/auth/signup/*`, `POST /api/login` | `users`, `sessions`; `me` refresh |
 | Sign out | `#you` | `POST /api/logout` | session removed; guest shell |
 | Profile save | `#profile` | `POST /api/profile` | user profile/preferences updated |
 | Social profile save | `#social/profile-edit` | `PUT /api/social/profile` | social identity/private setting updated |

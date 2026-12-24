@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { createTestAccount } from './lib/test-account.mjs';
 
 if (process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL) {
   throw new Error('Live Society gate tests refuse a configured PostgreSQL URL. Use a disposable local database only.');
@@ -19,7 +20,7 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(parsedBase.hostname)) throw ne
 const temporaryDb = !process.env.SIR_DB;
 const dbPath = process.env.SIR_DB || path.join(os.tmpdir(), `sir-live-society-gate-${process.pid}-${Date.now()}.sqlite3`);
 const runId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-const password = 'Live-gate-local-test-password';
+const password = 'Live-gate-local-test-password1';
 let server;
 
 function cookieFrom(response) {
@@ -46,23 +47,11 @@ const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 
 async function registerAndLogin(label) {
   const email = `${label}-${runId}@example.test`;
-  const registered = await request('/api/register', {
-    method: 'POST',
-    body: {
-      email,
-      handle: `${label}_${runId}`.slice(0, 30),
-      name: `Live gate ${label}`,
-      password,
-      birthDate: '1990-01-01',
-      termsAccepted: true,
-      privacyAcknowledged: true,
-    },
-  });
-  assertStatus(registered, 201, `register ${label}`);
+  const user = await createTestAccount({ baseUrl, dbPath, email, handle: `${label}_${runId}`.slice(0, 30), name: `Live gate ${label}`, password });
   const login = await request('/api/login', { method: 'POST', body: { identifier: email, password } });
   assertStatus(login, 200, `login ${label}`);
   assert.ok(login.cookie, `login ${label}: session cookie missing`);
-  return { cookie: login.cookie, user: registered.json.user };
+  return { cookie: login.cookie, user };
 }
 
 function withDb(callback) {

@@ -16,8 +16,6 @@ type Mode = 'login' | 'register' | 'onboarding' | 'verify' | 'recover' | 'settin
 type TrustedProfile = { id: number; handle: string; name: string; avatar_url?: string };
 type LoginChallenge = { challengeId: string; channel: string; methods: string[]; maskedContact?: string };
 
-const MAX_BIRTH_DATE = new Date().toISOString().slice(0, 10);
-
 export default function AccountAccess() {
   const router = useRouter();
   const params = useSearchParams();
@@ -27,8 +25,6 @@ export default function AccountAccess() {
   const returnTo = params.get('returnTo')?.startsWith('/') ? params.get('returnTo') as string : '/social';
   const [shownMode, setShownMode] = useState<Mode>(mode);
   const [name, setName] = useState('');
-  const [handle, setHandle] = useState('');
-  const [email, setEmail] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState(params.get('contact') || '');
   const [trustedProfiles, setTrustedProfiles] = useState<TrustedProfile[]>([]);
   const [loginChallenge, setLoginChallenge] = useState<LoginChallenge | null>(null);
@@ -37,7 +33,6 @@ export default function AccountAccess() {
   const [trustDevice, setTrustDevice] = useState(false);
   const [loginMessage, setLoginMessage] = useState('');
   const [password, setPassword] = useState('');
-  const [birthDate, setBirthDate] = useState('');
   const [bio, setBio] = useState('');
   const [website, setWebsite] = useState('');
   const [interests, setInterests] = useState('');
@@ -45,11 +40,6 @@ export default function AccountAccess() {
   const [verificationEmail, setVerificationEmail] = useState(params.get('email') || '');
   const [verificationMessage, setVerificationMessage] = useState('');
   const [verificationAttempted, setVerificationAttempted] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [personalizedRecommendations, setPersonalizedRecommendations] = useState(true);
-  const [personalizedAds, setPersonalizedAds] = useState(false);
-  const [marketingEmails, setMarketingEmails] = useState(false);
-  const [partnerSharing, setPartnerSharing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   if (mode !== shownMode) {
@@ -134,27 +124,13 @@ export default function AccountAccess() {
         router.refresh();
         return;
       }
-      const response = await fetch(isLogin ? '/api/login' : isOnboarding ? '/api/users/me/onboarding' : '/api/register', {
+      const response = await fetch(isOnboarding ? '/api/users/me/onboarding' : '/api/login', {
         method: isOnboarding ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(isOnboarding
           ? { display_name: name, bio, website_url: website, interests: interests.split(',').map(item => item.trim()).filter(Boolean), role: accountRole, complete: true }
-          : isLogin
-          ? { identifier: loginIdentifier, password }
-          : {
-              name,
-              handle,
-              email,
-              password,
-              birthDate,
-              termsAccepted,
-              privacyAcknowledged: termsAccepted,
-              personalizedRecommendations,
-              personalizedAds,
-              marketingEmails,
-              partnerSharing
-            })
+          : { identifier: loginIdentifier, password })
       });
       const body = await response.json().catch(() => ({})) as { error?: string; detail?: string; verificationRequired?: boolean; email?: string; twoFactorRequired?: boolean; challengeId?: string; channel?: string; methods?: string[]; maskedContact?: string };
       if (!response.ok && body.verificationRequired) {
@@ -248,8 +224,7 @@ export default function AccountAccess() {
                   </> : <>
                     <label>Email, phone, or username<input value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} autoComplete="username" placeholder="you@example.com, +1 555…, or username" required /></label>
                     <label>Password<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" required /></label>
-                  </> : <label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" required /></label>}
-                  {!isLogin ? <label>Password (8+ characters)<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" required /></label> : null}
+                  </> : null}
                 </>}
                 {error && <p className={styles.error} role="alert">{error}</p>}
                 {(!isVerify || !verificationToken) && <button className={styles.primary} type="submit" disabled={busy}>{busy ? 'Working…' : isLogin && loginChallenge ? 'Verify and sign in' : isLogin ? 'Sign in' : isOnboarding ? 'Save profile' : isVerify ? 'Resend verification email' : 'Create account'}</button>}

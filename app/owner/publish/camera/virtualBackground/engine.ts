@@ -23,6 +23,9 @@ const WARM_UP_FRAMES = 15;
 const SPEED_FRAMES = 45;
 /** On a slow device those counts take minutes, all of them without a usable picture: this much time is enough for each. */
 const SPEED_CHECK_MS = 1_500;
+/** Going live keeps even a quick device busy for a moment, so the fast model has to be too slow this many times in a row
+    before the detailed one is given up. */
+const SLOW_CHECKS = 3;
 
 const FPS = 30;
 const FRAME_MS = 1000 / FPS;
@@ -154,12 +157,15 @@ export class VirtualBackgroundEngine {
   private gain = 0;
   private reach = 1;
   private lowSince: number | null = null;
-  /** Frames the detailed model has done, and the time the measured ones took. */
-  private detailedFrames = 0;
-  private detailedMs = 0;
+  /** Frames the present model has done, and the time the measured ones took. */
+  private seenFrames = 0;
+  private seenSince = 0;
   private measuredFrames = 0;
-  private detailedSince = 0;
+  private measuredMs = 0;
   private speedKnown = false;
+  /** Whether to fetch the detailed model is settled once. */
+  private detailedDecided = false;
+  private slowChecks = 0;
   private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
@@ -182,7 +188,6 @@ export class VirtualBackgroundEngine {
       // The first picture is drawn before anyone gets the track, so it never opens on a black frame.
       engine.renderFrame();
       engine.start();
-      void engine.loadDetailedModel();
       return engine;
     } catch (error) {
       if (engine) engine.destroy();
@@ -299,21 +304,41 @@ export class VirtualBackgroundEngine {
     this.finder = finder;
     // The two models draw different outlines, which must not be averaged.
     this.hasMask = false;
+    this.measureAgain();
     closeFinder(previous);
   }
 
-  /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
-  private checkSpeed(ms: number) {
+  private measureAgain() {
+    this.speedKnown = false;
+    this.seenFrames = 0;
+    this.measuredFrames = 0;
+    this.measuredMs = 0;
+  }
+
+  /** Times the model at work. A device too slow for the fast model would drop the detailed one straight away, and
+      setting that up stops the page, for up to half a minute on a slow device: so there it is not even fetched. */
+  private checkSpeed(ms: number, detailed: boolean) {
     if (this.speedKnown) return;
-    this.detailedFrames += 1;
+    this.seenFrames += 1;
     const now = performance.now();
-    if (this.detailedFrames === 1) this.detailedSince = now;
-    if (this.measuredFrames === 0 && this.detailedFrames <= WARM_UP_FRAMES && (this.detailedFrames === 1 || now - this.detailedSince < SPEED_CHECK_MS)) return;
+    if (this.seenFrames === 1) this.seenSince = now;
+    if (this.measuredFrames === 0 && this.seenFrames <= WARM_UP_FRAMES && (this.seenFrames === 1 || now - this.seenSince < SPEED_CHECK_MS)) return;
     this.measuredFrames += 1;
-    this.detailedMs += ms;
-    if (this.measuredFrames < SPEED_FRAMES && this.detailedMs < SPEED_CHECK_MS) return;
+    this.measuredMs += ms;
+    if (this.measuredFrames < SPEED_FRAMES && this.measuredMs < SPEED_CHECK_MS) return;
     this.speedKnown = true;
-    const average = Math.round(this.detailedMs / this.measuredFrames);
+    const average = Math.round(this.measuredMs / this.measuredFrames);
+    if (!detailed) {
+      if (this.detailedDecided) return;
+      if (average > MAX_DETAILED_MS && (this.slowChecks += 1) < SLOW_CHECKS) {
+        this.measureAgain();
+        return;
+      }
+      this.detailedDecided = true;
+      if (average <= MAX_DETAILED_MS) void this.loadDetailedModel();
+      else this.onFinder("slow", average);
+      return;
+    }
     if (average <= MAX_DETAILED_MS) return;
     void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => {
       this.useFinder(finder);
@@ -531,7 +556,7 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
-    if (detailed) this.checkSpeed(performance.now() - startedAt);
+    this.checkSpeed(performance.now() - startedAt, detailed);
     this.keepLargestShape();
   }
 

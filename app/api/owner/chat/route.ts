@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { requireOwner, ownerResponse } from "@/lib/live/auth";
 import { blockLiveChatAuthor, moderateLiveChat, pinLiveChat, readOwnerChat } from "@/lib/live/chat";
-import { updateChatSettings } from "@/lib/live/session";
+import { getActiveLiveSession, getChatSettings, updateChatSettings } from "@/lib/live/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
-  try { return NextResponse.json({ messages: await readOwnerChat() }, { headers: { "Cache-Control": "no-store" } }); } catch { return NextResponse.json({ error: "Moderation state is unavailable." }, { status: 503 }); }
+  try {
+    const session = await getActiveLiveSession();
+    // Only here do the settings include the blocked words: /api/live/session is public and always leaves them out.
+    const [messages, settings] = await Promise.all([readOwnerChat(), session ? getChatSettings(session.id) : null]);
+    return NextResponse.json({ messages, settings }, { headers: { "Cache-Control": "no-store" } });
+  } catch { return NextResponse.json({ error: "Moderation state is unavailable." }, { status: 503 }); }
 }
 
 export async function PATCH(request: Request) {

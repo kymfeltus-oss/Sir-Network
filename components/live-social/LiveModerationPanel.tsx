@@ -82,7 +82,7 @@ export default function LiveModerationPanel() {
     setError('');
     setSuccess('');
     try {
-      const response = await fetch('/api/owner/chat', { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'settings', enabled: next.enabled, readOnly: next.readOnly, slowModeSeconds: next.slowModeSeconds, blockedKeywords: next.blockedKeywords }) });
+      const response = await fetch('/api/owner/chat', { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'settings', enabled: next.enabled, readOnly: next.readOnly, slowModeSeconds: next.slowModeSeconds }) });
       if (!response.ok) throw new Error(await responseMessage(response, 'Chat settings could not be saved'));
       setSuccess('Chat settings saved.');
     } catch (cause) {
@@ -130,7 +130,7 @@ export default function LiveModerationPanel() {
       <label className={styles.settingRow}><span><b>Slow mode</b><small>Minimum seconds between messages from one viewer.</small></span><select className={styles.select} value={settings.slowModeSeconds} onChange={event => void saveSettings({ slowModeSeconds: Number(event.target.value) })} disabled={Boolean(busy)}><option value={0}>Off</option><option value={10}>10 sec</option><option value={30}>30 sec</option><option value={60}>60 sec</option></select></label>
       <div className={`${styles.settingRow} ${styles.unsupported}`} aria-disabled="true"><span><b>Followers-only chat</b><small>Not supported by the current Live chat API; no restriction is being faked.</small></span><input type="checkbox" disabled /></div>
       <div className={`${styles.settingRow} ${styles.unsupported}`} aria-disabled="true"><span><b>Subscribers / members-only chat</b><small>No live entitlement gate is exposed by the current API.</small></span><input type="checkbox" disabled /></div>
-      <p className={styles.hint}>Blocked words are enforced by the existing API, but the owner GET contract does not return the current word list. This panel does not overwrite or pretend to display that hidden state.</p>
+      <p className={styles.hint}>Blocked words are set under Live Operations on the Production Dashboard. Changes made here leave them as they are.</p>
     </div> : null}
 
     <div><div className={styles.tag}>AUDIENCE</div><div className={styles.metrics}><div className={styles.metric}><span>Watching now</span><strong>{viewerCount.toLocaleString()}</strong></div><div className={styles.metric}><span>Known stages</span><strong>{participants.length.toLocaleString()}</strong></div><div className={styles.metric}><span>Messages</span><strong>{messages.length.toLocaleString()}</strong></div></div><p className={styles.hint}>Presence exposes a truthful count, not individual viewer identities. Individual viewer mute/remove controls are unavailable until the backend exposes them.</p></div>

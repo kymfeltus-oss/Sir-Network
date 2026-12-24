@@ -2,12 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import OwnerControlDashboard from "@/components/owner/OwnerControlDashboard";
+import { mergeSnapshot } from "@/lib/owner/merge-snapshot";
 import type { OwnerBroadcastSnapshot } from "@/lib/owner/contracts";
 
 const POLL_MS = 4_000;
+/** A full check waits on the feeds and on vMix, each of which may take several seconds to give up. */
+const CHECK_TIMEOUT_MS = 30_000;
 
 const EMPTY_SNAPSHOT: OwnerBroadcastSnapshot = {
   capturedAt: "",
+  checkedAt: null,
   // Keep the server and first client render deterministic. The real schedule
   // is loaded after mount from /api/owner/broadcast.
   eventPhase: {
@@ -20,13 +24,13 @@ const EMPTY_SNAPSHOT: OwnerBroadcastSnapshot = {
   playback: {
     status: "unconfigured",
     hlsUrl: null,
-    manifestReachable: false,
+    manifestReachable: null,
     errorMessage: null,
   },
   feed: {
     activeSource: "offline",
-    primary: { hlsUrl: null, manifestReachable: false, detail: null },
-    backup: { hlsUrl: null, manifestReachable: false, detail: null },
+    primary: { hlsUrl: null, manifestReachable: null, detail: null },
+    backup: { hlsUrl: null, manifestReachable: null, detail: null },
   },
   preflight: [],
   publisherSessionId: null,
@@ -49,6 +53,8 @@ export default function OwnerControlClient() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const snapshotInFlightRef = useRef(false);
+
+  const applySnapshot = useCallback((next: OwnerBroadcastSnapshot) => setSnapshot((current) => mergeSnapshot(current, next)), []);
 
   const loadSnapshot = useCallback(async (silent = false) => {
     if (snapshotInFlightRef.current) return;
@@ -73,7 +79,7 @@ export default function OwnerControlClient() {
       }
 
       const data = (await response.json()) as BroadcastResponse;
-      if (data.snapshot) setSnapshot(data.snapshot);
+      if (data.snapshot) applySnapshot(data.snapshot);
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Load failed.");
@@ -82,7 +88,28 @@ export default function OwnerControlClient() {
       snapshotInFlightRef.current = false;
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [applySnapshot]);
+
+  /** Refresh: checks the feeds, vMix and preflight again as well as the status. */
+  const runCheck = useCallback(async () => {
+    setActionPending(true);
+    setActionMessage(null);
+    setLoading(true);
+    try {
+      const response = await fetch("/api/owner/broadcast?check=1", { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+      const data = (await response.json()) as BroadcastResponse;
+      if (!response.ok || !data.snapshot) {
+        setActionMessage(data.error ?? data.message ?? "Refresh failed.");
+        return;
+      }
+      applySnapshot(data.snapshot);
+    } catch {
+      setActionMessage("Refresh failed. The results on screen are from the last check.");
+    } finally {
+      setLoading(false);
+      setActionPending(false);
+    }
+  }, [applySnapshot]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,7 +151,7 @@ export default function OwnerControlClient() {
           setActionMessage(data.error ?? data.message ?? "Preflight request failed.");
           return;
         }
-        if (data.snapshot) setSnapshot(data.snapshot);
+        if (data.snapshot) applySnapshot(data.snapshot);
         setActionMessage(
           data.blocked ? "Preflight has blockers — review checks above." : "Preflight complete.",
         );
@@ -134,7 +161,7 @@ export default function OwnerControlClient() {
         setActionPending(false);
       }
     },
-    [],
+    [applySnapshot],
   );
 
   const runGoLive = useCallback(
@@ -153,7 +180,7 @@ export default function OwnerControlClient() {
           setActionMessage(data.error ?? data.message ?? "Go-live request failed.");
           return;
         }
-        if (data.snapshot) setSnapshot(data.snapshot);
+        if (data.snapshot) applySnapshot(data.snapshot);
         setActionMessage(data.message ?? (data.ok ? "Go-live succeeded." : "Go-live blocked."));
       } catch {
         setActionMessage("Go-live request failed.");
@@ -161,7 +188,7 @@ export default function OwnerControlClient() {
         setActionPending(false);
       }
     },
-    [],
+    [applySnapshot],
   );
 
   const runEnd = useCallback(async () => {
@@ -177,14 +204,14 @@ export default function OwnerControlClient() {
         setActionMessage(data.error ?? data.message ?? "End broadcast request failed.");
         return;
       }
-      if (data.snapshot) setSnapshot(data.snapshot);
+      if (data.snapshot) applySnapshot(data.snapshot);
       setActionMessage(data.message ?? (data.ok ? "Broadcast ended." : "End blocked."));
     } catch {
       setActionMessage("End broadcast request failed.");
     } finally {
       setActionPending(false);
     }
-  }, []);
+  }, [applySnapshot]);
 
   const runVmixCommand = useCallback(async (functionName: string) => {
     setActionPending(true);
@@ -236,14 +263,14 @@ export default function OwnerControlClient() {
         setActionMessage(data.error ?? data.message ?? "Feed switch request failed.");
         return;
       }
-      if (data.snapshot) setSnapshot(data.snapshot);
+      if (data.snapshot) applySnapshot(data.snapshot);
       setActionMessage(data.message ?? (data.ok ? "Feed switched." : "Feed switch blocked."));
     } catch {
       setActionMessage("Feed switch request failed.");
     } finally {
       setActionPending(false);
     }
-  }, []);
+  }, [applySnapshot]);
 
   return (
     <OwnerControlDashboard
@@ -252,7 +279,7 @@ export default function OwnerControlClient() {
       error={error}
       actionMessage={actionMessage}
       actionPending={actionPending}
-      onRefresh={() => void loadSnapshot()}
+      onRefresh={() => void runCheck()}
       onPreflight={(mode) => void runPreflight(mode)}
       onGoLive={(mode) => void runGoLive(mode)}
       onEnd={() => void runEnd()}

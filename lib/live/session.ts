@@ -411,11 +411,13 @@ async function endSessionRow(session: SessionRow, actorUserId: number | null, pa
   await stopRelay(String(session.id));
 }
 
+/** Any production account may end the show, not only its host: the picture is already off air when this runs, and a
+    refusal here would leave the room open with nothing in it. Callers check the account (requireOwner). */
 export async function endActiveLiveSession(actorEmail: string) {
   const session = await activeSessionRow();
   if (!session) return null;
-  const actor = await assertHost(session, actorEmail);
-  await endSessionRow(session, actor.id);
+  const actor = await userByEmail(actorEmail);
+  await endSessionRow(session, actor ? Number(actor.id) : null);
   return sessionFromRow((await sessionRowById(String(session.id)))!);
 }
 

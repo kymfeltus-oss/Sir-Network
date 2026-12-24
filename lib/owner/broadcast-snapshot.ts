@@ -9,20 +9,23 @@ let fastSnapshotCache: { snapshot: OwnerBroadcastSnapshot; expiresAt: number } |
 let fastSnapshotInFlight: Promise<OwnerBroadcastSnapshot> | null = null;
 
 async function buildIntegratedOwnerSnapshotFresh(mode?: GoLiveMode, options: OwnerSnapshotOptions = {}): Promise<OwnerBroadcastSnapshot> {
+  const checked = options.probeProviders !== false;
   const source = await buildSirSnapshot(mode, options);
+  const lane = (feed: typeof source.feed.primary) => checked ? feed : { ...feed, manifestReachable: null, detail: null };
   const countdown = source.countdown;
   const currentState = source.state.current_state;
   const phase = currentState === "live" ? "live" : currentState === "scheduled" ? "scheduled" : currentState === "imminent_live" ? "preshow" : "idle";
   return {
     capturedAt: source.capturedAt,
+    checkedAt: checked ? source.capturedAt : null,
     eventPhase: { phase, startTime: typeof countdown?.start_time === "string" ? countdown.start_time : null, endTime: typeof countdown?.end_time === "string" ? countdown.end_time : null, scheduleTimezone: typeof countdown?.schedule_timezone === "string" ? countdown.schedule_timezone : null },
     publish: source.publish,
-    playback: source.playback,
-    feed: source.feed,
+    playback: checked ? source.playback : { ...source.playback, manifestReachable: null },
+    feed: { activeSource: source.feed.activeSource, primary: lane(source.feed.primary), backup: lane(source.feed.backup) },
     preflight: source.preflight,
     publisherSessionId: source.state.publisher_session_id,
     publisherChannel: source.state.publisher_channel,
-    vmix: options.probeProviders === false ? null : await fetchVmixSnapshot(),
+    vmix: checked ? await fetchVmixSnapshot() : null,
   };
 }
 

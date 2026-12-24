@@ -35,6 +35,7 @@ import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
 import PublishLiveDialog from "./PublishLive";
+import QuickGoLiveDialog from "./QuickGoLiveDialog";
 import type { StageSource } from "@/app/owner/publish/camera/liveRecording/StageMixer";
 import { WEIGHTS, type Activity } from "@/app/owner/publish/camera/liveRecording/moments";
 import { useLiveRecording } from "@/app/owner/publish/camera/liveRecording/useLiveRecording";
@@ -222,6 +223,7 @@ export default function OwnerCameraPublisher({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickLive, setQuickLive] = useState(false);
   const [quickMessage, setQuickMessage] = useState("");
+  const [quickAsking, setQuickAsking] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
   const [hostComposer, setHostComposer] = useState("");
   const [hostChatBusy, setHostChatBusy] = useState(false);
@@ -333,19 +335,35 @@ export default function OwnerCameraPublisher({
     setQuickMessage("Quick Go Live cancelled.");
   }, [clearQuickCountdown]);
 
-  const beginQuickGoLive = useCallback(() => {
-    if (quickBusy || quickCountdown !== null) return;
+  /** Whether the show can start from here now; if not, the page says why. */
+  const quickGoLiveReady = useCallback(() => {
+    if (quickBusy || quickCountdown !== null) return false;
     if (broadcastLive || quickLive) {
       setQuickLive(true);
       setQuickMessage("The browser camera broadcast is already live.");
       setBroadcastRefresh((value) => value + 1);
-      return;
+      return false;
     }
     if (status !== "live" || !streamRef.current || !sessionActivatedRef.current) {
       setQuickMessage("Connect the camera first. Quick Go Live needs a ready browser camera feed.");
       setMessage("Connect the camera first. Quick Go Live needs a ready browser camera feed.");
-      return;
+      return false;
     }
+    return true;
+  }, [broadcastLive, quickBusy, quickCountdown, quickLive, status]);
+
+  // Asks first, like every other Go Live button: the question says who will be emailed and texted.
+  const askQuickGoLive = useCallback(() => {
+    if (!quickGoLiveReady()) return;
+    setQuickMessage("");
+    setQuickAsking(true);
+  }, [quickGoLiveReady]);
+  const closeQuickQuestion = useCallback(() => setQuickAsking(false), []);
+
+  const beginQuickGoLive = useCallback(() => {
+    setQuickAsking(false);
+    // The camera may have dropped, or the show may have started elsewhere, while the question was open.
+    if (!quickGoLiveReady()) return;
 
     let remaining = 3;
     setQuickBusy(true);
@@ -361,7 +379,7 @@ export default function OwnerCameraPublisher({
       clearQuickCountdown();
       void startQuickBroadcast();
     }, 1000);
-  }, [broadcastLive, clearQuickCountdown, quickBusy, quickCountdown, quickLive, startQuickBroadcast, status]);
+  }, [clearQuickCountdown, quickGoLiveReady, startQuickBroadcast]);
 
   useEffect(() => () => {
     if (quickCountdownTimerRef.current) window.clearInterval(quickCountdownTimerRef.current);
@@ -1060,6 +1078,7 @@ export default function OwnerCameraPublisher({
 
   return (
     <main className={`${streamerStyles.pov} ${publisherStyles.publisherRoot}`}>
+      {quickAsking ? <QuickGoLiveDialog onConfirm={beginQuickGoLive} onCancel={closeQuickQuestion} /> : null}
       <div className="relative min-h-dvh overflow-hidden bg-black">
         <video
           ref={videoRef}
@@ -1097,7 +1116,7 @@ export default function OwnerCameraPublisher({
                   <button className={publisherStyles.quickCancel} type="button" onClick={cancelQuickGoLive} aria-label="Cancel Quick Go Live countdown"><X size={13} aria-hidden="true" /> Cancel</button>
                 </div>
               ) : (
-                <button className={publisherStyles.quickButton} type="button" onClick={beginQuickGoLive} disabled={quickBusy || broadcastIsLive} aria-label="Quick Go Live from the connected browser camera">
+                <button className={publisherStyles.quickButton} type="button" onClick={askQuickGoLive} disabled={quickBusy || broadcastIsLive} aria-label="Quick Go Live from the connected browser camera">
                   <Radio size={14} aria-hidden="true" />{quickBusy ? "Starting…" : "Quick Go Live"}
                 </button>
               )}

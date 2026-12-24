@@ -8,8 +8,10 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const auth = await requireOwner(request);
   if (!auth.ok) return ownerResponse(auth);
+  // ?check=1 also checks the feeds, vMix and preflight, which takes seconds; the page's regular refresh does not ask for it.
+  const probeProviders = new URL(request.url).searchParams.get("check") === "1";
   try {
-    return NextResponse.json({ snapshot: await buildIntegratedOwnerSnapshot(undefined, { probeProviders: false }) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ snapshot: await buildIntegratedOwnerSnapshot(undefined, { probeProviders }) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Production state is unavailable." }, { status: 503 });
   }

@@ -117,7 +117,7 @@ function LaneHealthCard({
         <div>
           <dt className="text-white/50">Manifest</dt>
           <dd className={ingestTone}>
-            {lane.manifestReachable ? "200 OK" : lane.hlsUrl ? "Unreachable" : "Not configured"}
+            {lane.manifestReachable ? "200 OK" : !lane.hlsUrl ? "Not configured" : lane.manifestReachable === null ? "Not checked yet" : "Unreachable"}
           </dd>
         </div>
         <div>
@@ -133,6 +133,10 @@ function LaneHealthCard({
       ) : null}
     </div>
   );
+}
+
+function CheckedAt({ at }: { at: string | null }) {
+  return <p className="mt-2 font-body text-xs text-white/45">{at ? `Checked at ${new Date(at).toLocaleTimeString()}. Press Refresh to check again.` : "Not checked yet. Press Refresh or a Preflight button."}</p>;
 }
 
 export default function OwnerControlDashboard({
@@ -225,7 +229,7 @@ export default function OwnerControlDashboard({
               <div className="flex justify-between gap-4">
                 <dt className="text-white/50">Manifest reachable</dt>
                 <dd className="text-white/85">
-                  {snapshot.playback.manifestReachable ? "Yes" : "No"}
+                  {snapshot.playback.manifestReachable ? "Yes" : snapshot.playback.hlsUrl && snapshot.playback.manifestReachable === null ? "Not checked yet" : "No"}
                 </dd>
               </div>
               {snapshot.playback.hlsUrl ? (
@@ -324,6 +328,7 @@ export default function OwnerControlDashboard({
             <h2 className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.18em] text-white/45">
               vMix Production
             </h2>
+            <CheckedAt at={snapshot.vmix.fetchedAt} />
             <dl className="mt-3 grid gap-2 font-body text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-white/50">Connection</dt>
@@ -384,6 +389,7 @@ export default function OwnerControlDashboard({
           <h2 className="font-ui text-[0.62rem] font-bold uppercase tracking-[0.18em] text-white/45">
             Preflight
           </h2>
+          <CheckedAt at={snapshot.checkedAt} />
           <ul className="mt-3">
             {snapshot.preflight.map((check) => (
               <PreflightRow key={check.id} check={check} />

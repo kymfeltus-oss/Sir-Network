@@ -43,7 +43,8 @@ export type PlaybackState = {
   status: PlaybackStatus;
   /** Public HLS manifest only — never ingest or stream keys. */
   hlsUrl: string | null;
-  manifestReachable: boolean;
+  /** null: not checked yet. */
+  manifestReachable: boolean | null;
   errorMessage: string | null;
 };
 
@@ -60,7 +61,8 @@ export type ActiveFeedSource = "primary" | "backup" | "offline";
 
 export type FeedLaneState = {
   hlsUrl: string | null;
-  manifestReachable: boolean;
+  /** null: not checked yet. */
+  manifestReachable: boolean | null;
   detail: string | null;
 };
 
@@ -73,6 +75,8 @@ export type FeedState = {
 
 export type OwnerBroadcastSnapshot = {
   capturedAt: string;
+  /** When the feeds, vMix and preflight were last checked. null: this is a quick status read that checked none of them. */
+  checkedAt: string | null;
   eventPhase: EventPhaseState;
   publish: PublishState;
   playback: PlaybackState;

@@ -1,0 +1,11 @@
+.page { display: flex; min-height: 100dvh; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px max(20px, env(safe-area-inset-right)) 32px max(20px, env(safe-area-inset-left)); background: var(--obsidian); text-align: center; }
+.page h1 { max-width: 18ch; font-size: clamp(32px, 7vw, 72px); font-weight: 800; line-height: 1.05; text-wrap: balance; }
+.brand { font-size: 14px; font-weight: 800; letter-spacing: .15em; text-decoration: none; }
+.detail { color: var(--muted); font-size: 18px; }
+/* OBS and Restream draw this page over the program, so the page itself is see-through. */
+.overlay { display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 2vw; text-shadow: 0 2px 12px rgb(0 0 0 / 70%); }
+.timer { display: flex; justify-content: center; gap: clamp(12px, 4vw, 64px); }
+.unit { display: grid; justify-items: center; }
+.unit strong { font-size: clamp(44px, 12vw, 180px); font-variant-numeric: tabular-nums; font-weight: 800; line-height: 1; }
+.unit span { margin-top: 8px; color: var(--citron); font-size: clamp(12px, 1.6vw, 26px); font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+.soon { font-size: clamp(36px, 8vw, 120px); font-weight: 800; line-height: 1.05; }

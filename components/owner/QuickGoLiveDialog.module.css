@@ -1,0 +1,3 @@
+.dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow-y: auto; border: 0; background: transparent; font-family: Arial, sans-serif; }
+.dialog::backdrop { background: rgb(0 0 0 / 72%); }
+.dialog > div { margin-top: 0; }

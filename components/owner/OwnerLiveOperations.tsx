@@ -54,7 +54,8 @@ export default function OwnerLiveOperations() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatSettings, setChatSettings] = useState<LiveChatSettings | null>(null);
-  const [blockedKeywords, setBlockedKeywords] = useState("");
+  /** What has been typed and not saved yet; null shows the saved words. */
+  const [blockedDraft, setBlockedDraft] = useState<string | null>(null);
   const [chatLoadState, setChatLoadState] = useState<OperationState>("loading");
   const [chatMessage, setChatMessage] = useState<string | null>(null);
   const [chatPending, setChatPending] = useState(false);
@@ -91,16 +92,13 @@ export default function OwnerLiveOperations() {
     const abortTimer = window.setTimeout(() => controller.abort(), 5_000);
     if (!silent) setChatLoadState("loading");
     try {
-      const [response, sessionResponse] = await Promise.all([
-        fetch("/api/owner/chat", { credentials: "include", cache: "no-store", signal: controller.signal }),
-        fetch("/api/live/session", { cache: "no-store", signal: controller.signal }),
-      ]);
-      const data = await readJson<{ messages?: ChatMessage[]; error?: string }>(response);
-      const sessionData = await readJson<{ chat?: LiveChatSettings | null }>(sessionResponse);
+      const response = await fetch("/api/owner/chat", { credentials: "include", cache: "no-store", signal: controller.signal });
+      const data = await readJson<{ messages?: ChatMessage[]; settings?: LiveChatSettings | null; error?: string }>(response);
       if (!response.ok) throw new Error(data.error || "Moderation state is unavailable.");
       setMessages(data.messages ?? []);
-      setChatSettings(sessionData.chat ?? null);
-      if (sessionData.chat) setBlockedKeywords(sessionData.chat.blockedKeywords.join(", "));
+      const next = data.settings ?? null;
+      // A read that began before a save must not put the older settings back.
+      setChatSettings((current) => current && next && current.sessionId === next.sessionId && current.revision > next.revision ? current : next);
       setChatLoadState("idle");
       setChatMessage(null);
     } catch (error) {
@@ -200,7 +198,8 @@ export default function OwnerLiveOperations() {
     setChatPending(true);
     setChatMessage(null);
     const form = new FormData(event.currentTarget);
-    const keywords = String(form.get("blockedKeywords") || "").split(/[\n,]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+    // Sent only when edited, so saving another setting leaves the words alone. An emptied box clears them.
+    const keywords = blockedDraft?.split(/[\n,]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
     try {
       const response = await fetch("/api/owner/chat", {
         method: "PATCH",
@@ -211,20 +210,20 @@ export default function OwnerLiveOperations() {
           enabled: form.get("enabled") === "on",
           readOnly: form.get("readOnly") === "on",
           slowModeSeconds: Math.max(0, Number(form.get("slowModeSeconds") || 0)),
-          ...(keywords.length ? { blockedKeywords: keywords } : {}),
+          ...(keywords ? { blockedKeywords: keywords } : {}),
         }),
       });
       const data = await readJson<{ settings?: LiveChatSettings; error?: string }>(response);
       if (!response.ok || !data.settings) throw new Error(data.error || "Chat settings could not be saved.");
       setChatSettings(data.settings);
-      setBlockedKeywords(data.settings.blockedKeywords.join(", "));
+      setBlockedDraft((current) => current === blockedDraft ? null : current);
       setChatMessage("Chat settings saved.");
     } catch (error) {
       setChatMessage(error instanceof Error ? error.message : "Chat settings could not be saved.");
     } finally {
       setChatPending(false);
     }
-  }, [chatSettings]);
+  }, [blockedDraft, chatSettings]);
 
   const moderateMessage = useCallback(async (id: number, hidden: boolean) => {
     setChatPending(true);
@@ -337,7 +336,7 @@ export default function OwnerLiveOperations() {
                 <label className="flex items-center gap-2 rounded border border-white/10 bg-black/25 px-3 py-2 font-body text-sm text-white/75"><input type="checkbox" name="readOnly" defaultChecked={chatSettings.readOnly} /> Read-only mode</label>
               </div>
               <label className="grid gap-1 font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45" htmlFor="slow-mode-seconds">Slow mode seconds<input id="slow-mode-seconds" name="slowModeSeconds" type="number" min="0" max="3600" defaultValue={chatSettings.slowModeSeconds} className="min-h-11 rounded border border-white/10 bg-black/35 px-3 font-body text-base font-normal normal-case tracking-normal text-white outline-none" /></label>
-              <label className="grid gap-1 font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45" htmlFor="blocked-keywords">Blocked words<input id="blocked-keywords" name="blockedKeywords" value={blockedKeywords} onChange={(event) => setBlockedKeywords(event.target.value)} placeholder="one word or phrase, comma separated" className="min-h-11 rounded border border-white/10 bg-black/35 px-3 font-body text-base font-normal normal-case tracking-normal text-white outline-none placeholder:text-white/25" /></label>
+              <label className="grid gap-1 font-ui text-[0.56rem] font-bold uppercase tracking-[0.12em] text-white/45" htmlFor="blocked-keywords">Blocked words<input id="blocked-keywords" name="blockedKeywords" value={blockedDraft ?? chatSettings.blockedKeywords.join(", ")} onChange={(event) => setBlockedDraft(event.target.value)} placeholder="one word or phrase, comma separated" className="min-h-11 rounded border border-white/10 bg-black/35 px-3 font-body text-base font-normal normal-case tracking-normal text-white outline-none placeholder:text-white/25" /></label>
               <button type="submit" className={`${buttonClass} justify-self-start`} disabled={chatPending}>Save chat settings</button>
             </form>
           ) : <p className="mt-4 font-body text-sm text-white/50">Chat settings are unavailable until an active live session exists.</p>}

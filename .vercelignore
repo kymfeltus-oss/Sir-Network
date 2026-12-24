@@ -5,3 +5,8 @@ __pycache__/
 *.sqlite3
 *.pyc
 tests/
+# Local settings never go up with a CLI deploy.
+.env*
+# The retired client, kept only for the old Python server and its tests.
+/public/index.html
+/public/sandbox-ui.js

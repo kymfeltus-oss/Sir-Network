@@ -90,18 +90,13 @@ export function requestCookie(request: Request, name: string) {
   return parseCookies(request.headers.get('cookie')).get(name) || '';
 }
 
+/** Local development only: a production build, or anything running on Vercel, never signs a visitor in without an account. */
 export function devAuthBypassConfigured(request: Request) {
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) return false;
   const configured = String(process.env.DEV_AUTH_BYPASS || process.env.SIR_LOCAL_AUTH_BYPASS || '').toLowerCase();
   if (!['1', 'true'].includes(configured)) return false;
   const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').split(',')[0].trim().split(':')[0].toLowerCase();
-  const localHosts = ['localhost', '127.0.0.1', '::1', 'sir-network.internal'];
-  if (process.env.VERCEL !== '1') return localHosts.includes(host);
-  if (!['1', 'true'].includes(String(process.env.DEV_AUTH_BYPASS || '').toLowerCase())) return false;
-  try {
-    return new URL(String(process.env.SIR_ORIGIN || '')).hostname.toLowerCase() === host;
-  } catch {
-    return false;
-  }
+  return ['localhost', '127.0.0.1', '::1', 'sir-network.internal'].includes(host);
 }
 
 export function devAuthBypassEnabled(request: Request) {

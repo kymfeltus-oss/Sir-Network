@@ -195,6 +195,10 @@ video.mediaFill { object-fit: contain; }
 .comments span { margin-left: 8px; color: var(--brushed); font-size: 13px; }
 .comments form, .threadOpen form, .dm form { display: flex; gap: 8px; margin-top: 12px; }
 .comments input, .threadOpen input, .dm input { flex: 1; }
+/* Quiet, under what it reports. */
+.main .report { display: block; min-height: 44px; margin-bottom: -10px; padding: 0 12px 0 0; border: 0; border-radius: 0; background: none; color: var(--soft); font-size: 13px; }
+.main .threadOpen > .report { margin: -22px 0 4px -22px; }
+.main .report:hover { background: none; color: #fff; }
 .poll { display: grid; margin-top: 14px; border-top: 1px solid var(--hair); }
 .main .poll button { position: relative; min-height: 54px; overflow: hidden; padding: 12px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; color: #fff; font-size: 16px; text-align: left; }
 .poll button i { position: absolute; inset: 0 auto 0 0; background: rgb(212 175 55 / 18%); }

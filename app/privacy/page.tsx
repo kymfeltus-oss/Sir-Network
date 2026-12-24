@@ -17,7 +17,7 @@ export default function PrivacyPage() {
       <li><strong>Purchases:</strong> what you bought, the amount, the date and its status. Card details go straight to Stripe. We never see or store your full card number.</li>
       <li><strong>Device and security information:</strong> device type, IP address, approximate city and when you were last active. This keeps you signed in and lets you review your devices.</li>
       <li><strong>Messages to us and tips:</strong> what you write on our <Link href="/support">Support</Link> page, your name and email, any file you attach, and your account if you are signed in. If you choose Submit Anonymously, we save only the tip, its link and file, and the day it arrived: no name, email, username, account or IP address. We remove the location and device details saved inside photos, but not those inside videos. Our hosting provider may still keep short-lived technical logs of visits.</li>
-      <li><strong>Reports and blocks:</strong> what you report and why, and the accounts you block. We do not tell the person.</li>
+      <li><strong>Reports and blocks:</strong> what you report and why, and the accounts you block. If you report a direct message, our team can read that message. We do not tell the person.</li>
       <li><strong>Viewing activity:</strong> counts and watch time for lives, posts and replays.</li>
     </ul></section>
     <section><h2>How we use it</h2><ul>

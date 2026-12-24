@@ -400,10 +400,13 @@
 .dmBack { display: none; }
 .dmMessages { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; overscroll-behavior: contain; }
 .dmMessages:focus-visible { outline-offset: -3px; }
-.dmLine { display: flex; flex-direction: column; margin-top: 4px; }
-.dmTime { align-self: center; margin: 14px 0 8px; color: var(--muted); font-size: 11px; }
-.dmBubble { align-self: flex-start; max-width: 76%; padding: 9px 15px; border-radius: 21px; background: #2a2a2e; font-size: 15px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dmMine { align-self: flex-end; background: var(--citron); color: var(--ink); }
+.dmLine { display: flex; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.dmTime { flex: 0 0 100%; text-align: center; margin: 14px 0 8px; color: var(--muted); font-size: 11px; }
+.dmBubble { max-width: 76%; padding: 9px 15px; border-radius: 21px; background: #2a2a2e; font-size: 15px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dmReport { display: grid; flex: none; place-items: center; width: 44px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.dmReport:hover { color: var(--rose); }
+.dmReport svg { width: 16px; height: 16px; }
+.dmMine { margin-left: auto; background: var(--citron); color: var(--ink); }
 .dmShared { display: flex; align-items: center; gap: 7px; min-height: 32px; font-weight: 800; }
 .dmShared svg { width: 20px; height: 20px; }
 .dmCompose { flex: none; padding: 10px 12px; }

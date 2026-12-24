@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { api, post } from './socialApi';
 import { Avatar, FounderBadge, fullDate, isFounder, postHref, profileHref, relativeTime, type FeedPerson, type FeedUser } from './SocialShared';
 import { SocialIcon } from './SocialIcons';
+import ReportDialog from '../_sir/ReportDialog';
 import css from './Feed.module.css';
 
 type Message = { id: number; sender: number; recipient?: number; body: string; created: number; kind?: string; shared_record_id?: number | null };
@@ -28,6 +29,7 @@ export default function SocialMessages({ me, recipient, share, onNotice }: { me:
   const [found, setFound] = useState<FeedPerson[] | null>(null);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [reporting, setReporting] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const openId = useRef(0);
   const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : 'Messages are unavailable.');
@@ -148,6 +150,7 @@ export default function SocialMessages({ me, recipient, share, onNotice }: { me:
                 {message.shared_record_id ? <Link href={postHref(message.shared_record_id)} className={css.dmShared}><SocialIcon name="image" />View shared post</Link> : null}
                 {message.body ? <span>{message.body}</span> : null}
               </div>
+              {mine ? null : <button type="button" className={css.dmReport} onClick={() => setReporting(message.id)} aria-label={`Report message from ${peer.handle}`} title="Report message"><SocialIcon name="flag" /></button>}
             </div>;
           })}
         </div>
@@ -158,5 +161,6 @@ export default function SocialMessages({ me, recipient, share, onNotice }: { me:
         </form>
       </> : <div className={css.dmBlank}><SocialIcon name="share" /><strong>Your messages</strong><span>Choose a conversation or search for someone.</span></div>}
     </div>
+    {reporting === null ? null : <ReportDialog what="message" send={reason => post(`/api/social/messages/${reporting}/report`, { reason })} onClose={() => setReporting(null)} />}
   </section>;
 }

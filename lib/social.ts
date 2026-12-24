@@ -226,9 +226,11 @@ export async function markThreadRead(user: UserRow, peerId: number) {
 }
 
 export async function reportMessage(user: UserRow, messageId: number, reason: string) {
-  const message = await dbGet<DbRow>('SELECT id,sender,recipient FROM direct_messages WHERE id=? AND (sender=? OR recipient=?)', [messageId, user.id, user.id]);
+  const message = await dbGet<DbRow>('SELECT id,sender,recipient FROM direct_messages WHERE id=? AND (sender=? OR recipient=?) AND removed=FALSE', [messageId, user.id, user.id]);
   if (!message) throw new ApiError('Message unavailable.', 404);
-  await dbRun('INSERT INTO message_reports(message_id,reporter,reason,created) VALUES(?,?,?,?)', [messageId, user.id, boundedText(reason, 500, 'Reason'), now()]);
+  if (Number(message.sender) === Number(user.id)) throw new ApiError("You can't report yourself.", 400);
+  // One report per person and message: reporting it again opens the same one again.
+  await dbRun("INSERT INTO message_reports(message_id,reporter,reason,created) VALUES(?,?,?,?) ON CONFLICT(message_id,reporter) DO UPDATE SET reason=excluded.reason,created=excluded.created,status='open'", [messageId, user.id, boundedText(reason, 500, 'Reason'), now()]);
   return { reported: true };
 }
 

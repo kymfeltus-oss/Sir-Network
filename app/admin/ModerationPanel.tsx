@@ -5,10 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 import styles from './Admin.module.css';
 
 type Account = { id: number; handle: string; name: string };
-type Report = { type: 'post' | 'comment' | 'live_chat' | 'message'; id: number; reason: string; created: number; status: string; text: string; removed: boolean; postId: number | null; reporter: string | null; author: Account & { suspended: boolean; staff: boolean } };
+type Report = { type: keyof typeof TYPES; id: number; reason: string; created: number; status: string; text: string; removed: boolean; postId: number | null; reporter: string | null; author: Account & { suspended: boolean; staff: boolean } };
 type Queue = { reports: Report[]; suspended: Account[] };
 
-const TYPES = { post: 'Post', comment: 'Comment', live_chat: 'Live chat message', message: 'Direct message' };
+const TYPES = { post: 'Post', comment: 'Comment', live_chat: 'Live chat message', message: 'Direct message', society_comment: 'Society comment', society_thread: 'Society discussion', society_reply: 'Society reply' };
 
 async function call(url: string, body?: object) {
   const response = await fetch(url, body ? { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { credentials: 'include', cache: 'no-store' });
@@ -50,7 +50,7 @@ export default function ModerationPanel({ refreshToken, onChange }: { refreshTok
     {report.status === 'open' ? null : <span>{report.status === 'dismiss' ? 'Dismissed' : 'Removed'}</span>}
     <div className={styles.catalogButtons}>
       {report.status === 'open' ? <>
-        {report.removed ? null : <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" disabled={busy} onClick={() => void settle(report, 'remove')}>Remove {TYPES[report.type].toLowerCase()}</button>}
+        {report.removed ? null : <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" disabled={busy} onClick={() => void settle(report, 'remove')}>Remove {TYPES[report.type].toLowerCase().replace('society', 'Society')}</button>}
         <button className={styles.catalogAction} type="button" disabled={busy} onClick={() => void settle(report, 'dismiss')}>Dismiss report</button>
       </> : null}
       {report.author.staff ? null : <button className={`${styles.catalogAction} ${report.author.suspended ? '' : styles.catalogDanger}`} type="button" disabled={busy} onClick={() => suspend(report.author, !report.author.suspended)}>{report.author.suspended ? 'Lift suspension' : 'Suspend user'}</button>}

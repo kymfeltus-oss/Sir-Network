@@ -1,10 +1,9 @@
-/* The camera page's safeguards, without a browser: picture work never holds up the live's own messages, it steps down on
-   a slow device, and the host is told apart preview, on air and viewers really getting video. Run: npm run test:camera */
+/* The camera page's safeguards, without a browser: picture work never holds up the live's own messages, and the host is told apart preview, on air and viewers really getting video. Run: npm run test:camera */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const camera = (file) => import(pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../app/owner/publish/camera', file)).href);
-const { FrameClock, LoadGovernor, restAfter } = await camera('frameClock.ts');
+const { FrameClock, restAfter } = await camera('frameClock.ts');
 const { hostConnection } = await camera('hostConnection.ts');
 const { StageReader, MAX_BEHIND_MS } = await camera('liveRecording/stageReader.ts');
 
@@ -37,12 +36,9 @@ const oldClock = ({ post, draw, now }) => {
   for (let at = 1000 / 30; at < 120_000; at += 1000 / 30) post(at, tick);
 };
 const newClock = ({ post, draw, now }) => {
-  const rates = [30, 24, 20, 15];
-  const governor = new LoadGovernor(rates);
-  let due = 0;
-  const ask = (delay) => { due = now() + delay; post(due, tick); };
-  const tick = () => { const started = now(); const late = started - due; draw(); governor.record(now() - started, late, now()); ask(restAfter(now() - started, governor.frameMs, 0.65)); };
-  ask(governor.frameMs);
+  const ask = (delay) => post(now() + delay, tick);
+  const tick = () => { const started = now(); draw(); ask(restAfter(now() - started, 1000 / 30, 0.65)); };
+  ask(1000 / 30);
 };
 for (const ms of [40, 60, 150]) {
   const before = simulate(() => ms, 60, oldClock);
@@ -55,31 +51,12 @@ check('a quick device keeps 30 pictures a second', quick.fps >= 29, quick);
 const burst = simulate((now) => (now > 20_000 && now < 24_000 ? 900 : 10), 60, newClock);
 check('a bad moment of 900 ms pictures delays a message by one picture at most, then recovers', burst.worst <= 905 && burst.answered >= burst.expected - 1, burst);
 
-// The steps.
-const run = (governor, work, late, ms, from = 0) => { const changes = []; for (let now = from; now < from + ms; now += Math.max(governor.frameMs, work + work * 0.65)) { const change = governor.record(work, late, now); if (change) changes.push(change); } return changes; };
-let governor = new LoadGovernor([30, 24, 20, 15]);
-check('a quick device never steps down', run(governor, 12, 0, 60_000).length === 0 && governor.level === 0);
-check('one slow picture is not a reason to step down', governor.record(400, 0, 61_000) === null && run(governor, 12, 0, 10_000, 61_000).length === 0 && governor.level === 0);
-governor = new LoadGovernor([30, 24, 20, 15]);
-run(governor, 200, 0, 20_000);
-check('a very slow device reaches the last step within 20 s and is reported', governor.level === 3 && governor.struggling, governor);
-governor = new LoadGovernor([30, 24, 20, 15]);
-check('a page that is late for other reasons steps down too', run(governor, 5, 200, 6_000)[0] === 'lower', governor);
-const level = governor.level;
-check('it steps back up only after a long calm', run(governor, 5, 0, 20_000, 10_000).length === 0 && governor.level === level);
-const swings = run(governor, 5, 0, 120_000, 30_000);
-check('and then returns to full rate within two minutes', governor.level === 0 && swings.every((change) => change === 'raise'), swings);
-let ups = 0;
-governor = new LoadGovernor([30, 24, 20, 15]);
-for (let now = 0; now < 1_800_000; now += 33) if (governor.record(governor.level === 0 ? 30 : 5, 0, now) === 'raise') ups += 1;
-check('a device that is only just too slow does not swing up and down', ups <= 6, ups);
-
 // The real clock, with a worker that only answers when asked.
 const asked = [];
 globalThis.window = globalThis;
 globalThis.Worker = class { postMessage(ms) { asked.push(ms); this.waiting = true; Worker.last = this; } terminate() { this.ended = true; } answer() { this.waiting = false; this.onmessage(); } };
 let drawn = 0;
-const clock = new FrameClock({ draw: () => { drawn += 1; if (drawn === 2) throw new Error('one bad picture'); }, frameMs: () => 33, restShare: 0.65 });
+const clock = new FrameClock({ draw: () => { drawn += 1; if (drawn === 2) throw new Error('one bad picture'); }, frameMs: 33, restShare: 0.65 });
 Worker.last.answer();
 check('asks for the next picture only after the last one', drawn === 1 && asked.length === 2, asked);
 try { Worker.last.answer(); } catch { /* The error is for the caller. */ }

@@ -7,8 +7,6 @@ export const MAX_BEHIND_MS = 200;
 const PROBE_SIZE = 16;
 
 export class StageReader {
-  /** How far behind the graphics processor was at the last answer. */
-  lagMs = 0;
   private readonly worker: Worker;
   private readonly waiting = new Map<number, (blob: Blob | null) => void>();
   private nextId = 1;
@@ -32,9 +30,7 @@ export class StageReader {
   /** False while the graphics processor is still busy with earlier pictures. */
   ready(now: number) {
     if (this.closed || this.askedAt === null) return true;
-    const behind = now - this.askedAt;
-    this.lagMs = Math.max(this.lagMs, behind);
-    return behind <= MAX_BEHIND_MS;
+    return now - this.askedAt <= MAX_BEHIND_MS;
   }
 
   /** Call after a picture has been drawn. */
@@ -43,7 +39,6 @@ export class StageReader {
     this.askedAt = now;
     this.lastAsk = now;
     void this.read(createImageBitmap(this.canvas, 0, 0, PROBE_SIZE, PROBE_SIZE), PROBE_SIZE, PROBE_SIZE, false).then(() => {
-      this.lagMs = performance.now() - now;
       this.askedAt = null;
     });
   }

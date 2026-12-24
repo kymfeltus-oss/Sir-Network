@@ -1,6 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
-import { FrameClock, LoadGovernor } from "../frameClock";
+import { FrameClock } from "../frameClock";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -16,14 +16,14 @@ const FAST_MODEL_URL = `${MODELS}/selfie_segmenter/float16/1/selfie_segmenter.tf
 /** Knows hair, skin and clothes apart from the room, so lamps and walls behind the streamer are left out. 16 MB, so it
     loads while the fast one is already working. */
 const DETAILED_MODEL_URL = `${MODELS}/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite`;
-/** The detailed model is only fetched once the fast one leaves this much room, so a slow phone never downloads 16 MB, or
-    sets the model up, in the middle of a live it can barely carry. */
-const ROOM_FOR_DETAILED_MS = 16;
+/** Slower than this on average, the detailed model would make the video stutter and the fast one takes over again. */
+const MAX_DETAILED_MS = 32;
+/** The first frames of a model include its set-up and say nothing about its speed. */
+const WARM_UP_FRAMES = 15;
+const SPEED_FRAMES = 45;
 
-/** What the background gives up, step by step, when the device cannot keep up: first the detailed model, then pictures
-    per second, then sharpness. The live's own connections are never what waits. */
-const STEPS = [{ fps: 30, scale: 1 }, { fps: 24, scale: 1 }, { fps: 20, scale: 0.75 }, { fps: 15, scale: 0.5 }] as const;
-const FPS = STEPS[0].fps;
+const FPS = 30;
+const FRAME_MS = 1000 / FPS;
 /** Rest after each picture, as a share of its cost; the background never takes more than about 60% of the page. */
 const REST_SHARE = 0.65;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
@@ -51,14 +51,12 @@ const REACHES = [0.85, 1];
 /** Room kept above the streamer, and how long they must stay lower before the model looks closer again. */
 const HEADROOM = 0.12;
 const CLOSER_AFTER_MS = 1_000;
-/** Frames in a row that could not be processed. */
+/** About a second of frames in a row that could not be processed. */
 const MAX_FAILED_FRAMES = 30;
 
 /** Which model finds the streamer: the detailed one ("best"), or the fast one while that loads, because this device is
     too slow for it, or because it could not be loaded. */
 export type FinderStatus = "loading" | "best" | "slow" | "unavailable";
-
-export type BackgroundLoad = { step: number; fps: number; struggling: boolean; ms: number };
 
 type PersonFinder = { segmenter: ImageSegmenter; canvas: HTMLCanvasElement; detailed: boolean };
 
@@ -126,8 +124,6 @@ export type VirtualBackgroundEngineOptions = {
   mirrorPreview: boolean;
   /** Another model has taken over, or the detailed one will not come. `ms` is what a mask took when that decided it. */
   onFinder: (status: FinderStatus, ms?: number) => void;
-  /** How far the background has stepped down to keep the live going; `struggling` when even the last step is too much. */
-  onLoad?: (load: BackgroundLoad) => void;
   /** The engine can no longer produce pictures; the caller has to publish something else. */
   onFailure: (error: Error) => void;
 };
@@ -139,9 +135,6 @@ export class VirtualBackgroundEngine {
   private readonly output: CanvasRenderingContext2D;
   private readonly onFailure: (error: Error) => void;
   private readonly onFinder: VirtualBackgroundEngineOptions["onFinder"];
-  private readonly onLoad: NonNullable<VirtualBackgroundEngineOptions["onLoad"]>;
-  private readonly governor = new LoadGovernor(STEPS.map((step) => step.fps));
-  private struggling = false;
   /** One still picture of the camera per frame. The video moves on by itself, so reading it twice would put the outline
       of one moment on the picture of another, and the real room would show beside a moving streamer. */
   private readonly frame: CanvasRenderingContext2D;
@@ -159,8 +152,9 @@ export class VirtualBackgroundEngine {
   private gain = 0;
   private reach = 1;
   private lowSince: number | null = null;
-  /** Whether the detailed model may still take over: not asked for yet, on its way or at work, or given up for good. */
-  private detailed: "waiting" | "loading" | "given-up" = "waiting";
+  /** Frames the detailed model has done, and the time the measured ones took. */
+  private detailedFrames = 0;
+  private detailedMs = 0;
   private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
@@ -183,6 +177,7 @@ export class VirtualBackgroundEngine {
       // The first picture is drawn before anyone gets the track, so it never opens on a black frame.
       engine.renderFrame();
       engine.start();
+      void engine.loadDetailedModel();
       return engine;
     } catch (error) {
       if (engine) engine.destroy();
@@ -205,7 +200,6 @@ export class VirtualBackgroundEngine {
     this.mirrorPreview = options.mirrorPreview;
     this.onFailure = options.onFailure;
     this.onFinder = options.onFinder;
-    this.onLoad = options.onLoad ?? (() => undefined);
     const frameContext = document.createElement("canvas").getContext("2d", { alpha: false });
     const sampler = document.createElement("canvas");
     sampler.width = MASK_SIZE;
@@ -279,16 +273,11 @@ export class VirtualBackgroundEngine {
       const response = await fetch(DETAILED_MODEL_URL, { signal: this.loading.signal });
       if (!response.ok) throw new Error(`The model answered ${response.status}.`);
       const model = new Uint8Array(await response.arrayBuffer());
-      if (this.destroyed || this.detailed === "given-up") return;
-      const finder = await createFinder(model, ["GPU"], true);
-      if (this.detailed !== "loading") {
-        closeFinder(finder);
-        return;
-      }
-      this.useFinder(finder);
+      if (this.destroyed) return;
+      this.useFinder(await createFinder(model, ["GPU"], true));
       if (!this.destroyed) this.onFinder("best");
     } catch (error) {
-      if (this.destroyed || this.detailed === "given-up") return;
+      if (this.destroyed) return;
       console.warn("[owner-camera] detailed person model unavailable; keeping the fast one", error);
       this.onFinder("unavailable");
     }
@@ -305,48 +294,35 @@ export class VirtualBackgroundEngine {
     this.finder = finder;
     // The two models draw different outlines, which must not be averaged.
     this.hasMask = false;
-    this.governor.restart();
     closeFinder(previous);
   }
 
-  /** Stays with the fast model for good on this device, or goes back to it. */
-  private giveUpDetailed(ms: number) {
-    if (this.detailed === "given-up") return;
-    this.detailed = "given-up";
-    this.loading.abort();
-    this.onFinder("slow", Math.round(ms));
-    if (!this.finder.detailed) return;
-    void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => this.useFinder(finder), () => undefined);
+  /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
+  private checkSpeed(ms: number) {
+    this.detailedFrames += 1;
+    if (this.detailedFrames <= WARM_UP_FRAMES || this.detailedFrames > WARM_UP_FRAMES + SPEED_FRAMES) return;
+    this.detailedMs += ms;
+    if (this.detailedFrames < WARM_UP_FRAMES + SPEED_FRAMES || this.detailedMs / SPEED_FRAMES <= MAX_DETAILED_MS) return;
+    const average = Math.round(this.detailedMs / SPEED_FRAMES);
+    void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => {
+      this.useFinder(finder);
+      if (!this.destroyed) this.onFinder("slow", average);
+    }, () => undefined);
   }
 
   private start() {
-    this.clock = new FrameClock({ draw: (lateMs) => this.draw(lateMs), frameMs: () => this.governor.frameMs, restShare: REST_SHARE });
+    this.clock = new FrameClock({ draw: () => this.tick(), frameMs: FRAME_MS, restShare: REST_SHARE });
   }
 
-  private draw(lateMs: number) {
+  private tick() {
     if (this.destroyed) return;
-    const startedAt = performance.now();
     try {
       this.renderFrame();
       this.failedFrames = 0;
     } catch (error) {
       this.failedFrames += 1;
       if (this.failedFrames >= MAX_FAILED_FRAMES) this.fail(error instanceof Error ? error : new Error("The virtual background stopped."));
-      return;
     }
-    const now = performance.now();
-    const change = this.governor.record(now - startedAt, lateMs, now);
-    const { averageMs, level, struggling } = this.governor;
-    if (change === "lower") this.giveUpDetailed(averageMs);
-    else if (this.detailed === "waiting" && averageMs > 0) {
-      if (averageMs <= ROOM_FOR_DETAILED_MS) {
-        this.detailed = "loading";
-        void this.loadDetailedModel();
-      } else this.giveUpDetailed(averageMs);
-    }
-    if (!change && struggling === this.struggling) return;
-    this.struggling = struggling;
-    this.onLoad({ step: level, fps: STEPS[level].fps, struggling, ms: Math.round(averageMs) });
   }
 
   private renderFrame() {
@@ -380,10 +356,8 @@ export class VirtualBackgroundEngine {
     // Studio Blur shows the real room, where a smaller streamer would stand in front of their own outline.
     const scale = useImage && settings.mode !== "custom" ? SEATED_SCALE : 1;
     compositor.compose(pictures, { scale, left: this.left, right: this.right });
-    // Always the camera's own size, so a step down never changes the shape of what viewers and recordings get.
-    const size = { width: video.videoWidth, height: video.videoHeight };
-    compositor.copyTo(this.preview, 0, size);
-    compositor.copyTo(this.output, 1, size);
+    compositor.copyTo(this.preview, 0);
+    compositor.copyTo(this.output, 1);
   }
 
   /** Seated smaller than the frame, a shoulder that runs out of the camera picture would end in a straight line. This
@@ -405,12 +379,9 @@ export class VirtualBackgroundEngine {
   private takeFrame() {
     const { video, frame } = this;
     const { canvas } = frame;
-    const { scale } = STEPS[this.governor.level];
-    const width = Math.round((video.videoWidth * scale) / 2) * 2;
-    const height = Math.round((video.videoHeight * scale) / 2) * 2;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
     }
     frame.drawImage(video, 0, 0, canvas.width, canvas.height);
   }
@@ -532,6 +503,7 @@ export class VirtualBackgroundEngine {
     this.lastTimestamp = Math.max(this.lastTimestamp + 1, performance.now());
     let usable = false;
     const { segmenter, detailed } = this.finder;
+    const startedAt = performance.now();
     segmenter.segmentForVideo(this.sampler.canvas, this.lastTimestamp, (result) => {
       const current = result.confidenceMasks?.[0]?.getAsFloat32Array();
       if (!current || current.length !== this.smoothed.length) return;
@@ -548,6 +520,7 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
+    if (detailed) this.checkSpeed(performance.now() - startedAt);
     this.keepLargestShape();
   }
 

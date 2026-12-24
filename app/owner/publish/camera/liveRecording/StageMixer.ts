@@ -1,14 +1,12 @@
 /* What viewers see and hear, as one steady picture and one steady sound: the streamer and any guests drawn on one canvas,
    with everyone's sound mixed. Flipping the camera, changing the background or bringing on a guest never breaks it. */
 
-import { FrameClock, LoadGovernor } from "../frameClock";
+import { FrameClock } from "../frameClock";
 import { StageReader } from "./stageReader";
 
 export const STAGE_FPS = 30;
-/** Pictures per second, step by step, when the device cannot keep up. */
-const RATES = [STAGE_FPS, 20, 12];
-/** The recording and the other platforms come after the live itself: each takes at most about a sixth of the page. */
-const REST_SHARE = 5;
+/** The recording and the other platforms come after the live itself: each takes at most half of the page. */
+const REST_SHARE = 1;
 
 export type StageGuest = { name: string; video: HTMLVideoElement };
 export type StageSource = { host: () => MediaStream | null; guests: () => StageGuest[] };
@@ -41,7 +39,6 @@ export class StageMixer {
   private readonly audio: AudioContext;
   private readonly mix: MediaStreamAudioDestinationNode;
   private readonly voices = new Map<string, MediaStreamAudioSourceNode>();
-  private readonly governor = new LoadGovernor(RATES);
   private readonly clock: FrameClock;
   /** Null in browsers without OffscreenCanvas. */
   private readonly reader: StageReader | null;
@@ -65,10 +62,10 @@ export class StageMixer {
     this.stream = new MediaStream([...this.canvas.captureStream(STAGE_FPS).getVideoTracks(), ...this.mix.stream.getAudioTracks()]);
 
     this.reader = StageReader.supported() ? new StageReader(this.canvas) : null;
-    this.clock = new FrameClock({ draw: (lateMs) => this.tick(lateMs), frameMs: () => this.governor.frameMs, restShare: REST_SHARE });
+    this.clock = new FrameClock({ draw: () => this.tick(), frameMs: 1000 / STAGE_FPS, restShare: REST_SHARE });
   }
 
-  private tick(lateMs: number) {
+  private tick() {
     if (this.closed || this.paused) return;
     const startedAt = performance.now();
     // Drawing only queues work for the graphics processor. Pictures added faster than it draws them would hold up the
@@ -78,8 +75,6 @@ export class StageMixer {
       this.reader?.drawn(performance.now());
     }
     this.tune();
-    const now = performance.now();
-    this.governor.record(now - startedAt, Math.max(lateMs, this.reader?.lagMs ?? 0), now);
   }
 
   private draw() {

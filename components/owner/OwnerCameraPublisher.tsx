@@ -22,6 +22,7 @@ import { errorName, requestCameraStream, type FacingMode } from "@/app/owner/pub
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useStageRelay } from "@/app/owner/publish/camera/useStageRelay";
+import { useScreenWakeLock } from "@/app/owner/publish/camera/useScreenWakeLock";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
 import { usesPicture } from "@/app/owner/publish/camera/virtualBackground/settings";
@@ -267,6 +268,8 @@ export default function OwnerCameraPublisher({
     || (relayTargets.length ? `${relayTargets.filter((target) => target.status === "live").length} of ${relayTargets.length} platforms live${relayErrors ? `, ${relayErrors} with an error` : ""}` : "");
   const relayStopped = Boolean(relay.problem) || relay.snapshot?.phase === "failed" || (relay.snapshot?.phase === "ended" && !relay.snapshot.blocked);
   const quality = useSendQuality(getPeerConnections, signalingActive);
+  // The phone must not dim or lock while its camera is being sent.
+  useScreenWakeLock(status === "live");
 
   // Gift and reaction animations come from the shared GiftAnimationLayer (rendered while signaling), which primes
   // from the first real feed response so the room's history never replays.

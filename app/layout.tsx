@@ -4,7 +4,8 @@ import './sir-design.css';
 export const metadata: Metadata = {
   title: 'SIR. NETWORK — Culture in Motion',
   description: 'SIR. NETWORK / Culture in Motion',
-  icons: { icon: { url: '/favicon.svg', type: 'image/svg+xml' } }
+  manifest: '/manifest.json',
+  icons: { icon: { url: '/favicon.svg', type: 'image/svg+xml' }, apple: { url: '/apple-touch-icon.png', sizes: '180x180' } }
 };
 
 export const viewport: Viewport = {

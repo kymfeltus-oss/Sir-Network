@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SIR. NETWORK</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: grid; align-content: center; justify-items: center; box-sizing: border-box; padding: 32px; background: #09090b; color: #fff; font: 400 17px/1.5 -apple-system, Roboto, Arial, sans-serif; text-align: center; }
+    img { width: min(240px, 70vw); height: auto; }
+    h1 { margin: 28px 0 8px; font-size: 24px; line-height: 1.2; }
+    p { max-width: 32ch; margin: 0 0 28px; color: #b9b9be; }
+    a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 28px; border-radius: 999px; background: #d4af37; color: #09090b; font-weight: 700; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <img src="logo.png" width="480" height="344" alt="SIR. NETWORK">
+  <h1>We can’t open this page</h1>
+  <p>Check your internet connection, then try again.</p>
+  <a id="retry" href="https://www.sirwilliamnetwork.live/">Try again</a>
+  <script>addEventListener('online', function () { location.replace(document.getElementById('retry').href); });</script>
+</body>
+</html>

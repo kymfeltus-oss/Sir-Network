@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["PASTE_APPLE_TEAM_ID_HERE.live.sirwilliamnetwork.app"],
+        "components": [
+          { "/": "/live*", "?": { "coins": "?*" }, "exclude": true, "comment": "A coin payment comes back to the browser it started in" },
+          { "/": "/live" },
+          { "/": "/live/stream" },
+          { "/": "/live/join" },
+          { "/": "/live/hub" },
+          { "/": "/social" },
+          { "/": "/social/*" }
+        ]
+      }
+    ]
+  }
+}

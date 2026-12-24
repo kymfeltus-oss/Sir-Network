@@ -3,6 +3,27 @@
   display: contents;
 }
 
+/* A sentence with its button on its own line. */
+.loadNotice {
+  width: fit-content;
+  max-width: 17rem;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 55%);
+  color: #ffd27a;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.publisherRoot .loadNotice button {
+  display: block;
+  min-height: 30px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 /* On air, but the picture reaches nobody. */
 .publisherRoot .noVideoBadge {
   background: #ffc24b;
@@ -429,6 +450,8 @@
     display: grid;
     justify-items: start;
     gap: 6px;
+    /* Clear of the connection box on the right. */
+    max-width: calc(100vw - 10.5rem);
   }
 
   .publisherRoot .statusBelow button {

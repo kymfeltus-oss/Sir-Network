@@ -37,7 +37,7 @@ const oldClock = ({ post, draw, now }) => {
 };
 const newClock = ({ post, draw, now }) => {
   const ask = (delay) => post(now() + delay, tick);
-  const tick = () => { const started = now(); draw(); ask(restAfter(now() - started, 1000 / 30, 0.1)); };
+  const tick = () => { const started = now(); draw(); ask(restAfter(now() - started, 1000 / 30, 0.65)); };
   ask(1000 / 30);
 };
 for (const ms of [40, 60, 150]) {
@@ -56,7 +56,7 @@ const asked = [];
 globalThis.window = globalThis;
 globalThis.Worker = class { postMessage(ms) { asked.push(ms); this.waiting = true; Worker.last = this; } terminate() { this.ended = true; } answer() { this.waiting = false; this.onmessage(); } };
 let drawn = 0;
-const clock = new FrameClock({ draw: () => { drawn += 1; if (drawn === 2) throw new Error('one bad picture'); }, frameMs: 33, restShare: 0.1 });
+const clock = new FrameClock({ draw: () => { drawn += 1; if (drawn === 2) throw new Error('one bad picture'); }, frameMs: 33, restShare: 0.65 });
 Worker.last.answer();
 check('asks for the next picture only after the last one', drawn === 1 && asked.length === 2, asked);
 try { Worker.last.answer(); } catch { /* The error is for the caller. */ }

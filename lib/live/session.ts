@@ -265,9 +265,13 @@ export async function readLiveEvents(sessionId: string, after = 0): Promise<Live
   }));
 }
 
-/** Session events for anyone but the host: without the names of people asking to join. */
-export function withoutRequestNames(events: LiveSessionEvent[]): LiveSessionEvent[] {
-  return events.map((event) => event.type === "live.guest.requested" ? { ...event, actorUserId: null, payload: {} } : event);
+/** Session events for anyone but the host. The details hold things only the host may see: the blocked words, the text of
+    messages since removed, the names of people asking to join. The guest page needs just these two. */
+export function eventsForViewers(events: LiveSessionEvent[]): LiveSessionEvent[] {
+  return events.map((event) => {
+    const { muted, reason } = event.payload;
+    return { ...event, actorUserId: null, payload: { ...(typeof muted === "boolean" ? { muted } : {}), ...(typeof reason === "string" ? { reason } : {}) } };
+  });
 }
 
 function parseObject(value: unknown): Record<string, unknown> {
@@ -518,27 +522,28 @@ export async function previewGuestInvite(token: string) {
 
 /** Invites and viewers' own requests both land here: one waiting entry per person, reused when they come back. Waiting
     takes no stage spot; admitGuest checks the limit. */
-async function placeGuestRequest(sessionId: string, userId: number, check: { inviteId?: string; asViewer?: boolean }) {
+async function placeGuestRequest(sessionId: string, userId: number, inviteId?: string) {
   await releaseSilentGuests(true);
   const user = await dbGet<{ handle: string; name: string }>("SELECT handle,name FROM users WHERE id=?", [userId]);
   if (!user) throw new LiveSessionError("Guest account is unavailable.", 401);
+  if (await dbGet("SELECT user_id FROM live_chat_blocks WHERE user_id=?", [userId])) throw new LiveSessionError("You can't ask to join this live.", 403);
   let participantId = "";
   await dbTransaction(async () => {
     await lockGuests(sessionId);
-    if (check.inviteId) {
+    if (inviteId) {
       // A link belongs to the first person who uses it. They can come back with it until the host removes them.
-      const [claimed] = await dbAll<DbRow>("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=? AND revoked_at IS NULL AND (accepted_at IS NULL OR accepted_by=?) RETURNING id", [userId, Date.now(), check.inviteId, userId]);
+      const [claimed] = await dbAll<DbRow>("UPDATE live_session_invites SET accepted_by=?,accepted_at=? WHERE id=? AND revoked_at IS NULL AND (accepted_at IS NULL OR accepted_by=?) RETURNING id", [userId, Date.now(), inviteId, userId]);
       if (!claimed) throw new LiveSessionError("This guest invite has already been used. Ask the host for a new one.", 409);
     }
     const prior = await dbGet<ParticipantRow>("SELECT * FROM live_session_participants WHERE session_id=? AND user_id=? AND role=? ORDER BY updated_at DESC LIMIT 1", [sessionId, userId, "guest"]);
     participantId = prior ? String(prior.id) : randomUUID();
     if (prior && ACTIVE_PARTICIPANT_STATUSES.includes(String(prior.status) as (typeof ACTIVE_PARTICIPANT_STATUSES)[number])) return;
-    if (check.asViewer) {
-      const wait = askAgainInSeconds(prior);
-      if (wait > 0) throw new LiveSessionError(`You can ask again in ${wait > 60 ? "2 minutes" : `${wait} seconds`}.`, 429);
-      const waiting = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status=?", [sessionId, "guest", "requested"]);
-      if (Number(waiting?.count || 0) >= MAX_WAITING_GUESTS) throw new LiveSessionError("The line to join is full right now. Try again in a few minutes.", 409);
-    }
+    // A refusal here also undoes the claim above, so the link is not used up. An invited guest who left by themselves,
+    // such as by reloading the page, comes straight back.
+    const wait = inviteId && prior?.status === "left" ? 0 : askAgainInSeconds(prior);
+    if (wait > 0) throw new LiveSessionError(`You can ask again in ${wait > 60 ? "2 minutes" : `${wait} seconds`}.`, 429);
+    const waiting = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_session_participants WHERE session_id=? AND role=? AND status=?", [sessionId, "guest", "requested"]);
+    if (Number(waiting?.count || 0) >= MAX_WAITING_GUESTS) throw new LiveSessionError("The line to join is full right now. Try again in a few minutes.", 409);
     const now = Date.now();
     const mediaChannel = `sir-live-guest-${sessionId}-${participantId}`;
     if (prior) {
@@ -557,7 +562,7 @@ export async function requestGuestJoin(token: string, userId: number) {
   if (!row) throw new LiveSessionError("This guest invite is invalid or expired.", 404);
   if (!["starting", "live"].includes(String(row.status))) throw new LiveSessionError("This broadcast is no longer accepting guests.", 409);
   if (Number(row.host_user_id) === userId) throw new LiveSessionError("The host cannot join as a guest.", 400);
-  const participant = await placeGuestRequest(String(row.session_id), userId, { inviteId: String(row.id) });
+  const participant = await placeGuestRequest(String(row.session_id), userId, String(row.id));
   return { participant, sessionId: String(row.session_id), guestMedia: guestMediaContract() };
 }
 
@@ -576,8 +581,7 @@ export async function askToJoin(userId: number) {
   if (!session || session.status !== "live") throw new LiveSessionError("The live has ended.", 409);
   if (Number(session.host_user_id) === userId) throw new LiveSessionError("You are the host.", 400);
   if (!await joinRequestsOpen()) throw new LiveSessionError("The host is not taking requests right now.", 409);
-  if (await dbGet("SELECT user_id FROM live_chat_blocks WHERE user_id=?", [userId])) throw new LiveSessionError("You can't ask to join this live.", 403);
-  await placeGuestRequest(String(session.id), userId, { asViewer: true });
+  await placeGuestRequest(String(session.id), userId);
 }
 
 /** Takes back a request, or gives up a spot not used yet. Someone already on stage leaves from the guest page. */

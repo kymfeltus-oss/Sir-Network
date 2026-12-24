@@ -153,8 +153,9 @@ async function startLocalServer() {
 async function stopLocalServer() {
   if (!server || server.killed) return;
   const pid = server.pid;
-  server.kill();
+  // Windows: end the whole group first. Once its first process is gone, the server under it can no longer be found.
   if (process.platform === 'win32' && pid) spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'taskkill', '/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  server.kill();
   server.stderr?.destroy();
   await new Promise(resolve => setTimeout(resolve, 300));
 }

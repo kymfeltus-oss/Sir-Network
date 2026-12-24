@@ -68,7 +68,7 @@ export async function writeLiveChat(request: Request, body: unknown): Promise<{ 
   }
   const created = Date.now();
   const id = await dbInsert("INSERT INTO sir_live_chat_messages(session_id,user_id,body,created) VALUES(?,?,?,?)", [session.id, user.id, message, created]);
-  await publishLiveEvent(session.id, "live.chat.message", user.id, null, { id, body: message });
+  await publishLiveEvent(session.id, "live.chat.message", user.id, null, { id });
   return { status: 201, result: { id, message: { id, author: user.handle || user.name, body: message, createdAt: new Date(created).toISOString(), sessionId: session.id } } };
 }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/live/auth";
-import { readLiveEvents, withoutRequestNames } from "@/lib/live/session";
+import { eventsForViewers, getActiveLiveSession, readLiveEvents } from "@/lib/live/session";
 import { readLiveFeed } from "@/lib/monetization/feed";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 import { ensureLiveState } from "@/lib/live/state";
@@ -21,7 +21,8 @@ export async function GET(request: Request) {
   try {
     const liveState = await ensureLiveState();
     const gate = await societyLiveAccess(request);
-    if (liveState.is_live && !gate.allowed) {
+    // The session closes a moment after the picture goes off air, and stays members-only until it has.
+    if (!gate.allowed && (liveState.is_live || await getActiveLiveSession())) {
       const serverTime = Date.now();
       return NextResponse.json({
         ...societyLockedBody(gate),
@@ -38,8 +39,8 @@ export async function GET(request: Request) {
     const pinned = feed.pinned && shown.includes(feed.pinned) ? feed.pinned : null;
     const chat = shown.filter((message) => message !== feed.pinned);
     const events = after !== null && feed.sessionId ? await readLiveEvents(feed.sessionId, after) : [];
-    // The host's chat names who asked to join; nobody else's does. Checked only when there is such an event.
-    const named = !events.some((event) => event.type === "live.guest.requested") || (await requireOwner(request)).ok;
+    // Only the host's page gets the details of events. Checked only when there is an event.
+    const detailed = events.length > 0 && (await requireOwner(request)).ok;
     const lastEvent = events.at(-1);
     const eventsCursor = lastEvent ? Date.parse(lastEvent.createdAt) : after ?? feed.serverTime;
     return NextResponse.json({
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
       recentGifts: feed.gifts,
       fetchedAt: feed.serverTime,
       viewerCountApproximate: false,
-      events: named ? events : withoutRequestNames(events),
+      events: detailed ? events : eventsForViewers(events),
       eventsCursor,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

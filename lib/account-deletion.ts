@@ -105,7 +105,7 @@ const ERASE: [string, string][] = [
   ['live_chat_blocks', 'DELETE FROM live_chat_blocks WHERE user_id=?'],
   ['live_session_reactions', 'DELETE FROM live_session_reactions WHERE user_id=?'],
   ['live_session_participants', 'DELETE FROM live_session_participants WHERE user_id=?'],
-  ['live_session_events', 'UPDATE live_session_events SET actor_user_id=NULL WHERE actor_user_id=?'],
+  ['live_session_events', "UPDATE live_session_events SET actor_user_id=NULL,payload='{}' WHERE actor_user_id=?"],
   ['live_viewer_presence', 'DELETE FROM live_viewer_presence WHERE user_id=?'],
   ['live_signal_peers', 'DELETE FROM live_signal_peers WHERE user_id=?'],
   ['live_alert_signups', 'DELETE FROM live_alert_signups WHERE user_id=?'],

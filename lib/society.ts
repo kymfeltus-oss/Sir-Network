@@ -1072,7 +1072,7 @@ export async function advanceBenefit(id:number){
 
 export async function societyLiveState(request:Request,user:UserRow|null,societyId:number){
   const context=await societyViewerContext(request,user,societyId);
-  const live=await dbGet<DbRow>('SELECT is_live,current_state,playback_url,publish_status,playback_status FROM live_stream_state ORDER BY updated_at DESC LIMIT 1');
+  const live=await dbGet<DbRow>('SELECT is_live,current_state,playback_url,publish_status,playback_status FROM live_stream_state WHERE id=?',['current_event']);
   if(!live?.is_live) await expireSocietyLiveGate();
   const gate=await dbGet<{min_tier_rank:number}>('SELECT min_tier_rank FROM society_live_gate WHERE id=?',['current']);
   const minTierRank=Number(gate?.min_tier_rank||0),isLive=Boolean(live?.is_live);

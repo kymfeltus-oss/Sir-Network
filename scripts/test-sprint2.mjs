@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { createTestAccount } from './lib/test-account.mjs';
 
@@ -42,6 +42,9 @@ async function startLocalServer() {
 
 async function stopLocalServer() {
   if (!server || server.killed) return;
+  const pid = server.pid;
+  // Windows: end the whole group first. Once its first process is gone, the server under it can no longer be found.
+  if (process.platform === 'win32' && pid) spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'taskkill', '/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   server.kill();
   await new Promise(resolve => setTimeout(resolve, 250));
 }

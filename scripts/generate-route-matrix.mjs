@@ -32,7 +32,7 @@ const migrated = new Set([
 
 const exact = {
   'GET /api/me': ['session required', 'users, channels, brands, sessions', 'sir_session cookie', '{user, channel, brand, onboarding_required, capabilities}; 401 when missing/invalid', 'public/index.html: refreshMe on boot'],
-  'POST /api/register': ['retired', 'none', 'none', 'removed from the Next app; accounts are created through /api/auth/signup/{contact,verify,resend,password,complete}', 'app/account/SignupWizard.tsx'],
+  'POST /api/register': ['retired', 'none', 'none', 'answers 410; accounts are created through /api/auth/signup/{contact,verify,resend,password,complete}', 'app/account/SignupWizard.tsx'],
   'POST /api/login': ['public', 'users, sessions', '{email, password}', 'user object; HttpOnly sir_session cookie', 'public/index.html: auth form'],
   'POST /api/logout': ['session optional', 'sessions', 'empty JSON', '{ok:true}; expired HttpOnly cookie', 'public/index.html: logout action'],
   'PATCH /api/users/me/onboarding': ['session required', 'users, audit', '{display_name,bio,website_url,interests,role,complete}', '{user,onboarding_completed}', 'public/index.html: onboardingSave'],
@@ -48,7 +48,7 @@ const body = routes.map(route => {
   const key = `${route.method} ${route.endpoint}`;
   const override = exact[key];
   const [auth, tables, request, response, caller] = override || [route.auth, route.tables, route.method === 'GET' ? 'query parameters / none' : 'JSON body (legacy handler)', 'JSON response defined by legacy handler', route.caller];
-  const status = auth === 'retired' ? 'RETIRED — route removed' : migrated.has(key) ? 'PASS — migrated contract' : 'DEFERRED — explicit 501';
+  const status = auth === 'retired' ? 'RETIRED — answers 410' : migrated.has(key) ? 'PASS — migrated contract' : 'DEFERRED — explicit 501';
   return `| ${route.method} | \`${route.endpoint}\` | \`${route.handler}\` | ${auth} | ${tables} | ${request} | ${response} | ${caller} | ${status} |`;
 }).join('\n');
 const footer = `\n\n## Initial boot contract\n\n` +

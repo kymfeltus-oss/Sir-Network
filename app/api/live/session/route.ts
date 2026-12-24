@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { databaseMode } from "@/lib/db";
 import { activeViewerCount } from "@/lib/live/presence";
-import { getLiveSessionSnapshot } from "@/lib/live/session";
+import { getActiveLiveSession, getLiveSessionSnapshot } from "@/lib/live/session";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 import { ensureLiveState } from "@/lib/live/state";
 import { MAX_LIVE_GUESTS } from "@/lib/live/types";
@@ -12,7 +12,8 @@ export async function GET(request: Request) {
   try {
     const liveState = await ensureLiveState();
     const gate = await societyLiveAccess(request);
-    if (liveState.is_live && !gate.allowed) {
+    // The session closes a moment after the picture goes off air, and stays members-only until it has.
+    if (!gate.allowed && (liveState.is_live || await getActiveLiveSession())) {
       return NextResponse.json({ ...societyLockedBody(gate), isLive: true, active: true, status: "LIVE" }, { headers: { "Cache-Control": "no-store" } });
     }
     // Postgres snapshots include presence in their single viewer query. Keep the old fallback

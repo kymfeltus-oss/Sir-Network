@@ -86,8 +86,9 @@ async function startLocalServer() {
 async function stopLocalServer() {
   if (!server || server.killed) return;
   const pid = server.pid;
-  server.kill();
+  // Windows: end the whole group first. Once its first process is gone, the server under it can no longer be found.
   if (process.platform === 'win32' && pid) spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'taskkill', '/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  server.kill();
   server.stderr?.destroy();
   await new Promise(resolve => setTimeout(resolve, 300));
 }
@@ -228,7 +229,6 @@ try {
   assertStatus(analytics, 200, 'creator analytics');
   for (const key of ['posts', 'likes', 'comments', 'followers', 'story_views']) assert.equal(typeof analytics.json[key], 'number', `analytics ${key}`);
 
-  await stopLocalServer();
   assertStatus(await request(`/api/social/accounts/${viewer.user.id}/block`, { method: 'POST', cookie: owner.cookie, body: { active: true } }), 200, 'account block');
   const blockedPeople = await request(`/api/social/accounts?q=${encodeURIComponent(viewer.user.handle)}`, { cookie: owner.cookie });
   assert.equal(blockedPeople.json.items.length, 0, 'blocked account hidden from search');

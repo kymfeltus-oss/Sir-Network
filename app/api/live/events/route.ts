@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { getActiveLiveSession, isCurrentGuestParticipant, readLiveEvents, withoutRequestNames } from "@/lib/live/session";
+import { getActiveLiveSession, isCurrentGuestParticipant, readLiveEvents, eventsForViewers } from "@/lib/live/session";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       const guest = user ? await isCurrentGuestParticipant(user.id, active.id) : false;
       if (!guest) return NextResponse.json({ ...societyLockedBody(gate), isLive: true, active: true, status: "LIVE" }, { headers: { "Cache-Control": "no-store" } });
     }
-    return NextResponse.json({ sessionId: active.id, events: withoutRequestNames(await readLiveEvents(active.id, after)) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ sessionId: active.id, events: eventsForViewers(await readLiveEvents(active.id, after)) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Live events are unavailable." }, { status: 503 });
   }

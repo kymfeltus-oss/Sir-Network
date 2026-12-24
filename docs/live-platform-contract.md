@@ -25,7 +25,8 @@ This contract is the backend handoff for the TikTok-LIVE-style experience. The e
 ## Guests
 
 - `POST /api/owner/live/guests` creates a short-lived invite token for the active host session.
-- An invite is single-use: it belongs to the first account that requests with it, and any other account gets 409. That account can come back with it until the host removes them from the stage, which revokes it.
+- An invite is single-use: it belongs to the first account that requests with it, and any other account gets 409. That account can come back with it until the host removes them from the stage, which revokes it. The rules for asking apply to invites too: an account blocked from chat gets 403, someone just declined or removed waits 2 minutes (429), and a full line answers 409. A refusal does not use up the link. A guest who left by themselves can come straight back.
+- The details of session events go to the host's page only. Everyone else gets the event types, with `muted` and `reason` for the guest page.
 - `GET /api/live/guest?token=...` previews an invite.
 - Authenticated guests call `POST /api/live/guest` with `{ action: "request", token }`.
 - Hosts call `PATCH /api/owner/live/guests/:participantId` with `{ action: "admit" | "remove" | "mute", muted? }`.

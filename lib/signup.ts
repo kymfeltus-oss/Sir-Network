@@ -170,18 +170,21 @@ export async function deliverVerificationCode(type: SignupContactType, contact: 
   await sendCode(type, contact, code);
 }
 
-export async function startSignup(type: SignupContactType, contact: string) {
+/**
+ * Each start gets its own draft, whose random id only that browser knows. Never hand out an existing draft by contact:
+ * whoever holds the id can set the password once the contact is confirmed. Only a resend passes the id it already has.
+ */
+export async function startSignup(type: SignupContactType, contact: string, resendDraftId?: string) {
   const normalized = normalizeSignupContact(type, contact);
   if (await contactConflict(type, normalized)) throw new ApiError('An account already uses that contact. Log in instead or recover the account.', 409);
-  const current = await dbGet<SignupDraft>('SELECT * FROM signup_drafts WHERE contact_type=? AND contact_target=? AND status IN (\'contact\',\'verified\') AND expires_at>? ORDER BY updated_at DESC LIMIT 1', [type, normalized, now()]);
-  const id = current?.id || crypto.randomUUID();
+  const id = resendDraftId || crypto.randomUUID();
   const challengeId = crypto.randomUUID();
   const code = randomCode();
   const at = now();
   const expires = at + CODE_TTL_SECONDS;
   await dbTransaction(async () => {
     await dbRun('INSERT INTO verification_challenges(challenge_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?)', [challengeId, normalized, type === 'email' ? 'email' : 'sms', codeHash(challengeId, code), 'signup', 0, expires]);
-    if (current) {
+    if (resendDraftId) {
       await dbRun('UPDATE signup_drafts SET challenge_id=?,status=?,code_sent_at=?,updated_at=?,expires_at=? WHERE id=?', [challengeId, 'contact', at, at, expires, id]);
     } else {
       await dbRun('INSERT INTO signup_drafts(id,contact_type,contact_target,email,phone_number,challenge_id,status,code_sent_at,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [id, type, normalized, type === 'email' ? normalized : null, type === 'phone' ? normalized : null, challengeId, 'contact', at, at, at, expires]);
@@ -201,7 +204,7 @@ export async function resendSignupCode(id: string) {
   if (draft.status === 'verified') throw new ApiError('That contact is already verified.', 409);
   const secondsUntilResend = Number(draft.code_sent_at) + RESEND_COOLDOWN_SECONDS - now();
   if (secondsUntilResend > 0) throw new ApiError(`Wait ${secondsUntilResend} seconds before requesting another code.`, 429);
-  return startSignup(draft.contact_type, draft.contact_target);
+  return startSignup(draft.contact_type, draft.contact_target, draft.id);
 }
 
 export async function startRecovery(type: SignupContactType, contact: string) {
@@ -336,6 +339,8 @@ export async function completeSignup(id: string, input: { name: string; username
     await dbRun('INSERT INTO identity_users(legacy_user_id,email,phone_number,username,password_hash,full_name,date_of_birth,account_status,onboarding_step,onboarding_completed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [created.id, draft.contact_type === 'email' ? draft.contact_target : null, phone, username, draft.password_hash, name, input.birthDate, 'active', 'profile_picture', dbBool(false), at * 1000, at * 1000]);
     await dbRun('INSERT INTO social_profiles(user_id,bio,website_url,is_private,updated_at) SELECT id,?,?,?,? FROM identity_users WHERE legacy_user_id=? ON CONFLICT(user_id) DO UPDATE SET is_private=excluded.is_private,updated_at=excluded.updated_at', ['', '', dbBool(privateByAge), at * 1000, created.id]);
     await dbRun('UPDATE signup_drafts SET status=?,full_name=?,username=?,date_of_birth=?,terms_accepted=?,privacy_acknowledged=?,personalized_recommendations=?,personalized_ads=?,marketing_emails=?,partner_sharing=?,updated_at=? WHERE id=?', ['completed', name, username, input.birthDate, dbBool(true), dbBool(true), dbBool(input.personalizedRecommendations !== false), dbBool(input.personalizedAds === true), dbBool(input.marketingEmails === true), dbBool(input.partnerSharing === true), at, id]);
+    // Anyone else's unfinished sign-up for this contact ends here, so it cannot be picked up later.
+    await dbRun('UPDATE signup_drafts SET status=?,updated_at=?,expires_at=? WHERE contact_type=? AND contact_target=? AND id<>? AND status IN (\'contact\',\'verified\')', ['expired', at, at, draft.contact_type, draft.contact_target, id]);
     return created;
   });
   const rawSession = await createSession(Number(user.id));

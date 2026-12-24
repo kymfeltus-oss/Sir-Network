@@ -22,9 +22,10 @@ export default function AccountAccess() {
   const router = useRouter();
   const params = useSearchParams();
   const session = useSirSession();
-  const requestedMode = params.get('mode') === 'register' ? 'register' : params.get('mode') === 'onboarding' ? 'onboarding' : params.get('mode') === 'verify' ? 'verify' : params.get('mode') === 'recover' ? 'recover' : params.get('mode') === 'settings' ? 'settings' : 'login';
+  // The address decides which screen shows, so links and redirects between account screens always take effect.
+  const mode: Mode = params.get('mode') === 'register' ? 'register' : params.get('mode') === 'onboarding' ? 'onboarding' : params.get('mode') === 'verify' ? 'verify' : params.get('mode') === 'recover' ? 'recover' : params.get('mode') === 'settings' ? 'settings' : 'login';
   const returnTo = params.get('returnTo')?.startsWith('/') ? params.get('returnTo') as string : '/social';
-  const [mode, setMode] = useState<Mode>(requestedMode);
+  const [shownMode, setShownMode] = useState<Mode>(mode);
   const [name, setName] = useState('');
   const [handle, setHandle] = useState('');
   const [email, setEmail] = useState('');
@@ -51,6 +52,11 @@ export default function AccountAccess() {
   const [partnerSharing, setPartnerSharing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  if (mode !== shownMode) {
+    setShownMode(mode);
+    setError('');
+    if (mode === 'login' && params.get('contact')) setLoginIdentifier(params.get('contact') as string);
+  }
   const isLogin = mode === 'login';
   const isOnboarding = mode === 'onboarding';
   const isVerify = mode === 'verify';
@@ -89,7 +95,6 @@ export default function AccountAccess() {
       const body = await response.json().catch(() => ({})) as { error?: string; detail?: string };
       if (!response.ok) throw new Error(body.error || body.detail || 'That verification link is invalid or expired.');
       setVerificationMessage('Email verified. Continue setting up your profile.');
-      setMode('onboarding');
       router.replace(`/account?mode=onboarding&returnTo=${encodeURIComponent(returnTo)}`);
     }).catch(cause => {
       setVerificationMessage('');
@@ -101,6 +106,8 @@ export default function AccountAccess() {
   if (mode === 'recover') return <RecoveryFlow returnTo={returnTo} initialContactType="identifier" initialContact={params.get('contact') || ''} />;
   if (mode === 'onboarding') return <SocialProfileSetupWizard returnTo={returnTo} />;
   if (mode === 'settings') return <AccountCenter returnTo={returnTo} />;
+
+  const openMode = (next: 'login' | 'register') => router.push(`/account?mode=${next}&returnTo=${encodeURIComponent(returnTo)}`);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -153,7 +160,6 @@ export default function AccountAccess() {
       if (!response.ok && body.verificationRequired) {
         setVerificationEmail(body.email || loginIdentifier);
         setVerificationMessage('Please verify your email before signing in.');
-        setMode('verify');
         router.replace(`/account?mode=verify&returnTo=${encodeURIComponent(returnTo)}`);
         return;
       }
@@ -250,7 +256,7 @@ export default function AccountAccess() {
               </form>
               {isLogin && loginChallenge ? <button className={styles.secondary} type="button" onClick={() => { setLoginChallenge(null); setChallengeCode(''); setLoginMessage(''); setError(''); }}>Use a different account</button> : null}
               {isLogin && !loginChallenge ? <Link className={styles.recoveryLink} href={`/account?mode=recover&returnTo=${encodeURIComponent(returnTo)}`}>Forgot your password?</Link> : null}
-              {isVerify ? <button className={styles.secondary} type="button" onClick={() => { setMode('login'); setError(''); setVerificationMessage(''); }}>Back to sign in</button> : !isOnboarding ? <button className={styles.secondary} type="button" onClick={() => { setMode(isLogin ? 'register' : 'login'); setError(''); }}>
+              {isVerify ? <button className={styles.secondary} type="button" onClick={() => { setError(''); setVerificationMessage(''); openMode('login'); }}>Back to sign in</button> : !isOnboarding ? <button className={styles.secondary} type="button" onClick={() => { setError(''); openMode(isLogin ? 'register' : 'login'); }}>
                 {isLogin ? 'New here? Create an account ↗' : 'Already registered? Sign in ↗'}
               </button> : <button className={styles.secondary} type="button" onClick={() => router.replace(returnTo)}>Skip for now</button>}
               <LegalLinks newTab />

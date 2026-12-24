@@ -8,6 +8,7 @@ import { SUPPORT_EMAIL } from '@/lib/legal';
 import { removeCohostLinesFor } from '@/lib/live/cohost';
 import { removeTextContact } from '@/lib/live/slicktext';
 import { closeOpenCoinCheckouts } from '@/lib/monetization/coins';
+import { removeAbandonedAttachments } from '@/lib/contact';
 import { deleteAllStoredMedia } from '@/lib/social-storage';
 import { ensureSocietySchema } from '@/lib/society';
 import { endSocietyBilling } from '@/lib/society-stripe';
@@ -67,6 +68,9 @@ const ERASE: [string, string][] = [
   // Posts, with everyone's comments, likes and votes on them. A report keeps its reason but no longer names the post or the reporter.
   ['reports', `UPDATE reports SET record_id=NULL WHERE record_id IN (${MINE})`],
   ['reports', 'UPDATE reports SET reporter=NULL WHERE reporter=?'],
+  ['content_reports', 'DELETE FROM content_reports WHERE owner=?'],
+  ['content_reports', 'UPDATE content_reports SET reporter=NULL WHERE reporter=?'],
+  ['contact_messages', 'DELETE FROM contact_messages WHERE user_id=?'],
   ['social_notices', 'DELETE FROM social_notices WHERE recipient=? OR actor=?'],
   ['social_highlight_items', `DELETE FROM social_highlight_items WHERE story_id IN (${MINE})`],
   ['social_highlights', 'DELETE FROM social_highlights WHERE owner=?'],
@@ -135,6 +139,7 @@ async function eraseAccount(user: UserRow) {
   for (const contact of contacts) {
     await dbRun('DELETE FROM signup_drafts WHERE LOWER(contact_target)=?', [contact]);
     await dbRun('DELETE FROM verification_challenges WHERE LOWER(contact_target)=?', [contact]);
+    if (tables.has('contact_messages')) await dbRun('DELETE FROM contact_messages WHERE LOWER(email)=?', [contact]);
     if (tables.has('live_alert_signups')) await dbRun('DELETE FROM live_alert_signups WHERE LOWER(contact)=?', [contact]);
   }
   await dbRun('DELETE FROM identity_users WHERE legacy_user_id=?', [id]);
@@ -168,6 +173,7 @@ export async function deleteAccount(user: UserRow) {
   await dbTransaction(() => eraseAccount(user));
 
   await bestEffort('uploaded files', () => deleteAllStoredMedia(Number(user.id)));
+  await bestEffort('contact attachments', removeAbandonedAttachments);
   for (const row of texting) if (row.sms_contact_id) await bestEffort('text alerts contact', () => removeTextContact(String(row.sms_contact_id)));
   console.info('[account-deletion]', JSON.stringify({ userId: Number(user.id), at: Date.now() }));
 }

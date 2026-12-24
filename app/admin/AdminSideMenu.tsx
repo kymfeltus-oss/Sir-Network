@@ -1,6 +1,6 @@
 'use client';
 
-import { Bot, ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Layers, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
+import { Bot, ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Inbox, Layers, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import LogoutButton from '../_sir/LogoutButton';
@@ -17,6 +17,7 @@ const GROUPS: MenuGroup[] = [
       { href: '/admin?add=video', label: 'Add Video', icon: Plus, button: true },
       { href: '/admin/overview#discover-polls', label: 'Discover Polls', icon: Vote },
       { href: '/admin/overview#reports', label: 'Reports & Audit Logs', icon: FileText },
+      { href: '/admin/overview#street-committee-desk', label: 'Street Committee Desk', icon: Inbox },
       { href: '/admin/overview#stream-destinations', label: 'Stream Destinations', icon: Share2 },
       { href: '/owner/cockpit#community-automation', label: 'Community Automation', icon: Bot },
     ],
@@ -25,6 +26,7 @@ const GROUPS: MenuGroup[] = [
     id: 'production', label: 'Production Dashboard', icon: Radio, links: [
       { id: 'cockpit', href: '/owner/cockpit', label: 'Live Production', icon: Radio },
       { href: '/owner/cockpit#live-operations', label: 'Live Operations', icon: Settings },
+      { href: '/owner/cockpit#street-committee-desk', label: 'Street Committee Desk', icon: Inbox },
       { id: 'broadcast', href: '/owner/control', label: 'Broadcast Manager', icon: Video },
       { id: 'graphics', href: '/owner/graphics', label: 'Graphics Studio', icon: ImageIcon },
     ],

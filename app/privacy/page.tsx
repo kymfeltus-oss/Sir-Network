@@ -16,6 +16,8 @@ export default function PrivacyPage() {
       <li><strong>Camera and microphone:</strong> only when you broadcast or join a live as a guest, and only after your device asks you. A live can be seen by its audience and may be recorded.</li>
       <li><strong>Purchases:</strong> what you bought, the amount, the date and its status. Card details go straight to Stripe. We never see or store your full card number.</li>
       <li><strong>Device and security information:</strong> device type, IP address, approximate city and when you were last active. This keeps you signed in and lets you review your devices.</li>
+      <li><strong>Messages to us and tips:</strong> what you write on our <Link href="/support">Support</Link> page, your name and email, any file you attach, and your account if you are signed in. If you choose Submit Anonymously, we save only the tip, its link and file, and the day it arrived: no name, email, username, account or IP address. We remove the location and device details saved inside photos, but not those inside videos. Our hosting provider may still keep short-lived technical logs of visits.</li>
+      <li><strong>Reports and blocks:</strong> what you report and why, and the accounts you block. We do not tell the person.</li>
       <li><strong>Viewing activity:</strong> counts and watch time for lives, posts and replays.</li>
     </ul></section>
     <section><h2>How we use it</h2><ul>
@@ -35,7 +37,7 @@ export default function PrivacyPage() {
       <li><strong>Authorities,</strong> when the law requires it or to protect someone from harm.</li>
     </ul></section>
     <section><h2>Cookies and storage</h2><p>We use cookies to keep you signed in and to remember a device you choose to trust. Your browser also remembers a few settings on the device itself. Videos played from YouTube may set YouTube&apos;s own cookies.</p></section>
-    <section><h2>How long we keep it</h2><p>We keep your information while your account is open. When you delete your account, your profile, posts, messages you sent, and sign-in sessions are erased from the live service straight away. Backup copies expire on our database provider&apos;s normal schedule.</p>
+    <section><h2>How long we keep it</h2><p>We keep your information while your account is open. When you delete your account, your profile, posts, messages you sent, and sign-in sessions are erased from the live service straight away. Backup copies expire on our database provider&apos;s normal schedule. An anonymous tip cannot be found or erased this way, because nothing connects it to you.</p>
       <p>Payment records are the exception. We keep purchases, invoices and coin history for as long as tax, accounting and fraud rules require, under an anonymous account number instead of your name or contact details. Stripe keeps its own payment records, including details you gave it at checkout, under its own policy.</p></section>
     <section><h2>Your choices</h2><ul>
       <li>Edit your profile, make it private and sign out other devices in <Link href="/account?mode=settings">account settings</Link>.</li>

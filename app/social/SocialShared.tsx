@@ -6,7 +6,7 @@ import css from './Feed.module.css';
 
 export type FeedUser = { id: number; handle: string; name: string; avatar_url?: string };
 export type FeedPerson = { id: number; handle: string; name: string; avatar?: string; following?: boolean; private?: boolean; follow_request_pending?: boolean; bio?: string; is_me?: boolean };
-export type FeedProfile = FeedPerson & { website?: string; posts?: number; followers?: number; following_count?: number; can_view?: boolean };
+export type FeedProfile = FeedPerson & { website?: string; posts?: number; followers?: number; following_count?: number; can_view?: boolean; blocked?: boolean };
 export type ProfileDraft = { name: string; bio: string; website: string; private: boolean };
 export type SocialComment = { id: number; body: string; created?: number; author: { id?: number; handle: string; name: string; avatar?: string } };
 export type FeedItem = {
@@ -18,6 +18,8 @@ export type FeedItem = {
 export type StoryGroup = { owner: number; handle: string; name: string; avatar: string; stories: FeedItem[]; unseen: boolean; latest: number };
 export type ProfileTab = 'posts' | 'reels' | 'saved';
 export type ProfileHighlight = { id: number; title: string; items: FeedItem[] };
+/** Someone whose content is on screen, as far as reporting and blocking them needs. */
+export type SafetyActions = { onReport: (item: FeedItem) => void; onBlock: (person: { id: number; handle: string }) => void };
 export type PostAction = (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void;
 
 /** Sir William's account: the same handle lib/discover-poll.ts reads for Discover (that module is server-only). */
@@ -118,16 +120,22 @@ export function FounderBadge() {
 }
 
 /** Modal behaviour: page scroll lock, focus kept inside, Escape to close, focus handed back afterwards. */
+/** Open dialogs, topmost last: only that one answers Escape and Tab. */
+const openDialogs: object[] = [];
+
 export function useDialog(dialog: RefObject<HTMLElement | null>, onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
+    const self = {};
+    openDialogs.push(self);
     const opener = document.activeElement as HTMLElement | null;
     const root = document.documentElement;
     const overflow = root.style.overflow;
     root.style.overflow = 'hidden';
     if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
+      if (openDialogs.at(-1) !== self || event.defaultPrevented) return;
       if (event.key === 'Escape') { event.preventDefault(); close.current(); return; }
       if (event.key !== 'Tab' || !dialog.current) return;
       const focusable = [...dialog.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea, select, summary, a[href]')].filter(element => element.offsetParent !== null);
@@ -139,6 +147,6 @@ export function useDialog(dialog: RefObject<HTMLElement | null>, onClose: () => 
       else if (!event.shiftKey && (!inside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => { root.style.overflow = overflow; window.removeEventListener('keydown', onKeyDown); opener?.focus?.({ preventScroll: true }); };
+    return () => { openDialogs.splice(openDialogs.indexOf(self), 1); root.style.overflow = overflow; window.removeEventListener('keydown', onKeyDown); opener?.focus?.({ preventScroll: true }); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }

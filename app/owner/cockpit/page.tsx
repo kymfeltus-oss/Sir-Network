@@ -2,6 +2,7 @@ import AdminShell from "@/app/admin/AdminShell";
 import ProductionCockpitClient from "@/components/owner/ProductionCockpitClient";
 import OwnerLiveOperations from "@/components/owner/OwnerLiveOperations";
 import LiveMonetizationPanel from "@/components/owner/LiveMonetizationPanel";
+import StreetCommitteeDesk from "@/components/owner/StreetCommitteeDesk";
 import BusinessAnalyticsPanel from "@/components/owner/BusinessAnalyticsPanel";
 import AutomatedSocialCycle from "../AutomatedSocialCycle";
 import type { Metadata } from "next";
@@ -18,6 +19,7 @@ export default function CockpitPage() {
     <AdminShell active="cockpit">
       <ProductionCockpitClient>
         <div id="live-operations"><OwnerLiveOperations /></div>
+        <StreetCommitteeDesk />
         <div id="earnings"><LiveMonetizationPanel /></div>
         <BusinessAnalyticsPanel />
         <div id="community-automation"><AutomatedSocialCycle /></div>

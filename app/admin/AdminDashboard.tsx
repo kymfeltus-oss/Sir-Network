@@ -5,13 +5,13 @@ import { ChartNoAxesCombined } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { SiteFooter } from '../_sir/SiteShell';
 import DiscoverPolls from './DiscoverPolls';
+import ModerationPanel from './ModerationPanel';
+import StreetCommitteeDesk from '@/components/owner/StreetCommitteeDesk';
 import StreamDestinations from '@/components/owner/StreamDestinations';
 import styles from './Admin.module.css';
 
 type AdminRow = {
   id?: number;
-  record_id?: number;
-  message_id?: number;
   title?: string;
   kind?: string;
   action?: string;
@@ -22,15 +22,12 @@ type AdminRow = {
 type AdminSnapshot = {
   users: number;
   channels: number;
-  reports: AdminRow[];
-  messageReports: AdminRow[];
+  openReports: number;
   audit: AdminRow[];
 };
 
 function rowLabel(row: AdminRow, fallback: string) {
   if (row.title) return row.title;
-  if (row.record_id) return `Record #${row.record_id}`;
-  if (row.message_id) return `Message #${row.message_id}`;
   if (row.kind) return String(row.kind).replaceAll('_', ' ');
   if (row.action) return String(row.action).replaceAll('_', ' ');
   return fallback;
@@ -58,8 +55,7 @@ export default function AdminDashboard() {
       setSnapshot({
         users: Number(body.users || 0),
         channels: Number(body.channels || 0),
-        reports: Array.isArray(body.reports) ? body.reports : [],
-        messageReports: Array.isArray(body.messageReports) ? body.messageReports : [],
+        openReports: Number(body.openReports || 0),
         audit: Array.isArray(body.audit) ? body.audit : []
       });
     } catch (cause) {
@@ -86,25 +82,19 @@ export default function AdminDashboard() {
       <section className={styles.metrics} aria-label="Network totals">
         <div className={styles.metric}><span>Users</span><strong>{snapshot?.users ?? '—'}</strong></div>
         <div className={styles.metric}><span>Channels</span><strong>{snapshot?.channels ?? '—'}</strong></div>
-        <div className={styles.metric}><span>Reports</span><strong>{snapshot?.reports.length ?? '—'}</strong></div>
+        <div className={styles.metric}><span>Open reports</span><strong>{snapshot?.openReports ?? '—'}</strong></div>
         <div className={styles.metric}><span>Audit entries</span><strong>{snapshot?.audit.length ?? '—'}</strong></div>
       </section>
       <p className={styles.toolLinks}>More production tools: <Link href="/owner/countdown">Countdown</Link></p>
       <div id="discover-polls"><DiscoverPolls refreshToken={catalogRefreshToken} /></div>
       <div className={styles.grid} id="reports">
-        <section className={styles.panel} aria-labelledby="reports-title">
-          <div><span className={styles.eyebrow}>MODERATION</span><h2 id="reports-title">Content reports</h2></div>
-          {snapshot?.reports.length ? <ul className={styles.list}>{snapshot.reports.slice(0, 12).map((row, index) => <li key={String(row.id ?? `${row.record_id ?? 'record'}-${index}`)}><strong>{rowLabel(row, 'Reported record')}</strong><span>Report #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No content reports are currently returned.</p>}
-        </section>
-        <section className={styles.panel} aria-labelledby="message-reports-title">
-          <div><span className={styles.eyebrow}>MESSAGES</span><h2 id="message-reports-title">Message reports</h2></div>
-          {snapshot?.messageReports.length ? <ul className={styles.list}>{snapshot.messageReports.slice(0, 12).map((row, index) => <li key={String(row.id ?? `${row.message_id ?? 'message'}-${index}`)}><strong>{rowLabel(row, 'Reported message')}</strong><span>Report #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No message reports are currently returned.</p>}
-        </section>
+        <ModerationPanel refreshToken={catalogRefreshToken} onChange={() => void load()} />
         <section className={`${styles.panel} ${styles.wide}`} aria-labelledby="audit-title">
           <div><span className={styles.eyebrow}>AUDIT</span><h2 id="audit-title">Recent activity</h2></div>
           {snapshot?.audit.length ? <ul className={styles.list}>{snapshot.audit.slice(0, 20).map((row, index) => <li key={String(row.id ?? `audit-${index}`)}><strong>{rowLabel(row, 'Audit event')}</strong><span>Entry #{row.id ?? '—'} · {dateLabel(row.created)}</span></li>)}</ul> : <p className={styles.muted}>No audit entries are currently returned.</p>}
         </section>
       </div>
+      <StreetCommitteeDesk />
       <StreamDestinations />
       <SiteFooter />
     </>

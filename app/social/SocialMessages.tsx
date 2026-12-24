@@ -98,6 +98,7 @@ export default function SocialMessages({ me, recipient, share, onNotice }: { me:
     try {
       await post(`/api/social/accounts/${peer.id}/block`, { active: true });
       onNotice(`@${peer.handle} is blocked.`);
+      setConversations(rows => rows && rows.filter(row => row.person?.id !== peer.id));
       openId.current = 0; setPeer(null);
     } catch (cause) { fail(cause); }
   };

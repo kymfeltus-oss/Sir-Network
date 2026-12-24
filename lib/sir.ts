@@ -3,6 +3,7 @@ import { type UserRow, now } from './auth';
 import { ApiError } from './http';
 import { officialBadgeText } from './official-social.mjs';
 import { mediaIdsOf, removeUnusedMedia } from './social-storage';
+import { suspendedAccount } from '@/lib/suspension';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -109,7 +110,8 @@ export async function getBrandForUser(user: UserRow | null) {
 export async function listChannels(user: UserRow | null, q = '', scope: 'public' | 'following' = 'public', limit = 24, before = 0) {
   const uid = user?.id || 0;
   const where = [
-    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=ch.owner) OR (b.blocked_id=? AND b.user_id=ch.owner))'
+    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=ch.owner) OR (b.blocked_id=? AND b.user_id=ch.owner))',
+    `NOT ${suspendedAccount('ch.owner')}`
   ];
   const params: unknown[] = [uid, uid];
   if (scope === 'following') {
@@ -149,7 +151,7 @@ export function extraText(key: string) {
 }
 
 // Shared projection for record reads. Takes recordSelectParams(uid) before any WHERE params.
-const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
+const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT ${suspendedAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
 const recordSelectParams = (uid: number) => [uid, uid, uid, uid, uid];
 
 export async function listRecords(user: UserRow | null, options: { kind?: string; kinds?: string[]; format?: string; excludeFormat?: string; scope?: string; q?: string; channelId?: number; owner?: number; state?: string; before?: number; limit?: number } = {}) {
@@ -158,7 +160,8 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
   const scope = options.scope || 'public';
   const where = [
     'r.state <> \'archived\'',
-    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=r.owner) OR (b.blocked_id=? AND b.user_id=r.owner))'
+    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=r.owner) OR (b.blocked_id=? AND b.user_id=r.owner))',
+    `NOT ${suspendedAccount('r.owner')}`
   ];
   const params: unknown[] = [uid, uid];
   if (kind) {
@@ -320,7 +323,8 @@ export async function findRecord(id: number, user: UserRow | null) {
   if (direct.kind === 'collab') return uid && Number(parseExtra(direct.extra).target) === uid ? recordOutput(direct, user) : null;
   if (!PUBLIC_KINDS.includes(direct.kind) || direct.state !== 'published') return null;
   if (uid && await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [uid, direct.owner, direct.owner, uid])) return null;
-  const ownerPrivacy = await dbGet<{ is_private: boolean }>('SELECT is_private FROM users WHERE id=?', [direct.owner]);
+  const ownerPrivacy = await dbGet<{ is_private: boolean; suspended: number }>(`SELECT is_private,CASE WHEN ${suspendedAccount('users.id')} THEN 1 ELSE 0 END AS suspended FROM users WHERE id=?`, [direct.owner]);
+  if (Number(ownerPrivacy?.suspended)) return null;
   if (ownerPrivacy?.is_private && (!uid || !await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [uid, direct.owner]))) return null;
   if (direct.visibility === 'circle') {
     const detail = await dbGet<{ circle_id: number | null }>('SELECT circle_id FROM social_details WHERE record_id=?', [direct.id]);

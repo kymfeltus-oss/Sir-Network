@@ -281,3 +281,5 @@ button.walletLink:disabled { cursor: wait; opacity: .6; }
   .visual, .heart, .heartGlyph, .centerBurst, .giftBanner, .burstRing, .likeCombo, .tapHearts span { animation-duration: .01ms; animation-iteration-count: 1; }
   .wearableAsset { animation: none; }
 }
+
+.blockButton { width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid #a64b61; border-radius: 99px; background: none; color: #ff9bb3; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }

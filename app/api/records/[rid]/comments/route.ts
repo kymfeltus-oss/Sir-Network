@@ -4,6 +4,7 @@ import { dbAll, dbGet, dbInsert, dbTransaction } from '@/lib/db';
 import { authRequired, handleError, readJson, text } from '@/lib/http';
 import { commentOutput, findRecord, type CommentRow } from '@/lib/sir';
 import { createNotice, notifyMentions } from '@/lib/social';
+import { suspendedAccount } from '@/lib/suspension';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +15,7 @@ export async function GET(request: Request, context: { params: Promise<{ rid: st
     const record = await findRecord(Number(rid), user);
     if (!record) throw new Error('Content unavailable.');
     const uid = Number(user?.id || 0);
-    const rows = await dbAll<CommentRow>('SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name,u.handle,u.avatar_url FROM comments c JOIN users u ON u.id=c.owner WHERE c.record_id=? AND NOT c.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=c.owner) OR (b.blocked_id=? AND b.user_id=c.owner)) ORDER BY c.id ASC LIMIT 100', [Number(rid), uid, uid]);
+    const rows = await dbAll<CommentRow>(`SELECT c.id,c.record_id,c.owner,c.body,c.created,u.name,u.handle,u.avatar_url FROM comments c JOIN users u ON u.id=c.owner WHERE c.record_id=? AND NOT c.hidden AND NOT ${suspendedAccount('c.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=c.owner) OR (b.blocked_id=? AND b.user_id=c.owner)) ORDER BY c.id ASC LIMIT 100`, [Number(rid), uid, uid]);
     return NextResponse.json(rows.map(commentOutput));
   } catch (error) { return handleError(error); }
 }

@@ -15,6 +15,7 @@ import {
 import { expireSocietyLiveGate } from '@/lib/live/gate-reset';
 import { stopRelay } from '@/lib/live/relay';
 import { createNotice, isBlocked, listThread, markThreadRead } from '@/lib/social';
+import { blockedPair, suspendedAccount } from '@/lib/suspension';
 
 export type SocietyTier = 'visitor' | 'free' | 'socialite' | 'premier' | 'founder' | 'admin';
 export const SOCIETY_TIER_RANK: Record<SocietyTier, number> = {
@@ -711,13 +712,13 @@ export async function listSocietyCollections(request: Request, user: UserRow | n
   }));
 }
 
-async function commentOutputs(postId: number) {
+async function commentOutputs(postId: number, viewerId: number) {
   const rows = await dbAll<DbRow>(
     `SELECT c.id,c.body,c.created,u.id AS user_id,u.name,u.handle,u.avatar_url,
       COALESCE(m.tier,'visitor') AS tier,COALESCE(m.tier_rank,0) AS tier_rank
      FROM society_post_comments c JOIN users u ON u.id=c.user_id
      LEFT JOIN society_memberships m ON m.user_id=u.id
-     WHERE c.post_id=? ORDER BY c.id ASC`, [postId]
+     WHERE c.post_id=? AND NOT ${suspendedAccount('c.user_id')} AND NOT ${blockedPair('c.user_id')} ORDER BY c.id ASC`, [postId, viewerId, viewerId]
   );
   return rows.map(row => ({ id:Number(row.id), body:String(row.body), created:Number(row.created), author:{ id:Number(row.user_id), name:String(row.name), handle:String(row.handle), avatar:String(row.avatar_url||''), tier:String(row.tier||'visitor'), tierRank:Number(row.tier_rank||0) } }));
 }
@@ -763,7 +764,7 @@ export async function listSocietyPosts(request: Request, user: UserRow | null, s
       // societyMediaForPost.
       hasMedia: Boolean(row.media_id),
       poll: type === 'poll' && unlocked ? await pollOutput(postId, user?.id || null) : null,
-      comments: unlocked ? await commentOutputs(postId) : []
+      comments: unlocked ? await commentOutputs(postId, Number(user?.id || 0)) : []
     };
   }));
 }
@@ -795,7 +796,7 @@ export async function addSocietyComment(user: UserRow, postId: number, body: str
   const clean = body.trim();
   if (!clean || clean.length > 4000) throw new ApiError('Comment must be between 1 and 4000 characters.', 400);
   const id = await dbInsert('INSERT INTO society_post_comments(post_id,user_id,body,created) VALUES(?,?,?,?)', [postId, user.id, clean, now()]);
-  return { id, comments: await commentOutputs(postId) };
+  return { id, comments: await commentOutputs(postId, Number(user.id)) };
 }
 
 export async function createSocietyPost(user: UserRow, societyId: number, input: Record<string, unknown>) {
@@ -874,11 +875,11 @@ export async function societyMediaForPost(request: Request, user: UserRow | null
 
 export async function listSocietyThreads(request: Request, user: UserRow | null, societyId: number) {
   const context = await societyViewerContext(request, user, societyId);
-  const rows = await dbAll<DbRow>('SELECT t.*,u.name,u.handle,u.avatar_url FROM society_threads t JOIN users u ON u.id=t.user_id WHERE t.society_id=? AND t.min_tier_rank<=? ORDER BY t.pinned DESC,t.created DESC', [societyId, context.tierRank]);
+  const rows = await dbAll<DbRow>(`SELECT t.*,u.name,u.handle,u.avatar_url FROM society_threads t JOIN users u ON u.id=t.user_id WHERE t.society_id=? AND t.min_tier_rank<=? AND NOT ${suspendedAccount('t.user_id')} AND NOT ${blockedPair('t.user_id')} ORDER BY t.pinned DESC,t.created DESC`, [societyId, context.tierRank, Number(user?.id || 0), Number(user?.id || 0)]);
   return Promise.all(rows.map(async row => ({
     id:Number(row.id), channelSlug:String(row.channel_slug), title:String(row.title), body:String(row.body), minTierRank:Number(row.min_tier_rank), pinned:Boolean(row.pinned), created:Number(row.created),
     author:{ name:String(row.name), handle:String(row.handle), avatar:String(row.avatar_url||'') },
-    replies:(await dbAll<DbRow>('SELECT r.id,r.body,r.created,u.name,u.handle,u.avatar_url FROM society_thread_replies r JOIN users u ON u.id=r.user_id WHERE r.thread_id=? ORDER BY r.id ASC',[row.id])).map(r=>({id:Number(r.id),body:String(r.body),created:Number(r.created),author:{name:String(r.name),handle:String(r.handle),avatar:String(r.avatar_url||'')}}))
+    replies:(await dbAll<DbRow>(`SELECT r.id,r.body,r.created,u.name,u.handle,u.avatar_url FROM society_thread_replies r JOIN users u ON u.id=r.user_id WHERE r.thread_id=? AND NOT ${suspendedAccount('r.user_id')} AND NOT ${blockedPair('r.user_id')} ORDER BY r.id ASC`,[row.id, Number(user?.id || 0), Number(user?.id || 0)])).map(r=>({id:Number(r.id),body:String(r.body),created:Number(r.created),author:{name:String(r.name),handle:String(r.handle),avatar:String(r.avatar_url||'')}}))
   })));
 }
 

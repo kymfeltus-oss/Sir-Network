@@ -3,6 +3,8 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Avatar, FounderBadge, fullDate, isFounder, profileHref, relativeTime, useDialog, type FeedItem, type FeedUser, type SocialComment } from './SocialShared';
+import ReportDialog from '../_sir/ReportDialog';
+import { post } from './socialApi';
 import { SocialIcon } from './SocialIcons';
 import css from './Feed.module.css';
 
@@ -47,6 +49,7 @@ export function CommentPanel({ item, me, signInHref, placeholder = 'Add a commen
   const [status, setStatus] = useState('');
   const [failed, setFailed] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [reporting, setReporting] = useState<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const { liked, toggle } = useCommentLikes(me?.id);
@@ -98,6 +101,7 @@ export function CommentPanel({ item, me, signInHref, placeholder = 'Add a commen
         <div className={css.commentMeta}>
           <time dateTime={comment.created ? new Date(comment.created * 1000).toISOString() : undefined} title={fullDate(comment.created)}>{relativeTime(comment.created)}</time>
           {me ? <button type="button" onClick={() => reply(handle)} aria-label={`Reply to ${handle}`}>Reply</button> : null}
+          {me && comment.author?.id !== me.id && handle !== me.handle ? <button type="button" onClick={() => setReporting(comment.id)} aria-label={`Report comment from ${handle}`}>Report</button> : null}
         </div>
       </div>
       {me ? <button type="button" className={`${css.commentLike} ${active ? css.liked : ''}`} aria-pressed={active} aria-label={`Like comment from ${handle}`} title="Comment likes are saved on this device" onClick={() => toggle(comment.id)}><SocialIcon name="heart" /></button> : null}
@@ -119,6 +123,7 @@ export function CommentPanel({ item, me, signInHref, placeholder = 'Add a commen
         <button type="submit" disabled={!draft.trim() || posting}>Post</button>
       </form>
     </div> : <div className={css.commentBar}><a className={css.signInComment} href={signInHref}>Sign in to comment</a></div>}
+    {reporting === null ? null : <ReportDialog what="comment" send={reason => post('/api/report', { type: 'comment', id: reporting, reason })} onClose={() => setReporting(null)} />}
   </div>;
 }
 

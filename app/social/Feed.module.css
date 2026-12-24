@@ -68,6 +68,7 @@
 .moreMenu button, .moreMenu a { display: flex; align-items: center; min-height: 46px; padding: 0 16px; border: 0; background: transparent; color: var(--paper); font-size: 14px; text-align: left; text-decoration: none; }
 .moreMenu > * + * { border-top: 1px solid var(--line); }
 .moreMenu button:hover, .moreMenu a:hover { background: #29292c; }
+.moreMenu .dangerItem { color: #ff8aa4; }
 
 /* Media: 4:5 until the first photo says it is square or landscape (1:1). */
 .stage { position: relative; overflow: hidden; background: #050505; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -267,6 +268,7 @@
 .profileBio a { max-width: 100%; overflow: hidden; color: var(--citron); font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .profileBio a:hover { text-decoration: underline; }
 .profileActions { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; }
+.profileActions:has(> .more) { grid-template-columns: 1fr 1fr 44px; grid-auto-flow: row; }
 .profileButton { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: #2b2b2f; color: var(--paper); font-size: 14px; font-weight: 800; text-decoration: none; cursor: pointer; }
 .profileButton:hover:not(:disabled) { background: #38383d; }
 .profileButtonPrimary { background: var(--citron); color: var(--ink); }
@@ -353,6 +355,10 @@
 .reelRail .liked { color: var(--rose); }
 .reelRail .saved { color: var(--gold); }
 .reelRail span { color: var(--paper); }
+.reelRail .more { margin: 0; }
+.reelRail .more summary { width: 52px; height: 50px; }
+.reelRail .moreMenu { top: auto; right: 0; bottom: 52px; }
+.reelRail .moreMenu button { display: flex; justify-items: normal; width: auto; min-height: 46px; padding: 0 16px; font-size: 14px; font-weight: 400; }
 .reelStage .soundButton { top: 8px; bottom: auto; }
 .reelStage .pauseButton { top: 14px; bottom: auto; left: 100px; }
 /* The end marker must be on screen while the last Reel is snapped in place. */

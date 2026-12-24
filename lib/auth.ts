@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { dbGet, dbRun, ensureDatabaseSchema, type DbRow } from './db';
+import { ApiError } from './http';
+import { SUPPORT_EMAIL } from './legal';
+import { suspendedAccount } from './suspension';
 
 export type UserRow = DbRow & {
   id: number;
@@ -181,6 +184,8 @@ function safeJsonArray(value: unknown) {
 }
 
 export async function createSession(userId: number) {
+  // Every way of signing in ends here, so a suspended account gets no new session.
+  if (await dbGet(`SELECT 1 AS ok FROM users u WHERE u.id=? AND ${suspendedAccount('u.id')}`, [userId])) throw new ApiError(`This account is suspended. Email ${SUPPORT_EMAIL} if you think this is a mistake.`, 403);
   const raw = crypto.randomBytes(30).toString('base64url');
   await dbRun('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)', [hashSession(raw), userId, now() + SESSION_MAX_AGE]);
   return raw;

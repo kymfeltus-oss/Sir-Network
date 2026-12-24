@@ -6,6 +6,7 @@ import { commentOutput, extraText, findRecord, listRecords, parseExtra, recordOu
 import type { CatalogMediaRow } from './live/catalog-media';
 import { ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
 import { CYCLE_COMMENT_TEMPLATES, CYCLE_POST_TEMPLATES, CYCLE_STORY_TEMPLATES, insertOfficialRecord, officialArtDataUri } from './official-social.mjs';
+import { blockedPair, suspendedAccount } from './suspension';
 
 export const SOCIAL_PAGE_LIMIT = 24;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -81,7 +82,7 @@ export async function accountCard(target: DbRow, viewer: UserRow | null) {
     ? await dbGet('SELECT 1 AS ok FROM social_follow_requests WHERE requester=? AND target=? AND status=?', [viewer.id, target.id, 'pending'])
     : null;
   const { badge: _badge, badge_label: _badgeLabel, is_automated: _automated, ...cleanCard } = card as typeof card & { badge?: unknown; badge_label?: unknown; is_automated?: unknown };
-  return { ...cleanCard, bio: target.is_automated ? '' : String(cleanCard.bio || ''), private: privateAccount, follow_request_pending: Boolean(request) };
+  return { ...cleanCard, bio: target.is_automated ? '' : String(cleanCard.bio || ''), private: privateAccount, follow_request_pending: Boolean(request), blocked: Boolean(viewer && await dbGet('SELECT 1 AS ok FROM blocks WHERE user_id=? AND blocked_id=?', [viewer.id, target.id])) };
 }
 
 /**
@@ -104,7 +105,8 @@ export async function searchAccounts(viewer: UserRow | null, query: string, befo
   const pageLimit = boundedLimit(limit);
   const where = [
     'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id))',
-    "u.role<>'deleted'"
+    "u.role<>'deleted'",
+    `NOT ${suspendedAccount('u.id')}`
   ];
   const params: unknown[] = [uid, uid];
   const q = query.trim().slice(0, 100);
@@ -142,8 +144,8 @@ export async function notifyMentions(body: string, actor: UserRow, objectId: num
 
 export async function listNotices(user: UserRow, unreadOnly = false, before = 0, limit = 30) {
   const pageLimit = boundedLimit(limit, 30);
-  const where = ['n.recipient=?'];
-  const params: unknown[] = [user.id];
+  const where = ['n.recipient=?', `NOT ${blockedPair('n.actor')}`];
+  const params: unknown[] = [user.id, user.id, user.id];
   if (unreadOnly) where.push('n.read_at IS NULL');
   if (before) { where.push('n.id<?'); params.push(before); }
   params.push(pageLimit + 1);
@@ -152,7 +154,7 @@ export async function listNotices(user: UserRow, unreadOnly = false, before = 0,
     id: Number(row.id), kind: String(row.kind), object_id: Number(row.object_id), created: Number(row.created), read: row.read_at != null,
     actor: { id: Number(row.actor_id), handle: String(row.actor_handle || ''), name: String(row.actor_name || ''), avatar: String(row.actor_avatar || '') }
   }));
-  return { items, unread: Number((await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL', [user.id]))?.count || 0), next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit };
+  return { items, unread: Number((await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL AND NOT ${blockedPair('actor')}`, [user.id, user.id, user.id]))?.count || 0), next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit };
 }
 
 export async function markNoticesRead(user: UserRow, ids: number[] = []) {
@@ -179,7 +181,7 @@ export async function listConversations(user: UserRow) {
   const rows = await dbAll<DbRow>(`SELECT other_id, MAX(id) AS last_id FROM (
     SELECT recipient AS other_id,id FROM direct_messages WHERE sender=? AND removed=FALSE
     UNION ALL SELECT sender AS other_id,id FROM direct_messages WHERE recipient=? AND removed=FALSE
-  ) messages GROUP BY other_id ORDER BY last_id DESC`, [user.id, user.id]);
+  ) messages WHERE NOT ${blockedPair('other_id')} GROUP BY other_id ORDER BY last_id DESC`, [user.id, user.id, user.id, user.id]);
   return Promise.all(rows.map(async row => {
     const other = await dbGet<DbRow>('SELECT id,handle,name,avatar_url FROM users WHERE id=?', [row.other_id]);
     const last = await dbGet<DbRow>('SELECT id,sender,recipient,body,created,read_at,kind,media,shared_record_id FROM direct_messages WHERE id=?', [row.last_id]);
@@ -548,7 +550,7 @@ export async function getProfileByHandle(handle: string, viewer: UserRow | null)
   // (Signup still accepts them; blocking them belongs in a separate lib/auth.ts pass.)
   if (!clean || (RESERVED_SOCIAL_SEGMENTS as readonly string[]).includes(clean.toLowerCase())) return null;
   await ensureDatabaseSchema();
-  const target = await dbGet("SELECT * FROM users WHERE LOWER(handle)=LOWER(?) AND role<>'deleted'", [clean]);
+  const target = await dbGet(`SELECT * FROM users WHERE LOWER(handle)=LOWER(?) AND role<>'deleted' AND NOT ${suspendedAccount('users.id')}`, [clean]);
   return target ? accountCard(target, viewer) : null;
 }
 
@@ -582,7 +584,7 @@ export async function getPostById(postId: number, viewer: UserRow | null) {
   if (!record || record.kind !== 'post') return null;
   const [item] = await hydrateCards(viewer, [record]);
   const uid = Number(viewer?.id || 0);
-  const rows = await dbAll<CommentWithAvatarRow>(`${COMMENT_SELECT} WHERE m.record_id=? AND NOT m.hidden AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner)) ORDER BY m.id ASC LIMIT 200`, [record.id, uid, uid]);
+  const rows = await dbAll<CommentWithAvatarRow>(`${COMMENT_SELECT} WHERE m.record_id=? AND NOT m.hidden AND NOT ${suspendedAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner)) ORDER BY m.id ASC LIMIT 200`, [record.id, uid, uid]);
   return { ...item, comment_items: rows.map(commentWithAvatar) };
 }
 

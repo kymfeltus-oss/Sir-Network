@@ -1,6 +1,6 @@
 'use client';
 
-import { Pin, Send } from 'lucide-react';
+import { Flag, Pin, Send } from 'lucide-react';
 import { useEffect, useRef, type FormEvent, type ReactNode, type Ref } from 'react';
 import { GENERIC_GIFT_ART } from '../../../lib/monetization/giftArt';
 import { liveFont } from './liveFont';
@@ -26,6 +26,8 @@ type LiveChatOverlayProps = {
   composer: Composer;
   /** Makes chat authors tappable, to open their profile. */
   onAuthor?: (author: string) => void;
+  /** Adds a report button to each chat message. */
+  onReport?: (line: LiveChatLine) => void;
   /** A status or error line above the composer. */
   notice?: ReactNode;
   /** Extra controls inside the composer, before Send (the reaction picker). */
@@ -44,7 +46,7 @@ type LiveChatOverlayProps = {
 
 /* The live chat shared by the viewer room (as a panel), Streamer POV and the host camera screen (over the video). It has
    no position of its own: each screen places it with `className`. */
-export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, notice, accessory, above, limit = 8, className = '', variant = 'overlay', header, actions }: LiveChatOverlayProps) {
+export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, onReport, notice, accessory, above, limit = 8, className = '', variant = 'overlay', header, actions }: LiveChatOverlayProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
   const panel = variant === 'panel';
@@ -73,6 +75,7 @@ export default function LiveChatOverlay({ lines, pinned, composer, onAuthor, not
           ? <button className={styles.author} type="button" onClick={() => onAuthor(line.author)} aria-label={`Open ${line.author}'s profile`}>@{line.author}</button>
           : <strong className={styles.author}>{line.kind === 'gift' ? <img className={styles.giftMark} src={GENERIC_GIFT_ART} alt="" /> : line.kind === 'event' ? '' : '@'}{line.author}</strong>}
         <span>{line.text}</span>
+        {onReport && (!line.kind || line.kind === 'chat') ? <button className={styles.report} type="button" onClick={() => onReport(line)} aria-label={`Report message from ${line.author}`} title="Report message"><Flag size={13} aria-hidden="true" /></button> : null}
       </div>)}
     </div>
     {panel ? above : null}

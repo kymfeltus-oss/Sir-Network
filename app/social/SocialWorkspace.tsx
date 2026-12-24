@@ -16,6 +16,7 @@ import { Avatar, FounderBadge, isFounder, postHref, postMedia, profileHref, rela
 import { SocialRequestError, api, post as send } from './socialApi';
 import styles from './SocialWorkspace.module.css';
 import css from './Feed.module.css';
+import ReportDialog from '../_sir/ReportDialog';
 
 type Notice = { id: number; kind: string; object_id: number; created: number; read: boolean; actor: FeedPerson };
 type Circle = { id: number; owner: number; name: string; description?: string; members: number; visibility: string; joined?: boolean };
@@ -81,6 +82,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const [busy, setBusy] = useState(false);
   const [storyViewer, setStoryViewer] = useState<{ groups: StoryGroup[]; start: number } | null>(null);
   const [composer, setComposer] = useState<ComposerMode | null>(null);
+  const [reporting, setReporting] = useState<FeedItem | null>(null);
   const [commentsFor, setCommentsFor] = useState<number | null>(null);
   const [lightboxId, setLightboxId] = useState<number | null>(null);
 
@@ -214,7 +216,28 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   }, 'Vote recorded.');
   const onPosted = (item: FeedItem) => patchItem(item.id, current => ({ ...current, comments: Number(current.comments || 0) + 1 }));
   const onShare = (item: FeedItem) => { if (me) router.push(`/social/dm?share=${item.id}`); else signIn(); };
-  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onComments: (item: FeedItem) => setCommentsFor(item.id) };
+  const onReport = (item: FeedItem) => { if (me) setReporting(item); else signIn(); };
+  // Blocking takes everything of theirs off the screen at once; the server leaves it out of every later read.
+  const onBlock = (person: { id: number; handle: string }) => {
+    if (!me) { signIn(); return; }
+    if (!window.confirm(`Block @${person.handle}? You won't see each other's posts, comments, messages or live chat, and you will stop following each other. You can unblock them in Settings.`)) return;
+    void run(async () => {
+      await send(`/api/social/accounts/${person.id}/block`, { active: true });
+      const without = (entries: FeedItem[]) => entries.filter(entry => entry.owner !== person.id);
+      setLightboxId(null); setStoryViewer(null); setCommentsFor(null);
+      setList(current => ({ ...current, items: without(current.items) }));
+      setStories(without);
+      setDetail(current => current?.owner === person.id ? null : current);
+      setPeople(current => current && current.filter(entry => entry.id !== person.id));
+      setAccount(current => current?.id === person.id ? { ...current, blocked: true, following: false, follow_request_pending: false, can_view: false } : current);
+    }, `@${person.handle} is blocked.`);
+  };
+  const toggleProfileBlock = () => {
+    if (!account) return;
+    if (!account.blocked) { onBlock(account); return; }
+    void run(async () => { await send(`/api/social/accounts/${account.id}/block`, { active: false }); await loadView(); await loadList(); }, `@${account.handle} is unblocked.`);
+  };
+  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onReport, onBlock, onComments: (item: FeedItem) => setCommentsFor(item.id) };
 
   const follow = (person: FeedPerson) => {
     if (!me) { signIn(); return; }
@@ -308,7 +331,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     </div>;
     if (view === 'reels') return <div className={css.reels} tabIndex={0} role="region" aria-label="Reels">
       <h1 className={css.reelsTitle}>Reels</h1>
-      {!listReady ? <div className={css.reelsEmpty}>{retry || loading}</div> : items.length ? <SocialReels items={items} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onComments={card.onComments} /> : <div className={css.reelsEmpty}><p>No Reels yet.</p><button type="button" className={`${css.profileButton} ${css.profileButtonPrimary}`} onClick={() => create('reel')}>Create a Reel</button></div>}
+      {!listReady ? <div className={css.reelsEmpty}>{retry || loading}</div> : items.length ? <SocialReels items={items} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} onComments={card.onComments} /> : <div className={css.reelsEmpty}><p>No Reels yet.</p><button type="button" className={`${css.profileButton} ${css.profileButtonPrimary}`} onClick={() => create('reel')}>Create a Reel</button></div>}
       {more}
     </div>;
     if (view === 'people') return <div className={css.wide}>
@@ -330,8 +353,8 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
         <ProfileHeader account={account} own={Boolean(account.is_me || account.id === me?.id)} editing={profileEditing} draft={profileDraft} tab={profileTab} busy={busy} highlights={profileHighlights}
           hasStory={accountStories.length > 0} unseenStory={accountStories.some(group => group.unseen)} onStory={() => setStoryViewer({ groups: accountStories, start: 0 })}
           onEdit={() => { resetDraft(); setProfileEditing(value => !value); }} onSave={saveProfile} onCancel={() => { resetDraft(); setProfileEditing(false); }}
-          onFollow={() => follow(account)} onMessage={() => message(account)} onTabChange={setProfileTab} onHighlightOpen={openHighlight} onFieldChange={(field, value) => setProfileDraft(current => ({ ...current, [field]: value }))} />
-        {account.can_view === false ? empty('This account is private. Follow it to see its posts.') : grid(`${profileTab} from @${account.handle}`, profileTab === 'saved' ? 'No saved posts yet.' : profileTab === 'reels' ? 'No Reels yet.' : 'No posts yet.')}
+          onBlock={toggleProfileBlock} onFollow={() => follow(account)} onMessage={() => message(account)} onTabChange={setProfileTab} onHighlightOpen={openHighlight} onFieldChange={(field, value) => setProfileDraft(current => ({ ...current, [field]: value }))} />
+        {account.blocked ? empty(`You blocked @${account.handle}. Unblock them to see their posts.`) : account.can_view === false ? empty('This account is private. Follow it to see its posts.') : grid(`${profileTab} from @${account.handle}`, profileTab === 'saved' ? 'No saved posts yet.' : profileTab === 'reels' ? 'No Reels yet.' : 'No posts yet.')}
       </>}
     </div>;
     if (view === 'post') return <div className={css.column}>
@@ -380,10 +403,11 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       : <button key={item.view} type="button" aria-label={item.label} title={item.label} onClick={() => create(view === 'reels' ? 'reel' : 'post')}><SocialIcon name={item.icon} /></button>)}</nav>
     <div className={styles.siteChrome}><SiteNav active="social" session={session} returnTo={here} /></div>
     <div className={styles.toast} role="status">{toast ? <span>{toast}</span> : null}</div>
-    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} /> : null}
+    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} onReport={onReport} onBlock={onBlock} /> : null}
     {commentItem ? <CommentSheet key={commentItem.id} item={commentItem} me={me} signInHref={signInHref} onPosted={onPosted} onClose={() => setCommentsFor(null)} /> : null}
     {composer ? <SocialComposer initialMode={composer} onClose={() => setComposer(null)} onDone={created} /> : null}
-    {storyViewer ? <StoryViewer groups={storyViewer.groups} start={storyViewer.start} me={me} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={async (story, body) => { await send(`/api/social/stories/${story.id}/reply`, { body }); }} /> : null}
+    {storyViewer ? <StoryViewer groups={storyViewer.groups} start={storyViewer.start} me={me} paused={reporting !== null} onReport={onReport} onBlock={onBlock} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={async (story, body) => { await send(`/api/social/stories/${story.id}/reply`, { body }); }} /> : null}
+    {reporting ? <ReportDialog what={postMedia(reporting).format === 'story' ? 'story' : 'post'} send={reason => send(`/api/records/${reporting.id}/report`, { reason })} onClose={() => setReporting(null)} /> : null}
   </div>;
 }
 

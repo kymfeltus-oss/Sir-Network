@@ -4,6 +4,7 @@ import { readLiveEvents, withoutRequestNames } from "@/lib/live/session";
 import { readLiveFeed } from "@/lib/monetization/feed";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 import { ensureLiveState } from "@/lib/live/state";
+import { withoutBlockedAuthors } from "@/lib/live/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +34,9 @@ export async function GET(request: Request) {
       }, { headers: { "Cache-Control": "no-store" } });
     }
     const feed = await readLiveFeed();
+    const shown = await withoutBlockedAuthors(request, feed.pinned ? [...feed.chat, feed.pinned] : feed.chat);
+    const pinned = feed.pinned && shown.includes(feed.pinned) ? feed.pinned : null;
+    const chat = shown.filter((message) => message !== feed.pinned);
     const events = after !== null && feed.sessionId ? await readLiveEvents(feed.sessionId, after) : [];
     // The host's chat names who asked to join; nobody else's does. Checked only when there is such an event.
     const named = !events.some((event) => event.type === "live.guest.requested") || (await requireOwner(request)).ok;
@@ -41,7 +45,9 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ...feed,
       isLive: feed.live,
-      messages: feed.chat,
+      chat,
+      pinned,
+      messages: chat,
       giftEvents: feed.gifts,
       recentGifts: feed.gifts,
       fetchedAt: feed.serverTime,

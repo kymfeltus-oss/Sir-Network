@@ -117,3 +117,11 @@
 .heroActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .toolLinks { margin: 14px 0; color: var(--muted); font-size: 14px; }
 .toolLinks a { color: var(--citron); font-weight: 700; }
+
+/* Reports (ModerationPanel.tsx). */
+.moderation { display: grid; gap: 14px; }
+.moderation h2, .moderation h3, .moderation p { margin: 0; }
+.moderation > button { justify-self: start; }
+.moderation .catalogAction { min-height: 44px; padding: 0 14px; font-size: 13px; text-decoration: none; }
+.moderation .catalogButtons { margin-top: 6px; }
+.reported { max-width: 80ch; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

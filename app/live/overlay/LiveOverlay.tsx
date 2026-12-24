@@ -3,6 +3,7 @@
 import { Eye, Gift, Heart, MonitorPlay, Shield, SmilePlus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react';
+import ReportDialog from '../../_sir/ReportDialog';
 import LiveModerationPanel from '../../../components/live-social/LiveModerationPanel';
 import LiveProfileCard from '../../../components/live-social/LiveProfileCard';
 import LiveShareButton from '../../../components/live-social/LiveShareButton';
@@ -95,6 +96,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
   const [coinsOpen, setCoinsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [reporting, setReporting] = useState<number | null>(null);
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState('');
@@ -339,6 +341,21 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     }
   }, [bundlesLoaded]);
 
+  const blockChatter = async (handle: string) => {
+    if (!window.confirm(`Block @${handle}? You won't see each other's posts, comments or messages, and their live chat is hidden from you. You can unblock them in Settings.`)) return;
+    try {
+      const response = await fetch(`/api/social/accounts/${encodeURIComponent(handle)}/block`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: true }) });
+      if (!response.ok) throw new Error(await responseMessage(response, 'Block failed'));
+      setSheet(null);
+      setStatus(`@${handle} is blocked.`);
+      await refresh();
+    } catch (cause) { setSheet(null); setStatus(cause instanceof Error ? cause.message : 'Block failed.'); }
+  };
+  const reportMessage = async (id: number, reason: string) => {
+    const response = await fetch('/api/report', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'live_chat', id, reason }) });
+    if (!response.ok) throw new Error(await responseMessage(response, 'Report failed'));
+  };
+
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const reactionCounts = useMemo(() => feed.reactions.reduce<Record<string, number>>((counts, reaction) => {
     const key = canonicalReaction(reaction.reaction);
@@ -384,6 +401,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
           lines={feed.chat.map(message => ({ id: message.id, author: message.author, text: message.body }))}
           pinned={feed.pinned ? { id: feed.pinned.id, author: feed.pinned.author, text: feed.pinned.body } : null}
           onAuthor={author => setSheet({ kind: 'viewer', handle: author })}
+          onReport={line => setReporting(Number(line.id))}
           composer={{ value: composer, onChange: setComposer, onSubmit: sendChat, placeholder: 'Type a message…', label: 'Live chat message', sending: busy === 'chat' }}
           notice={notice ? <p className={chatNoticeClassName} role="status">{notice}</p> : null}
           above={pickerOpen ? <div className={styles.picker} id="live-reaction-picker" role="group" aria-label="Reactions">{LIVE_REACTION_SET.map(reaction => <button type="button" key={reaction.key} onClick={event => { springPop(event.currentTarget.querySelector('img')); if (reaction.key === 'heart') like(); else void sendReaction(reaction.key); }} aria-label={`Send ${reaction.label} reaction`}><img src={reaction.asset} alt="" draggable={false} />{reactionCounts[reaction.key] ? <span>{reactionCounts[reaction.key]}</span> : null}</button>)}</div> : null}
@@ -434,10 +452,11 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     {sheet ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setSheet(null); }}>
       <div className={styles.sheet} role="dialog" aria-modal="true" aria-label={sheet.kind === 'moderation' ? 'Live chat moderation' : sheet.kind === 'creator' ? "Creator's profile" : 'Viewer profile'}>
         {sheet.kind === 'creator' && creatorHandle ? <LiveProfileCard handle={creatorHandle} eyebrow="CREATOR" state={creatorProfile} onClose={() => setSheet(null)} /> : null}
-        {sheet.kind === 'viewer' ? <LiveProfileCard handle={sheet.handle} onClose={() => setSheet(null)} /> : null}
+        {sheet.kind === 'viewer' ? <><LiveProfileCard handle={sheet.handle} onClose={() => setSheet(null)} />{sheet.handle === creatorHandle ? null : <button className={styles.blockButton} type="button" onClick={() => void blockChatter(sheet.handle)}>Block @{sheet.handle}</button>}</> : null}
         {sheet.kind === 'moderation' ? <><div className={styles.sheetHeader}><strong>Moderation</strong><button className={styles.closeButton} type="button" onClick={() => setSheet(null)}>Close</button></div><LiveModerationPanel /></> : null}
       </div>
     </div> : null}
+    {reporting === null ? null : <ReportDialog what="message" send={reason => reportMessage(reporting, reason)} onClose={() => setReporting(null)} />}
   </div>;
 }
 

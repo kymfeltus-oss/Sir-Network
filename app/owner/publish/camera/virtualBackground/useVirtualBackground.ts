@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { FinderStatus, VirtualBackgroundEngine } from "./engine";
+import { createPlaceholder, type Placeholder } from "./placeholder";
 import { DEFAULT_SETTINGS, loadCustomImage, loadSettings, prepareCustomImage, saveCustomImage, saveSettings, type VirtualBackgroundSettings } from "./settings";
 
 const START_TIMEOUT_MS = 25_000;
@@ -27,6 +28,8 @@ export function useVirtualBackground(options: Options) {
   const optionsRef = useRef(options);
   useEffect(() => { optionsRef.current = options; });
   const engineRef = useRef<VirtualBackgroundEngine | null>(null);
+  /** On air whenever a background is chosen but not running. The real room goes out only when the host turns it Off. */
+  const placeholderRef = useRef<Placeholder | null>(null);
   const settingsRef = useRef<VirtualBackgroundSettings>(DEFAULT_SETTINGS);
   const customImageRef = useRef<Blob | null>(null);
   const restoredRef = useRef<Promise<void> | null>(null);
@@ -66,7 +69,19 @@ export function useVirtualBackground(options: Options) {
     failedRef.current = true;
     optionsRef.current.log("virtual-background-failed", { error: error instanceof Error ? error.message : "unknown" });
     setState("failed");
-    setNotice("The virtual background could not run on this device, so your real room is showing.");
+    setNotice("The virtual background could not run on this device, so viewers see the SIR. NETWORK screen instead of your room.");
+  }, []);
+
+  const showPlaceholder = useCallback(async () => {
+    if (!cameraOpenRef.current) return;
+    const video = optionsRef.current.videoRef.current;
+    placeholderRef.current ??= createPlaceholder(video?.videoWidth ?? 0, video?.videoHeight ?? 0);
+    await optionsRef.current.publishTrack(placeholderRef.current.track);
+  }, []);
+
+  const dropPlaceholder = useCallback(() => {
+    placeholderRef.current?.stop();
+    placeholderRef.current = null;
   }, []);
 
   const startEngine = useCallback(async () => {
@@ -94,12 +109,12 @@ export function useVirtualBackground(options: Options) {
         const restart = cameraOpenRef.current && now - restartedAtRef.current > RESTART_GAP_MS;
         if (!restart) fail(error);
         if (!cameraOpenRef.current) return;
-        const handedBack = optionsRef.current.publishTrack(null);
+        const covered = showPlaceholder();
         if (!restart) return;
         restartedAtRef.current = now;
         optionsRef.current.log("virtual-background-restart", { error: error.message });
         const again = () => syncRef.current();
-        void handedBack.then(again, again);
+        void covered.then(again, again);
       },
     });
     void creating.then((engine) => { if (expired) engine.destroy(); }, () => undefined);
@@ -113,7 +128,7 @@ export function useVirtualBackground(options: Options) {
     } finally {
       window.clearTimeout(timer);
     }
-  }, [fail]);
+  }, [fail, showPlaceholder]);
 
   /** Brings the engine in line with the camera and the settings. Runs one at a time, in order. */
   const sync = useCallback(() => {
@@ -122,8 +137,10 @@ export function useVirtualBackground(options: Options) {
       if (!wanted()) {
         const engine = engineRef.current;
         engineRef.current = null;
-        if (engine && cameraOpenRef.current) await optionsRef.current.publishTrack(null);
+        if ((engine || placeholderRef.current) && cameraOpenRef.current) await optionsRef.current.publishTrack(null);
         engine?.destroy();
+        // Chosen again during the hand-over: the next run puts it back on air.
+        dropPlaceholder();
         setState("off");
         return;
       }
@@ -135,8 +152,10 @@ export function useVirtualBackground(options: Options) {
       setState("loading");
       setNotice(null);
       try {
+        await showPlaceholder();
         const engine = await startEngine();
         if (!wanted()) {
+          // The run that follows this change puts the camera itself on air.
           engine.destroy();
           setState("off");
           return;
@@ -146,6 +165,7 @@ export function useVirtualBackground(options: Options) {
         await optionsRef.current.publishTrack(engine.track);
         // The engine may have failed, or the camera closed, while the track was being handed over.
         if (engineRef.current !== engine) return;
+        dropPlaceholder();
         setState("on");
         optionsRef.current.log("virtual-background-on", { mode: settingsRef.current.mode });
       } catch (error) {
@@ -154,7 +174,7 @@ export function useVirtualBackground(options: Options) {
     };
     queueRef.current = queueRef.current.then(run, run);
     return queueRef.current;
-  }, [fail, startEngine]);
+  }, [dropPlaceholder, fail, showPlaceholder, startEngine]);
 
   useEffect(() => { syncRef.current = sync; }, [sync]);
 
@@ -209,10 +229,12 @@ export function useVirtualBackground(options: Options) {
     cameraOpenRef.current = false;
     engineRef.current?.destroy();
     engineRef.current = null;
+    dropPlaceholder();
     setState("off");
-  }, []);
+  }, [dropPlaceholder]);
 
-  const isPublishing = useCallback(() => engineRef.current !== null, []);
+  /** Something other than the plain camera is on air. */
+  const isPublishing = useCallback(() => engineRef.current !== null || placeholderRef.current !== null, []);
 
   return { settings, state, finder: state === "on" ? finder : null, notice, customImage, update, chooseImage, retry, open, close, isPublishing };
 }

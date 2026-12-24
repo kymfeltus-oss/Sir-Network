@@ -3,27 +3,6 @@
   display: contents;
 }
 
-/* A sentence with its button on its own line. */
-.loadNotice {
-  width: fit-content;
-  max-width: 17rem;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: rgb(0 0 0 / 55%);
-  color: #ffd27a;
-  font-size: 0.75rem;
-  line-height: 1.35;
-}
-
-.publisherRoot .loadNotice button {
-  display: block;
-  min-height: 30px;
-  margin-top: 4px;
-  padding: 3px 9px;
-  font-weight: 700;
-  text-decoration: underline;
-}
-
 /* On air, but the picture reaches nobody. */
 .publisherRoot .noVideoBadge {
   background: #ffc24b;
@@ -567,7 +546,7 @@
 .feedError { width: fit-content; max-width: 100%; padding: 4px 9px; border-radius: 9px; background: #3a2a08d8; color: #ffd27a; font-size: 12px; }
 
 
-/* The virtual background stopped while its panel was closed: the real room is on camera, so say it in the open. */
+/* The virtual background stopped while its panel was closed: viewers get the placeholder, so say it in the open. */
 .backgroundNotice {
   position: absolute;
   top: 40%;
@@ -584,4 +563,12 @@
   line-height: 1.4;
   text-align: center;
   transform: translateX(-50%);
+}
+
+.publisherRoot .backgroundNotice button {
+  display: block;
+  min-height: 36px;
+  margin: 0.5rem auto 0;
+  font-weight: 700;
+  text-decoration: underline;
 }

@@ -1001,14 +1001,17 @@ export default function OwnerCameraPublisher({
         await videoRef.current.play().catch(() => undefined);
       }
 
-      // Nothing is published until the background is up (or has failed), so viewers never see the room by accident.
+      // Nothing is published until the background is up. One that fails leaves the placeholder on air, never the room.
       setMessage("Preparing your camera…");
       await background.open();
       if (!publishingActiveRef.current || cameraRef.current !== stream) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      if (!streamRef.current) await publishVideoTrack(null);
+      if (!streamRef.current) {
+        if (background.isPublishing()) throw new Error("The virtual background could not be put on air.");
+        await publishVideoTrack(null);
+      }
 
       sendSignal({ type: "publisher-online", publisherId: publisherIdRef.current });
       log("publisher-online");
@@ -1040,7 +1043,7 @@ export default function OwnerCameraPublisher({
       setStatus("error");
       setMessage(captureErrorMessage(error));
     }
-  }, [activatePublisherSession, background.open, browserChannel, handleSignal, log, publishVideoTrack, sendSignal, sessionId, stopPublishing]);
+  }, [activatePublisherSession, background.isPublishing, background.open, browserChannel, handleSignal, log, publishVideoTrack, sendSignal, sessionId, stopPublishing]);
 
   /** The Start button. After a broadcast has ended, the page first gets a new camera session, then starts with it. */
   const startCamera = useCallback(async () => {
@@ -1292,7 +1295,7 @@ export default function OwnerCameraPublisher({
             <SocietyLiveGateSelector />
           </>
         ) : background.state === "failed" && background.notice ? (
-          <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}</p>
+          <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}<button type="button" onClick={background.retry}>Try again</button><button type="button" onClick={() => background.update({ mode: "off" })}>Turn it off and show my room</button></p>
         ) : null}
 
         <section className={publisherStyles.publisherBottom}>

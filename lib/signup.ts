@@ -207,6 +207,7 @@ export async function resendSignupCode(id: string) {
   return startSignup(draft.contact_type, draft.contact_target, draft.id);
 }
 
+/** Each request gets its own draft, as in startSignup: whoever holds the id can reset the password once the code is confirmed. */
 export async function startRecovery(type: SignupContactType, contact: string) {
   const normalized = normalizeSignupContact(type, contact);
   await ensureDatabaseSchema();
@@ -214,8 +215,7 @@ export async function startRecovery(type: SignupContactType, contact: string) {
     ? await dbGet<UserRow>('SELECT * FROM users WHERE LOWER(email)=?', [normalized])
     : await dbGet<UserRow>('SELECT * FROM users WHERE phone_number=?', [normalized]);
   if (!user) return { sent: true };
-  const current = await dbGet<SignupDraft>('SELECT * FROM signup_drafts WHERE contact_type=? AND contact_target=? AND status IN (\'contact\',\'verified\') AND expires_at>? ORDER BY updated_at DESC LIMIT 1', [type, normalized, now()]);
-  const id = current?.id || crypto.randomUUID();
+  const id = crypto.randomUUID();
   const challengeId = crypto.randomUUID();
   const code = randomCode();
   const at = now();
@@ -224,8 +224,7 @@ export async function startRecovery(type: SignupContactType, contact: string) {
   const identity = await ensureIdentityUserForLegacy(Number(user.id));
   await dbTransaction(async () => {
     await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, identity.id, normalized, type === 'email' ? 'email' : 'sms', codeHash(challengeId, code), 'password_reset', 0, expires]);
-    if (current) await dbRun('UPDATE signup_drafts SET challenge_id=?,status=?,code_sent_at=?,updated_at=?,expires_at=? WHERE id=?', [challengeId, 'contact', at, at, expires, id]);
-    else await dbRun('INSERT INTO signup_drafts(id,contact_type,contact_target,email,phone_number,challenge_id,status,code_sent_at,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [id, type, normalized, type === 'email' ? normalized : null, type === 'phone' ? normalized : null, challengeId, 'contact', at, at, at, expires]);
+    await dbRun('INSERT INTO signup_drafts(id,contact_type,contact_target,email,phone_number,challenge_id,status,code_sent_at,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [id, type, normalized, type === 'email' ? normalized : null, type === 'phone' ? normalized : null, challengeId, 'contact', at, at, at, expires]);
   });
   try {
     await sendCode(type, normalized, code);
@@ -273,6 +272,8 @@ export async function resetRecoveredPassword(id: string, password: string) {
     await dbRun('DELETE FROM sessions WHERE user_id=?', [user.id]);
     await dbRun('UPDATE identity_sessions SET is_revoked=TRUE WHERE user_id=(SELECT id FROM identity_users WHERE legacy_user_id=?)', [user.id]);
     await dbRun('UPDATE signup_drafts SET status=?,updated_at=? WHERE id=?', ['completed', at, id]);
+    // Any other unfinished request for this contact ends here, so it cannot be picked up later.
+    await dbRun('UPDATE signup_drafts SET status=?,updated_at=?,expires_at=? WHERE contact_type=? AND contact_target=? AND id<>? AND status IN (\'contact\',\'verified\')', ['expired', at, at, draft.contact_type, draft.contact_target, id]);
   });
   const rawSession = await createSession(Number(user.id));
   const fresh = await dbGet<UserRow>('SELECT * FROM users WHERE id=?', [user.id]);

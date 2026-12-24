@@ -17,6 +17,8 @@ import LiveGiftDrawer, { type CatalogGift } from './LiveGiftDrawer';
 import LiveGoalCard from './LiveGoalCard';
 import JoinRequest from './JoinRequest';
 import { TAKEOVER_MIN_COINS } from './giftTiers';
+import { useNativeAppShell } from '../../_sir/useNativeAppShell';
+import { NATIVE_WALLET_MESSAGE } from '@/lib/native-shell';
 import type { CoinCheckoutReturn } from './useCoinCheckoutReturn';
 import { useDoubleTap } from './useDoubleTap';
 import { useLikes } from './useLikes';
@@ -110,6 +112,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
   const [confirm, setConfirm] = useState<{ giftId: string; quantity: number } | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState('');
+  const native = useNativeAppShell();
   const [coinsError, setCoinsError] = useState('');
   const combo = useRef<{ giftId: string; comboId: string; count: number; expires: number } | null>(null);
   const reactionInFlight = useRef(false);
@@ -275,7 +278,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
       return;
     }
     if (wallet && wallet.balance < total) {
-      setStatus(`${label} costs ${total.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. Tap Get coins to top up.`);
+      setStatus(`${label} costs ${total.toLocaleString()} coins, but your wallet has ${wallet.balance.toLocaleString()}. ${native ? NATIVE_WALLET_MESSAGE : 'Tap Get coins to top up.'}`);
       return;
     }
     // A send of 1,000+ coins takes a second tap on the same gift and quantity.
@@ -292,6 +295,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     setStatus('');
     try {
       const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
+      if (response.status === 402 && native) throw new Error(`Not enough coins for that gift. ${NATIVE_WALLET_MESSAGE}`);
       if (!response.ok) throw new Error(await responseMessage(response, 'Gift was not sent'));
       setStatus(`${label} sent${next.count > 1 ? ` · x${next.count} combo` : ''}.`);
       await Promise.all([refresh(), loadWallet()]);
@@ -301,7 +305,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     } finally {
       setBusy('');
     }
-  }, [busy, confirm, loadWallet, quantity, refresh, wallet]);
+  }, [busy, confirm, loadWallet, native, quantity, refresh, wallet]);
 
   const chooseQuantity = useCallback((value: number) => {
     setQuantity(value);
@@ -362,7 +366,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     counts[key] = (counts[key] || 0) + 1;
     return counts;
   }, {}), [feed.reactions]);
-  const walletNotice = wallet?.purchaseMessage || walletMessage;
+  const walletNotice = native ? (wallet ? NATIVE_WALLET_MESSAGE : walletMessage || NATIVE_WALLET_MESSAGE) : wallet?.purchaseMessage || walletMessage;
   const canBuy = purchasesEnabled === true && Boolean(wallet?.canPurchase) && !wallet?.frozen;
   const notice = status || (feedError && loaded ? `Live chat is behind: ${feedError}` : '');
   const shownViewers = viewerCount ?? (loaded ? feed.viewerCount : null);
@@ -431,11 +435,11 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
         notice: walletNotice,
         disabled: Boolean(busy),
         onSend: gift => void sendGift(gift),
-        onGetCoins: () => void openCoins(),
+        onGetCoins: native ? undefined : () => void openCoins(),
       }}
     /> : null}
 
-    {coinsOpen ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
+    {coinsOpen && !native ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="get-coins-title">
         <div className={styles.modalHeader}><strong id="get-coins-title">Get Coins</strong><button className={styles.closeButton} type="button" onClick={() => setCoinsOpen(false)}>Close</button></div>
         <p>Coins pay for live gifts. Checkout opens securely on Stripe and brings you back to this stream; no payment is simulated here.</p>

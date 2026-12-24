@@ -36,7 +36,8 @@ export type GiftSendOptions = {
   notice?: string;
   disabled: boolean;
   onSend: (gift: CatalogGift) => void;
-  onGetCoins: () => void;
+  /** Left out in the iOS and Android apps, which sell nothing. */
+  onGetCoins?: () => void;
 };
 
 type LiveGiftDrawerProps = {
@@ -63,7 +64,7 @@ export default function LiveGiftDrawer({ id, onClose, supporters, gifts, totals,
     <div className={styles.header}>
       <strong>{title}</strong>
       <div className={styles.headerActions}>
-        {send ? <button className={styles.coinsButton} type="button" onClick={send.onGetCoins}><Coins size={14} aria-hidden="true" />Get coins</button> : null}
+        {send?.onGetCoins ? <button className={styles.coinsButton} type="button" onClick={send.onGetCoins}><Coins size={14} aria-hidden="true" />Get coins</button> : null}
         <button className={styles.closeButton} type="button" onClick={onClose} aria-label="Close gift drawer"><X size={16} aria-hidden="true" /></button>
       </div>
     </div>

@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { handleError, integer, readJson, text, authRequired } from '@/lib/http';
+import { ApiError, handleError, integer, readJson, text, authRequired } from '@/lib/http';
 import { coinCheckoutReturnPath, createCoinCheckout } from '@/lib/monetization/coins';
+import { isNativeAppShell, NATIVE_WALLET_MESSAGE } from '@/lib/native-shell';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
+    // The iOS and Android apps sell nothing (Apple 3.1.1): their buttons are hidden, and this refuses the rest.
+    if (isNativeAppShell(request)) throw new ApiError(NATIVE_WALLET_MESSAGE, 403);
     const user = authRequired(await currentUser(request));
     const body = await readJson(request);
     const bundleId = text(body.bundleId, 'bundleId', 80);

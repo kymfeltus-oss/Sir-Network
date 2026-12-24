@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import LiveRoom from "./LiveRoom";
 import SocietyLiveGateScreen from "./SocietyLiveGateScreen";
 
-export default function LiveStreamAccessEntry({ minTierRank }: { minTierRank: number }) {
+export default function LiveStreamAccessEntry({ minTierRank, nativeApp }: { minTierRank: number; nativeApp: boolean }) {
   const [locked, setLocked] = useState(true);
 
   useEffect(() => {
@@ -24,5 +24,5 @@ export default function LiveStreamAccessEntry({ minTierRank }: { minTierRank: nu
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, []);
 
-  return locked ? <SocietyLiveGateScreen minTierRank={minTierRank} /> : <LiveRoom />;
+  return locked ? <SocietyLiveGateScreen minTierRank={minTierRank} nativeApp={nativeApp} /> : <LiveRoom />;
 }

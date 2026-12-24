@@ -5,6 +5,8 @@ import { Crown, Gem } from 'lucide-react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from '@/app/_sir/SiteShell';
 import ReportDialog from '@/app/_sir/ReportDialog';
 import { useSirSession } from '@/app/_sir/session';
+import { useNativeAppShell } from '@/app/_sir/useNativeAppShell';
+import { NATIVE_MEMBERSHIP_MESSAGE } from '@/lib/native-shell';
 import styles from './SocietyExperience.module.css';
 
 type Tier = 'visitor'|'free'|'socialite'|'premier'|'founder'|'admin';
@@ -110,6 +112,8 @@ export default function SocietyExperience(){
   const [postFilter,setPostFilter]=useState('all');
   const [query,setQuery]=useState('');
   const [collectionId,setCollectionId]=useState<number|null>(null);
+  // The iOS and Android apps sell nothing (Apple 3.1.1): no prices, checkout or billing pages there.
+  const native=useNativeAppShell();
   const [openComments,setOpenComments]=useState<Record<number,boolean>>({});
   const [commentDraft,setCommentDraft]=useState<Record<number,string>>({});
   const [openThread,setOpenThread]=useState<number|null>(null);
@@ -186,6 +190,7 @@ export default function SocietyExperience(){
     return type==='message'?jsonFetch(`/api/social/messages/${id}/report`,{method:'POST',body:JSON.stringify({reason})}):jsonFetch('/api/report',{method:'POST',headers:viewHeader,body:JSON.stringify({type,id,reason})});
   };
   async function checkout(payload:Record<string,unknown>){
+    if(native){setNotice(NATIVE_MEMBERSHIP_MESSAGE);return}
     if(!state?.viewer.signedIn){location.href=SIGN_IN;return}
     try{const data=await jsonFetch('/api/society/checkout',{method:'POST',body:JSON.stringify(payload)});if(data.url)location.href=data.url;}
     catch(e){setNotice(errorText(e,'Checkout unavailable.'));}
@@ -283,20 +288,20 @@ export default function SocietyExperience(){
 
     {tab==='posts'&&<section className={styles.section}><div className={styles.sectionHead}><h2>For your access.</h2></div><div className={styles.filters}>{['all','text','image','video','audio','poll','saved','pinned'].map(f=><button key={f} className={postFilter===f?styles.selected:''} onClick={()=>setPostFilter(f)}>{f}</button>)}<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search posts…" aria-label="Search posts"/></div>{collectionId&&<button className={styles.back} onClick={()=>setCollectionId(null)}>← Back to all posts</button>}<div className={styles.feed}>{posts.length===0&&<p className={styles.empty}>{state.posts.length?'No posts match.':'No Society posts yet.'}</p>}{posts.map(p=>{const label=audience(names,p.minTierRank,p.membersOnly);const freeOnly=p.membersOnly&&p.minTierRank===0;return <article key={p.id} className={`${styles.post} ${p.isPinned?styles.pinned:''}`}><div className={styles.postHead}><div><b>SIR. Society</b><small>{new Date(p.created*1000).toLocaleDateString()} • {p.type.toUpperCase()}</small></div><span>{label}</span></div>{!p.unlocked&&p.hasMedia&&<LockedMedia post={p} label={freeOnly?'Society members':p.minTierRank===3?`${names[3]} only`:`${label}+`} upgrade={rank>=1} backdrop={state.society.bannerUrl||DEFAULT_BANNER} join={()=>go('membership')} buy={()=>checkout({mode:'unlock',unlockType:'post',targetId:p.id})}/>}{p.unlocked&&p.hasMedia&&(p.type==='video'?<video controls playsInline preload="metadata" aria-label={p.title} src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:p.type==='audio'?<audio controls preload="none" aria-label={p.title} src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`}/>:<img src={`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`} alt={p.title} loading="lazy" decoding="async"/>)}<div className={styles.postBody}><h3>{p.title}</h3><p>{p.unlocked?p.body:p.teaser||(freeOnly?'This post is for Society members.':`This post is for ${label} members and up.`)}</p>{p.poll&&<Poll post={p} onVote={optionId=>mutate(`posts/${p.id}/vote`,{optionId})}/>}</div>{p.unlocked?<><div className={styles.postActions}><button className={p.likedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/like`,{}):location.assign(SIGN_IN)}>{p.likedByMe?'♥':'♡'} {p.likesCount}</button><button onClick={()=>setOpenComments(v=>({...v,[p.id]:!v[p.id]}))}>Comments {p.commentsCount}</button><button className={p.savedByMe?styles.on:''} onClick={()=>state.viewer.signedIn?mutate(`posts/${p.id}/save`,{}):location.assign(SIGN_IN)}>{p.savedByMe?'Saved':'Save'}</button>{state.viewer.isCreator&&<><button onClick={()=>mutate(`posts/${p.id}`,{isPinned:!p.isPinned},'PUT')}>{p.isPinned?'Unpin':'Pin'}</button><button onClick={()=>{if(confirm(`Delete “${p.title}”? This cannot be undone.`))mutate(`posts/${p.id}`,{},'DELETE')}}>Delete</button></>}</div>{openComments[p.id]&&<div className={styles.comments}>{p.comments.map(c=><div key={c.id}><b>{c.author.name}</b><span>{c.author.tierRank>=1&&names[c.author.tierRank]}</span><p>{c.body}</p>{state.viewer.signedIn&&c.author.id!==state.viewer.id&&<button type="button" className={styles.report} onClick={()=>setReporting({type:'society_comment',what:'comment',id:c.id})} aria-label={`Report comment from ${c.author.name}`}>Report</button>}</div>)}{state.viewer.signedIn?<form onSubmit={e=>{e.preventDefault();mutate(`posts/${p.id}/comments`,{body:commentDraft[p.id]||''});setCommentDraft(v=>({...v,[p.id]:''}))}}><input value={commentDraft[p.id]||''} onChange={e=>setCommentDraft(v=>({...v,[p.id]:e.target.value}))} placeholder="Write a comment…" aria-label="Write a comment"/><button>Post</button></form>:<a className={styles.inlineLink} href={SIGN_IN}>Sign in to comment</a>}</div>}</>
       :p.hasMedia?null
-      :freeOnly?<div className={styles.lock}><div><b>For Society members.</b><span>Join any level to read it.</span></div><div><button onClick={()=>go('membership')}>View levels</button></div></div>
-      :<div className={styles.lock}><div><b>{label} access required.</b><span>{p.oneTimePriceCents?'Join that level, or buy this post once.':'Join that level to open it.'}</span></div><div>{p.oneTimePriceCents&&<button onClick={()=>checkout({mode:'unlock',unlockType:'post',targetId:p.id})}>Buy {money(p.oneTimePriceCents)}</button>}<button onClick={()=>go('membership')}>View levels</button></div></div>}</article>})}</div></section>}
+      :freeOnly?<div className={styles.lock}><div><b>For Society members.</b><span>{native?NATIVE_MEMBERSHIP_MESSAGE:'Join any level to read it.'}</span></div>{!native&&<div><button onClick={()=>go('membership')}>View levels</button></div>}</div>
+      :<div className={styles.lock}><div><b>{label} access required.</b><span>{native?NATIVE_MEMBERSHIP_MESSAGE:p.oneTimePriceCents?'Join that level, or buy this post once.':'Join that level to open it.'}</span></div>{!native&&<div>{p.oneTimePriceCents&&<button onClick={()=>checkout({mode:'unlock',unlockType:'post',targetId:p.id})}>Buy {money(p.oneTimePriceCents)}</button>}<button onClick={()=>go('membership')}>View levels</button></div>}</div>}</article>})}</div></section>}
 
-    {tab==='collections'&&<section className={styles.section}><div className={styles.sectionHead}><h2>Collections.</h2></div><div className={styles.collections}>{state.collections.length===0&&<p className={styles.empty}>No collections yet.</p>}{state.collections.map(c=><article key={c.id}><div><small>{names[c.minTierRank]}</small><h3>{c.title}</h3><p>{c.description}</p><span>{c.postCount} posts</span></div><div className={styles.actions}><button onClick={()=>{setCollectionId(c.id);go('posts')}}>Open Collection</button>{!c.unlocked&&c.oneTimePriceCents&&<button className={styles.outline} onClick={()=>checkout({mode:'unlock',unlockType:'collection',targetId:c.id})}>Buy {money(c.oneTimePriceCents)}</button>}</div></article>)}</div></section>}
+    {tab==='collections'&&<section className={styles.section}><div className={styles.sectionHead}><h2>Collections.</h2></div><div className={styles.collections}>{state.collections.length===0&&<p className={styles.empty}>No collections yet.</p>}{state.collections.map(c=><article key={c.id}><div><small>{names[c.minTierRank]}</small><h3>{c.title}</h3><p>{c.description}</p><span>{c.postCount} posts</span></div><div className={styles.actions}><button onClick={()=>{setCollectionId(c.id);go('posts')}}>Open Collection</button>{!native&&!c.unlocked&&c.oneTimePriceCents&&<button className={styles.outline} onClick={()=>checkout({mode:'unlock',unlockType:'collection',targetId:c.id})}>Buy {money(c.oneTimePriceCents)}</button>}</div></article>)}</div></section>}
 
     {tab==='community'&&<section className={styles.section}><div className={styles.sectionHead}><h2>Society discussions.</h2></div>
       {rank>=1?<form className={styles.threadForm} onSubmit={startThread}><select value={threadForm.minTierRank} onChange={e=>setThreadForm({...threadForm,minTierRank:Number(e.target.value)})} aria-label="Room">{ROOMS.filter(r=>r.rank<=rank).map(r=><option key={r.rank} value={r.rank}>{roomLabel(r.slug)}</option>)}</select><input value={threadForm.title} onChange={e=>setThreadForm({...threadForm,title:e.target.value})} placeholder="Discussion title" aria-label="Discussion title" maxLength={180} required/><textarea value={threadForm.body} onChange={e=>setThreadForm({...threadForm,body:e.target.value})} placeholder="Start the conversation…" aria-label="Discussion" maxLength={8000} required/><button>Start discussion</button></form>
-        :<div className={`${styles.lock} ${styles.lockCard}`}><div><b>Society rooms are for paid members.</b><span>Join as {names[1]} or higher to read and start discussions.</span></div><div><button onClick={()=>go('membership')}>View levels</button></div></div>}
+        :<div className={`${styles.lock} ${styles.lockCard}`}><div><b>Society rooms are for paid members.</b><span>{native?NATIVE_MEMBERSHIP_MESSAGE:`Join as ${names[1]} or higher to read and start discussions.`}</span></div>{!native&&<div><button onClick={()=>go('membership')}>View levels</button></div>}</div>}
       <div className={styles.threads}>{rank>=1&&state.threads.length===0&&<p className={styles.empty}>No discussions yet. Start the first one.</p>}{state.threads.map(t=><article key={t.id}><button className={styles.threadBtn} onClick={()=>setOpenThread(openThread===t.id?null:t.id)} aria-expanded={openThread===t.id}><div><small>{roomLabel(t.channelSlug)} • {t.author.name}</small><h3>{t.title}</h3><p>{t.body}</p></div><span>{t.replies.length} replies</span></button>{openThread===t.id&&<div className={styles.threadOpen}>{state.viewer.signedIn&&t.author.id!==state.viewer.id&&<button type="button" className={styles.report} onClick={()=>setReporting({type:'society_thread',what:'discussion',id:t.id})} aria-label={`Report discussion from ${t.author.name}`}>Report discussion</button>}{t.replies.map(r=><div key={r.id}><b>{r.author.name}</b><p>{r.body}</p>{state.viewer.signedIn&&r.author.id!==state.viewer.id&&<button type="button" className={styles.report} onClick={()=>setReporting({type:'society_reply',what:'reply',id:r.id})} aria-label={`Report reply from ${r.author.name}`}>Report</button>}</div>)}<form onSubmit={e=>{e.preventDefault();mutate(`threads/${t.id}/replies`,{body:replyDraft});setReplyDraft('')}}><input value={replyDraft} onChange={e=>setReplyDraft(e.target.value)} placeholder="Reply…" aria-label="Reply"/><button>Reply</button></form></div>}</article>)}</div></section>}
 
-    {tab==='live'&&<section className={styles.section}><div className={styles.live}><p className={styles.kicker}>SIR. LIVE / SOCIETY</p><h2>{state.live.isLive?'Society Live is on.':'No Society stream is live.'}</h2><p>{state.live.isLive?(state.live.allowed?`Your ${levelName} access can enter now.`:`Requires ${names[state.live.minTierRank]} or higher.`):'Open the Live Hub for upcoming broadcasts and replays.'}</p><button className={styles.pink} onClick={async()=>{if(state.live.isLive&&!state.live.allowed){go('membership');return}try{const d=await jsonFetch('/api/society/live/access',{method:'POST',headers:viewHeader,body:'{}'});location.href=d.url}catch(e){setNotice(errorText(e,'Live access denied.'))}}}>{state.live.isLive&&state.live.allowed?'JOIN LIVE':state.live.isLive?'VIEW REQUIRED ACCESS':'OPEN LIVE HUB'}</button>{state.viewer.isCreator&&<div className={styles.creatorLive}><label>Minimum access<select value={state.live.minTierRank} onChange={e=>mutate('live',{minTierRank:Number(e.target.value)},'PUT')}>{[0,1,2,3].map(r=><option key={r} value={r}>{r===0?'Public':r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</select></label></div>}</div></section>}
+    {tab==='live'&&<section className={styles.section}><div className={styles.live}><p className={styles.kicker}>SIR. LIVE / SOCIETY</p><h2>{state.live.isLive?'Society Live is on.':'No Society stream is live.'}</h2><p>{state.live.isLive?(state.live.allowed?`Your ${levelName} access can enter now.`:`Requires ${names[state.live.minTierRank]} or higher.${native?` ${NATIVE_MEMBERSHIP_MESSAGE}`:''}`):'Open the Live Hub for upcoming broadcasts and replays.'}</p>{!(native&&state.live.isLive&&!state.live.allowed)&&<button className={styles.pink} onClick={async()=>{if(state.live.isLive&&!state.live.allowed){go('membership');return}try{const d=await jsonFetch('/api/society/live/access',{method:'POST',headers:viewHeader,body:'{}'});location.href=d.url}catch(e){setNotice(errorText(e,'Live access denied.'))}}}>{state.live.isLive&&state.live.allowed?'JOIN LIVE':state.live.isLive?'VIEW REQUIRED ACCESS':'OPEN LIVE HUB'}</button>}{state.viewer.isCreator&&<div className={styles.creatorLive}><label>Minimum access<select value={state.live.minTierRank} onChange={e=>mutate('live',{minTierRank:Number(e.target.value)},'PUT')}>{[0,1,2,3].map(r=><option key={r} value={r}>{r===0?'Public':r===3?`${names[3]} only`:`${names[r]}+`}</option>)}</select></label></div>}</div></section>}
 
-    {tab==='benefits'&&<section className={styles.section}><div className={styles.sectionHead}><h2>What your access includes.</h2><p>{rank>=99?'As the creator you see every level.':rank>=1?`You're ${names[rank]}. Higher levels include everything below them.`:'Pick a level for member posts, rooms, Live and direct creator access.'}</p></div>
-      <div className={styles.benefits}>{state.memberBenefits.map(b=><article key={b.rank} className={`${tierClass(b.rank)} ${b.included?styles.included:''}`}><p>{b.included?'Included':'Not included yet'}</p><h3>{b.title}</h3><ul>{b.items.map(item=><li key={item}>{item}</li>)}</ul>{!b.included&&<button onClick={()=>go('membership')}>{rank>=1?'Upgrade':'Join'} to {b.title}</button>}</article>)}</div>
+    {tab==='benefits'&&<section className={styles.section}><div className={styles.sectionHead}><h2>What your access includes.</h2><p>{rank>=99?'As the creator you see every level.':rank>=1?`You're ${names[rank]}. Higher levels include everything below them.`:native?NATIVE_MEMBERSHIP_MESSAGE:'Pick a level for member posts, rooms, Live and direct creator access.'}</p></div>
+      <div className={styles.benefits}>{state.memberBenefits.map(b=><article key={b.rank} className={`${tierClass(b.rank)} ${b.included?styles.included:''}`}><p>{b.included?'Included':'Not included yet'}</p><h3>{b.title}</h3><ul>{b.items.map(item=><li key={item}>{item}</li>)}</ul>{!native&&!b.included&&<button onClick={()=>go('membership')}>{rank>=1?'Upgrade':'Join'} to {b.title}</button>}</article>)}</div>
       <div className={styles.perks}><h3>Your perks</h3>{state.perks.length?state.perks.map(p=><div key={p.id}><span>{p.label}</span><b>{PERK_STATUS[p.status]||p.status}</b>{p.dueAt&&p.status!=='completed'?<small>Expected by {new Date(p.dueAt*1000).toLocaleDateString()}</small>:<small/>}</div>):<p className={styles.empty}>{rank>=2&&rank<99?'Your welcome perk appears here as soon as it is being prepared.':`${names[2]} and ${names[3]} members receive a digital drop or welcome pack, tracked here.`}</p>}</div>
     </section>}
 
@@ -306,7 +311,7 @@ export default function SocietyExperience(){
       {!state.viewer.signedIn?<a className={styles.ctaLink} href={SIGN_IN}>Sign in to message the creator</a>
       :state.viewer.isOwner&&!thread?<div className={styles.inbox}>{inbox===null?<p className={styles.empty}>Loading…</p>:inbox.length?inbox.map(c=><button key={c.peer.id} onClick={()=>openConversation(c.peer.id)}><b>{c.peer.name}{c.unread>0&&<i>{c.unread} new</i>}</b><small>@{c.peer.handle} • {c.peer.active&&c.peer.tierRank>=1?names[c.peer.tierRank]:'Former member'}</small><span>{c.last?`${c.last.fromMember?'':'You: '}${c.last.body}`:''}</span></button>):<p className={styles.empty}>No member messages yet. Members message you from their Messages tab, and creator updates and welcome notes you send appear here.</p>}</div>
       :thread===null?<p className={styles.empty}>Loading…</p>
-      :<div className={styles.dm}><div>{thread.items.length===0&&<p className={styles.empty}>{thread.canSend?'No messages yet. Say hello.':'Creator updates appear here.'}</p>}{thread.items.map(m=><p key={m.id} className={m.sender===state.viewer.id?styles.mine:''}><b>{m.sender===state.viewer.id?'You':thread.peerName}</b>{m.body}{m.sender!==state.viewer.id&&<button type="button" className={styles.report} onClick={()=>setReporting({type:'message',what:'message',id:m.id})} aria-label={`Report message from ${thread.peerName}`}>Report</button>}</p>)}</div>{thread.canSend?<form onSubmit={sendMessage}><input value={dmBody} onChange={e=>setDmBody(e.target.value)} placeholder="Write a private message…" aria-label="Message" maxLength={4000}/><button>Send</button></form>:<div className={styles.lock}><div><b>Messaging the creator is a {names[1]} benefit.</b><span>Join any paid level to send private messages.</span></div><div><button onClick={()=>go('membership')}>View levels</button></div></div>}</div>}
+      :<div className={styles.dm}><div>{thread.items.length===0&&<p className={styles.empty}>{thread.canSend?'No messages yet. Say hello.':'Creator updates appear here.'}</p>}{thread.items.map(m=><p key={m.id} className={m.sender===state.viewer.id?styles.mine:''}><b>{m.sender===state.viewer.id?'You':thread.peerName}</b>{m.body}{m.sender!==state.viewer.id&&<button type="button" className={styles.report} onClick={()=>setReporting({type:'message',what:'message',id:m.id})} aria-label={`Report message from ${thread.peerName}`}>Report</button>}</p>)}</div>{thread.canSend?<form onSubmit={sendMessage}><input value={dmBody} onChange={e=>setDmBody(e.target.value)} placeholder="Write a private message…" aria-label="Message" maxLength={4000}/><button>Send</button></form>:<div className={styles.lock}><div><b>Messaging the creator is a {names[1]} benefit.</b><span>{native?NATIVE_MEMBERSHIP_MESSAGE:'Join any paid level to send private messages.'}</span></div>{!native&&<div><button onClick={()=>go('membership')}>View levels</button></div>}</div>}</div>}
     </section>}
 
     {tab==='notifications'&&<section className={styles.section}><div className={styles.sectionHead}><h2>Your updates.</h2></div>{!state.viewer.signedIn?<a className={styles.ctaLink} href={SIGN_IN}>Sign in to see notifications</a>:<div className={styles.notifications}>{notices.length===0&&<p className={styles.empty}>No notifications yet.</p>}{notices.map(n=><article key={n.id}><b>{n.actor?.name||'SIR. Society'}</b><p>{NOTICE_TEXT[n.kind]||n.kind.replace(/_/g,' ')}</p><small>{new Date(Number(n.created)*1000).toLocaleString()}</small></article>)}</div>}</section>}
@@ -337,6 +342,7 @@ function TierIcon({rank}:{rank:number}){
 
 /** `compact` is the front page's version: the levels alone, for people who have not joined one. */
 function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout,act,setNotice,compact=false}:{compact?:boolean;setNotice:(v:string)=>void;state:State;names:Names;interval:'monthly'|'annual';setInterval:(v:'monthly'|'annual')=>void;checkout:(p:Record<string,unknown>)=>void;act:Act}){
+  const native=useNativeAppShell();
   const m=state.membership;
   const paid=m?.kind==='paid'?m:null;
   const signedIn=state.viewer.signedIn;
@@ -344,7 +350,7 @@ function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout
   // With no annual Stripe prices the Society is monthly-only: no Monthly/Annual toggle, and every price and button is monthly.
   const interval=anyAnnual?chosenInterval:'monthly';
   const savings=Math.max(0,...state.tiers.map(t=>t.annualCents&&t.amountCents?Math.round((1-t.annualCents/(t.amountCents*12))*100):0));
-  const amountFor=(t:TierInfo,iv:string)=>iv==='annual'?t.annualCents:t.amountCents;
+  const amountFor=(t:TierInfo,iv:string)=>native?null:iv==='annual'?t.annualCents:t.amountCents;
   const current=paid?state.tiers.find(t=>t.tierRank===paid.tierRank):undefined;
   const scheduled=paid?.scheduledRank!=null?state.tiers.find(t=>t.tierRank===paid.scheduledRank):undefined;
   const end=day(paid?.currentPeriodEnd);
@@ -358,6 +364,7 @@ function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout
   function statusLine(){
     if(!paid||!current)return '';
     const per=paid.billingInterval==='annual'?'year':'month';
+    if(paid.status==='past_due'&&native)return `Your last payment was declined. You keep your access meanwhile. ${NATIVE_MEMBERSHIP_MESSAGE}`;
     if(paid.status==='past_due')return 'Your last payment was declined. Stripe is retrying it, and you keep your access meanwhile. Update your payment method so your membership continues.';
     if(paid.cancelAtPeriodEnd)return `Cancelled. You keep ${current.title} until ${end}, then it ends. You will not be charged again.`;
     if(scheduled){const next=amountFor(scheduled,paid.billingInterval);return `Changes to ${scheduled.title} on ${day(paid.scheduledAt)}${next!=null?`, then ${money(next)} a ${per}`:''}. You keep ${current.title} until then.`}
@@ -401,28 +408,29 @@ function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout
   }
 
   return <section className={compact?undefined:styles.section}>
-    <div className={styles.sectionHead}><h2>{compact?'Choose your membership':paid?'Your membership':'Join SIR. Society'}</h2>
-      {anyAnnual&&<div className={styles.billingToggle}><button className={interval==='monthly'?styles.selected:''} onClick={()=>setInterval('monthly')}>Monthly</button><button className={interval==='annual'?styles.selected:''} onClick={()=>setInterval('annual')}>Annual{savings>0?` • save ${savings}%`:''}</button></div>}
+    <div className={styles.sectionHead}><h2>{native?(paid?'Your membership':'Membership levels'):compact?'Choose your membership':paid?'Your membership':'Join SIR. Society'}</h2>
+      {native&&<p>{NATIVE_MEMBERSHIP_MESSAGE}</p>}
+      {!native&&anyAnnual&&<div className={styles.billingToggle}><button className={interval==='monthly'?styles.selected:''} onClick={()=>setInterval('monthly')}>Monthly</button><button className={interval==='annual'?styles.selected:''} onClick={()=>setInterval('annual')}>Annual{savings>0?` • save ${savings}%`:''}</button></div>}
     </div>
 
-    {!compact&&!state.checkoutReady&&<div className={`${styles.billingPanel} ${styles.warn}`}><p>{state.viewer.isCreator?'Paid checkout is closed: the Stripe key or the monthly Stripe price IDs are not set up for this site yet. Creator Studio → Payments setup shows what to fix.':'Memberships are opening soon.'}</p></div>}
+    {!native&&!compact&&!state.checkoutReady&&<div className={`${styles.billingPanel} ${styles.warn}`}><p>{state.viewer.isCreator?'Paid checkout is closed: the Stripe key or the monthly Stripe price IDs are not set up for this site yet. Creator Studio → Payments setup shows what to fix.':'Memberships are opening soon.'}</p></div>}
 
     {paid&&current&&<div className={styles.billingPanel}>
       <p className={styles.kicker}>{paid.billingInterval==='annual'?'Annual':'Monthly'} membership</p>
       <h3>{current.title}</h3>
       <p className={`${styles.statusLine} ${paid.status==='past_due'?styles.warnText:''}`}>{statusLine()}</p>
       <div className={styles.actions}>
-        {paid.status==='past_due'&&<button onClick={portal}>Update payment method</button>}
+        {!native&&paid.status==='past_due'&&<button onClick={portal}>Update payment method</button>}
         {paid.cancelAtPeriodEnd
-          ?<button onClick={()=>act('resume')}>Keep my membership</button>
+          ?!native&&<button onClick={()=>act('resume')}>Keep my membership</button>
           :<button className={styles.outline} onClick={()=>{if(confirm(`Cancel your ${current.title} membership? You keep your access until ${end}, then it ends. You will not be charged again.`))act('cancel')}}>Cancel membership</button>}
-        <button className={styles.outline} onClick={portal}>Payment method & receipts</button>
+        {!native&&<button className={styles.outline} onClick={portal}>Payment method & receipts</button>}
       </div>
       {paid.rssToken&&<div className={styles.spaced}><small>Private audio RSS for podcast apps</small><code>{`${location.origin}/api/society/rss/${paid.rssToken}`}</code><button type="button" className={styles.copyRss} onClick={copyRss}>Copy RSS link</button></div>}
     </div>}
 
-    {paid&&<h3 className={styles.gridTitle}>Change your level</h3>}
-    <div className={styles.tiers}>
+    {paid&&<h3 className={styles.gridTitle}>{native?'Membership levels':'Change your level'}</h3>}
+    <div className={`${styles.tiers} ${native?styles.levelsOnly:''}`}>
       {state.tiers.map(t=>{
         const cost=amountFor(t,interval);
         const choice=paid?change(t):join(t);
@@ -431,15 +439,15 @@ function MembershipTab({state,names,interval:chosenInterval,setInterval,checkout
           <div className={styles.tierText}>
             <h3>{compact?t.title.replace(/ Socialite$/,''):t.title}</h3>
             <p>{interval==='annual'&&cost!=null?`Billed ${money(cost)} once a year. `:''}{t.description}</p>
-            {choice.hint&&<small>{choice.hint}</small>}
+            {!native&&choice.hint&&<small>{choice.hint}</small>}
           </div>
-          <strong className={styles.tierPrice}>{cost==null?'—':price(interval==='annual'?Math.round(cost/12):cost)}<small> / mo</small></strong>
-          <button disabled={!choice.run} onClick={choice.run} aria-label={`${choice.label}: ${t.title}`}>{choice.label}</button>
+          {!native&&<><strong className={styles.tierPrice}>{cost==null?'—':price(interval==='annual'?Math.round(cost/12):cost)}<small> / mo</small></strong>
+          <button disabled={!choice.run} onClick={choice.run} aria-label={`${choice.label}: ${t.title}`}>{choice.label}</button></>}
         </article>;
       })}
     </div>
 
-    {!compact&&signedIn&&<div className={styles.invoiceTable}><h3>Payments</h3>{state.invoices.length===0&&<p className={styles.empty}>No payments yet.</p>}{state.invoices.map(i=><div key={i.id}><span>{new Date(i.created*1000).toLocaleDateString()} • {i.description}</span><b>{money(i.amountPaidCents)}</b>{i.hostedInvoiceUrl?<a href={i.hostedInvoiceUrl}>Receipt</a>:<span/>}</div>)}</div>}
+    {!native&&!compact&&signedIn&&<div className={styles.invoiceTable}><h3>Payments</h3>{state.invoices.length===0&&<p className={styles.empty}>No payments yet.</p>}{state.invoices.map(i=><div key={i.id}><span>{new Date(i.created*1000).toLocaleDateString()} • {i.description}</span><b>{money(i.amountPaidCents)}</b>{i.hostedInvoiceUrl?<a href={i.hostedInvoiceUrl}>Receipt</a>:<span/>}</div>)}</div>}
   </section>;
 }
 
@@ -594,10 +602,11 @@ function ShareIcon(){return <svg viewBox="0 0 24 24" width="19" height="19" aria
 /** Stands in for a locked post's photo, video or audio. The backdrop is the Society's own banner, blurred: the real file is
     never sent to someone who cannot open the post. */
 function LockedMedia({post,label,upgrade,backdrop,join,buy}:{post:Post;label:string;upgrade:boolean;backdrop:string;join:()=>void;buy:()=>void}){
+  const native=useNativeAppShell();
   return <div className={styles.lockedMediaPreview}>
     <span className={styles.lockedBackdrop} aria-hidden="true"><img src={backdrop} alt="" loading="lazy" decoding="async"/></span>
     <div className={styles.lockedBadge}><span aria-hidden="true"><LockIcon/></span><b>{label}</b><small>{TYPE_LABEL[post.type]||'Post'} · Locked</small></div>
-    <div className={styles.lockedActions}>{post.oneTimePriceCents&&<button type="button" className={styles.lockedBuy} onClick={buy}>Unlock for {money(post.oneTimePriceCents)}</button>}<button type="button" className={styles.pillLight} onClick={join}>{upgrade?'Upgrade':'Join'}</button></div>
+    {!native&&<div className={styles.lockedActions}>{post.oneTimePriceCents&&<button type="button" className={styles.lockedBuy} onClick={buy}>Unlock for {money(post.oneTimePriceCents)}</button>}<button type="button" className={styles.pillLight} onClick={join}>{upgrade?'Upgrade':'Join'}</button></div>}
   </div>;
 }
 
@@ -680,13 +689,14 @@ function SocietyHome({state,names,go,viewAs,membership}:{state:State;names:Names
   const recent=state.posts.filter(p=>p.id!==featured?.id).slice(0,3);
   const mediaUrl=(p:Post)=>`/api/society/media/${p.id}${viewAs?`?viewAs=${viewAs}`:''}`;
   const unlock=()=>go('membership');
+  const native=useNativeAppShell();
   return <div className={styles.homeBody}>
-      {live.isLive&&<section className={styles.liveNow} aria-label="Society Live"><div><span className={styles.liveTag}>LIVE NOW</span><h2>Society Live is on.</h2><p>{live.allowed?'Come into the room.':`For ${names[Math.min(live.minTierRank,3)]} members and up.`}</p></div><button type="button" className={styles.pillLight} onClick={()=>go('live')}>{live.allowed?'Join Live':'See how to join'}</button></section>}
+      {live.isLive&&<section className={styles.liveNow} aria-label="Society Live"><div><span className={styles.liveTag}>LIVE NOW</span><h2>Society Live is on.</h2><p>{live.allowed?'Come into the room.':`For ${names[Math.min(live.minTierRank,3)]} members and up.`}</p></div><button type="button" className={styles.pillLight} onClick={()=>go('live')}>{live.allowed?'Join Live':native?'See details':'See how to join'}</button></section>}
       {!paid&&!creatorView&&membership}
       <section aria-labelledby="society-featured">
         <h2 id="society-featured" className={styles.homeTitle}>{featured?.isPinned?'Featured':'Latest'}</h2>
         {featured?<FeaturedPost post={featured} names={names} mediaUrl={mediaUrl} open={()=>go('posts')} unlock={unlock}/>
-          :<p className={styles.empty}>Nothing has been posted yet. {creatorView?'Publish the first post from Creator Studio.':'Join a level to hear when the first post goes up.'}</p>}
+          :<p className={styles.empty}>Nothing has been posted yet. {creatorView?'Publish the first post from Creator Studio.':native?'':'Join a level to hear when the first post goes up.'}</p>}
       </section>
       {recent.length>0&&<section aria-labelledby="society-recent"><div className={styles.homeHead}><h2 id="society-recent" className={styles.homeTitle}>Recent posts</h2><button type="button" className={styles.textButton} onClick={()=>go('posts')}>See all {state.posts.length} posts</button></div>
         <div className={styles.tileGrid}>{recent.map(p=><PostTile key={p.id} post={p} names={names} mediaUrl={mediaUrl} open={()=>go('posts')}/>)}</div></section>}
@@ -697,6 +707,7 @@ function FeaturedPost({post,names,mediaUrl,open,unlock}:{post:Post;names:Names;m
   const label=audience(names,post.minTierRank,post.membersOnly);
   const freeOnly=post.membersOnly&&post.minTierRank===0;
   const isPublic=post.minTierRank===0&&!post.membersOnly;
+  const native=useNativeAppShell();
   const text=post.unlocked?(post.body||post.teaser):(post.teaser||(freeOnly?'For Society members.':`For ${label} members and up.`));
   // Photos and videos get the big picture panel; written posts, polls and audio read across the whole card.
   return <article className={`${styles.featured} ${isVisual(post)?'':styles.featuredSolo}`}>
@@ -708,7 +719,7 @@ function FeaturedPost({post,names,mediaUrl,open,unlock}:{post:Post;names:Names;m
       {post.unlocked&&post.hasMedia&&post.type==='audio'&&<audio controls preload="none" src={mediaUrl(post)}/>}
       <div className={styles.featuredFoot}>
         <span className={`${styles.access} ${post.unlocked?'':styles.accessLocked}`}>{post.unlocked?(isPublic?'Public':label):<><LockIcon/>{label}</>}</span>
-        {post.unlocked?<button type="button" className={styles.pillDark} onClick={open}>Open post</button>:<button type="button" className={styles.pillLight} onClick={unlock}>{freeOnly?'Join to unlock':`Unlock with ${label}`}</button>}
+        {post.unlocked?<button type="button" className={styles.pillDark} onClick={open}>Open post</button>:!native&&<button type="button" className={styles.pillLight} onClick={unlock}>{freeOnly?'Join to unlock':`Unlock with ${label}`}</button>}
       </div>
       {post.unlocked&&<p className={styles.postStats}>{post.likesCount} {post.likesCount===1?'like':'likes'} · {post.commentsCount} {post.commentsCount===1?'comment':'comments'}</p>}
     </div>

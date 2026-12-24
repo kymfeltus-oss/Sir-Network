@@ -183,6 +183,17 @@ function safeJsonArray(value: unknown) {
   }
 }
 
+/**
+ * The account App Store and Google Play reviewers sign in with, named by REVIEWER_DEMO_EMAIL. They cannot read its inbox,
+ * so a new device needs only its password. Never staff: that would leave a password as the only lock on the admin tools.
+ */
+export function isReviewerAccount(user: Pick<UserRow, 'email' | 'admin' | 'role'>) {
+  const reviewer = String(process.env.REVIEWER_DEMO_EMAIL || '').trim().toLowerCase();
+  if (!reviewer || String(user.email || '').trim().toLowerCase() !== reviewer) return false;
+  const staffEmails = String(process.env.ADMIN_EMAILS || '').toLowerCase().split(/[\s,]+/);
+  return !user.admin && !staffEmails.includes(reviewer) && !['owner', 'admin', 'producer'].includes(String(user.role || '').toLowerCase());
+}
+
 export async function createSession(userId: number) {
   // Every way of signing in ends here, so a suspended account gets no new session.
   if (await dbGet(`SELECT 1 AS ok FROM users u WHERE u.id=? AND ${suspendedAccount('u.id')}`, [userId])) throw new ApiError(`This account is suspended. Email ${SUPPORT_EMAIL} if you think this is a mistake.`, 403);

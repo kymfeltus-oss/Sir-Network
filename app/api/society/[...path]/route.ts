@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
+import { isNativeAppShell, NATIVE_MEMBERSHIP_MESSAGE } from '@/lib/native-shell';
 import {
   addSocietyComment,
   addSocietyThreadReply,
@@ -104,6 +105,8 @@ export async function POST(request: Request, context: Context) {
       const member = authRequired(user);
       if (path[1] === 'leave') return NextResponse.json(await leaveSociety(member, society.id));
       if (['change', 'cancel', 'resume'].includes(path[1])) {
+        // The apps can cancel a membership, but nothing that charges for one (Apple 3.1.1).
+        if (path[1] !== 'cancel' && isNativeAppShell(request)) throw new ApiError(NATIVE_MEMBERSHIP_MESSAGE, 403);
         const body = await readJson(request);
         try {
           return NextResponse.json(await manageSocietyMembership(member, { ...body, action: path[1] }));

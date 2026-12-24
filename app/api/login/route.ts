@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createSession, expiredDevLoggedOutCookie, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
+import { createSession, expiredDevLoggedOutCookie, isReviewerAccount, sessionCookie, userOutput, verifyPassword } from '@/lib/auth';
 import { dbGet, dbRun, ensureDatabaseSchema } from '@/lib/db';
 import { emailVerificationConfigured, emailVerificationTestBypassEnabled } from '@/lib/email-verification';
 import { ApiError, handleError, readJson, text } from '@/lib/http';
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     const trusted = await hasTrustedDevice(request, Number(user.id));
     const twoFactor = await dbGet<any>('SELECT * FROM user_two_factor WHERE user_id=?', [user.id]);
     const methods = availableMethods(user, twoFactor);
-    if (Boolean(twoFactor?.enabled) || (!trusted && !emailVerificationTestBypassEnabled())) {
+    if (Boolean(twoFactor?.enabled) || (!trusted && !isReviewerAccount(user) && !emailVerificationTestBypassEnabled())) {
       if (!methods.length) throw new ApiError('Two factor verification is required, but no verified delivery method is configured for this account.', 503);
       const challengeId = crypto.randomUUID();
       const channel = methods[0];

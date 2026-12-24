@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Coins, Gift, Landmark, Send } from 'lucide-react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo } from '../_sir/SiteShell';
 import { canAdmin, useSirSession } from '../_sir/session';
+import { useNativeAppShell } from '../_sir/useNativeAppShell';
+import { NATIVE_WALLET_MESSAGE } from '@/lib/native-shell';
 import styles from './Wallet.module.css';
 
 const BRAND_LOGO: SiteBrandLogo = { src: '/assets/sir-network-gold-crown-logo.webp', width: 1536, height: 1024 };
@@ -50,7 +52,9 @@ async function responseMessage(response: Response, fallback: string) {
   return body.detail || body.error || `${fallback} (${response.status}).`;
 }
 
-export default function WalletClient() {
+export default function WalletClient({ nativeApp }: { nativeApp: boolean }) {
+  // Inside the iOS and Android apps the wallet shows the balance and history, and sells nothing.
+  const native = useNativeAppShell(nativeApp);
   const router = useRouter();
   const session = useSirSession();
   const [bundles, setBundles] = useState<Bundle[]>([]);
@@ -126,10 +130,11 @@ export default function WalletClient() {
   }, [isHost]);
 
   const unavailableReason = useMemo(() => {
+    if (native) return NATIVE_WALLET_MESSAGE;
     if (wallet && !wallet.canPurchase) return wallet.purchaseMessage || 'Sign in with your own account to buy coins.';
     if (!purchasesEnabled) return CLOSED_MESSAGE;
     return '';
-  }, [purchasesEnabled, wallet]);
+  }, [native, purchasesEnabled, wallet]);
 
   const checkout = async (bundle: Bundle) => {
     if (!session.user) { router.push('/account?mode=login&returnTo=%2Fwallet'); return; }
@@ -160,18 +165,18 @@ export default function WalletClient() {
           <div><dt>Available earnings</dt><dd>{earnings === null ? '—' : earnings.toLocaleString()}{earnings === null ? null : <small> coins</small>}</dd></div>
         </dl>
         <div className={styles.actions}>
-          <button className="sir-pill" type="button" onClick={() => bundlesRef.current?.scrollIntoView({ block: 'start' })}><Coins aria-hidden="true" />Add Coins</button>
+          {native ? null : <button className="sir-pill" type="button" onClick={() => bundlesRef.current?.scrollIntoView({ block: 'start' })}><Coins aria-hidden="true" />Add Coins</button>}
           <button className="sir-pill sir-pill-gold" type="button" onClick={() => { setError(''); setMessage(CASH_OUT_MESSAGE); }}><Landmark aria-hidden="true" />Cash Out</button>
           <Link className="sir-pill sir-pill-gold" href="/live"><Gift aria-hidden="true" />Send Gift</Link>
         </div>
         {error ? <p className={styles.error} role="alert">{error}</p> : null}
         {message ? <p className={styles.success} role="status">{message}</p> : null}
-        {!session.user && session.status !== 'loading' ? <p className={styles.notice}><Link href="/account?mode=login&returnTo=%2Fwallet">Sign in</Link> to see your balance and buy coins.</p> : null}
-        {testMode ? <p className={styles.notice} role="note"><b>Test mode.</b> Checkout uses Stripe test cards and no real money moves. The live site only sells coins with real payments.</p> : null}
+        {!session.user && session.status !== 'loading' ? <p className={styles.notice}><Link href="/account?mode=login&returnTo=%2Fwallet">Sign in</Link> to see your balance{native ? '' : ' and buy coins'}.</p> : null}
+        {testMode && !native ? <p className={styles.notice} role="note"><b>Test mode.</b> Checkout uses Stripe test cards and no real money moves. The live site only sells coins with real payments.</p> : null}
         {unavailableReason ? <p className={styles.notice}>{unavailableReason}</p> : null}
       </header>
 
-      {wallet?.setup && !wallet.setup.enabled ? <section className={styles.setup} aria-labelledby="coin-setup-title"><h2 id="coin-setup-title">Coin sales need setting up</h2><p>Only staff see this.</p><ul>{wallet.setup.problems.map(problem => <li key={problem}>{problem}</li>)}</ul><p>Change these in the Vercel project settings, then redeploy. The <Link href="/owner/cockpit">Production Cockpit</Link> can test the Stripe key.</p></section> : null}
+      {wallet?.setup && !wallet.setup.enabled && !native ? <section className={styles.setup} aria-labelledby="coin-setup-title"><h2 id="coin-setup-title">Coin sales need setting up</h2><p>Only staff see this.</p><ul>{wallet.setup.problems.map(problem => <li key={problem}>{problem}</li>)}</ul><p>Change these in the Vercel project settings, then redeploy. The <Link href="/owner/cockpit">Production Cockpit</Link> can test the Stripe key.</p></section> : null}
 
       <section className={styles.section} aria-labelledby="transactions-title">
         <div className={styles.sectionHead}><h2 id="transactions-title">Transactions</h2>{wallet ? <p>{wallet.lifetimePurchased.toLocaleString()} purchased · {wallet.lifetimeSpent.toLocaleString()} spent</p> : null}</div>
@@ -179,17 +184,17 @@ export default function WalletClient() {
           <span className={styles.ledgerIcon} aria-hidden="true">{row.kind === 'gift_sent' ? <Send /> : <Coins />}</span>
           <span className={styles.ledgerText}><strong>{KIND_LABEL[row.kind] || row.kind.replaceAll('_', ' ')}</strong><small>{row.memo || 'Coin wallet activity'} · {dateLabel(row.created)}</small></span>
           <b>{row.delta > 0 ? '+' : ''}{row.delta.toLocaleString()}</b>
-        </li>)}</ul> : <p className={styles.muted}>{session.user ? 'No coin transactions yet. Coins you buy and gifts you send are listed here.' : 'Sign in to view your transactions.'}</p>}
+        </li>)}</ul> : <p className={styles.muted}>{session.user ? (native ? 'No coin transactions yet. Gifts you send are listed here.' : 'No coin transactions yet. Coins you buy and gifts you send are listed here.') : 'Sign in to view your transactions.'}</p>}
       </section>
 
-      <section className={styles.section} ref={bundlesRef} aria-labelledby="bundles-title">
+      {native ? null : <section className={styles.section} ref={bundlesRef} aria-labelledby="bundles-title">
         <div className={styles.sectionHead}><h2 id="bundles-title">Add coins</h2><p>Paid securely through Stripe.</p></div>
         {loading ? <p className={styles.muted}>Loading available bundles…</p> : bundles.length ? <ul className={styles.bundles}>{bundles.map(bundle => <li key={bundle.id}>
           <span className={styles.ledgerIcon} aria-hidden="true"><Coins /></span>
           <span className={styles.ledgerText}><strong>{bundle.totalCoins.toLocaleString()} coins</strong><small>{bundle.name}{bundle.bonusCoins ? ` · includes ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span>
           <button className="sir-pill" type="button" aria-label={session.user ? `Buy ${bundle.totalCoins.toLocaleString()} coins for ${money(bundle.priceCents, bundle.currency)}` : `Sign in to buy ${bundle.totalCoins.toLocaleString()} coins`} disabled={Boolean(busy) || session.status === 'loading' || !purchasesEnabled || (Boolean(session.user) && (!wallet?.canPurchase || Boolean(wallet?.frozen)))} onClick={() => void checkout(bundle)}>{busy === bundle.id ? 'Opening Stripe…' : money(bundle.priceCents, bundle.currency)}</button>
         </li>)}</ul> : <p className={styles.muted}>No coin bundles are available.</p>}
-      </section>
+      </section>}
       <SiteFooter className={styles.footer} />
     </main>
     <SiteNav active="wallet" session={session} returnTo="/wallet" />

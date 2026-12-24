@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
+import LegalLinks from '../_sir/LegalLinks';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import styles from './AccountAccess.module.css';
 
@@ -287,7 +288,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
                   <label>Username<input value={username} onChange={event => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30))} autoComplete="username" pattern="[a-z0-9_]{3,30}" maxLength={30} required /></label>
                   {username.length >= 3 ? <p className={usernameAvailable ? styles.success : styles.hint} role="status">{usernameAvailable ? 'Username is available.' : 'Checking username…'}</p> : null}
                   {suggestions.length ? <div className={styles.suggestions}><span>Suggestions</span>{suggestions.map(item => <button key={item} type="button" onClick={() => setUsername(item)}>{item}</button>)}</div> : null}
-                  <label className={styles.check}><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required /><span>I agree to the Terms of Service and Privacy Policy.</span></label>
+                  <label className={styles.check}><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required /><span>I agree to the <Link href="/terms" target="_blank" rel="noopener">Terms of Service</Link> and <Link href="/privacy" target="_blank" rel="noopener">Privacy Policy</Link>.</span></label>
                   <details className={styles.details}><summary>Personalization choices</summary><div className={styles.choiceList}>
                     <label className={styles.check}><input type="checkbox" checked={personalizedRecommendations} onChange={event => setPersonalizedRecommendations(event.target.checked)} /><span>Personalize my recommendations.</span></label>
                     <label className={styles.check}><input type="checkbox" checked={personalizedAds} onChange={event => setPersonalizedAds(event.target.checked)} /><span>Use my activity to personalize ads.</span></label>
@@ -305,6 +306,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
                 <button className={styles.secondary} type="button" disabled={busy} onClick={() => void finish(false)}>Not now</button>
               </div> : null}
               {step !== 'save' ? <button className={styles.secondary} type="button" onClick={() => router.replace(`/account?mode=login&returnTo=${encodeURIComponent(returnTo)}`)}>Back to sign in</button> : null}
+              <LegalLinks newTab />
             </div>
           </section>
         </div>

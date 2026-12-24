@@ -12,7 +12,7 @@ import { ensureSocietySchema } from '@/lib/society';
 const DAY = 86_400;
 const number = (value: unknown) => Number(value ?? 0) || 0;
 
-/** Real people: not an automated community account, and not the shared local test account. */
+/** Real people: not an automated community account, a deleted account or the shared local test account. */
 const MEMBER = 'u.is_automated=? AND LOWER(u.email)<>?';
 const memberParams = () => [dbBool(false), SHARED_BYPASS_EMAIL];
 
@@ -137,7 +137,7 @@ async function growthTotals(to: number, from: number | null, days: number | null
   const since = from ?? 0;
   const signups = await dbGet<DbRow>(
     `SELECT COUNT(*) AS members,COUNT(CASE WHEN u.created>=? THEN 1 END) AS signups,COUNT(CASE WHEN u.created>=? AND u.created<? THEN 1 END) AS previous
-       FROM users u WHERE ${MEMBER}`,
+       FROM users u WHERE ${MEMBER} AND u.role<>'deleted'`,
     [since, days == null ? 0 : since - days * DAY, since, ...memberParams()]);
   // identity_sessions keeps only the latest visit per device. That is enough to say who was seen since a given moment,
   // but not to rebuild DAU for a past day, so DAU and MAU are always as of now.

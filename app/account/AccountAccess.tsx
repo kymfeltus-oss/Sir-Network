@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
+import LegalLinks from '../_sir/LegalLinks';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import RecoveryFlow from './RecoveryFlow';
 import SignupWizard from './SignupWizard';
@@ -252,6 +253,7 @@ export default function AccountAccess() {
               {isVerify ? <button className={styles.secondary} type="button" onClick={() => { setMode('login'); setError(''); setVerificationMessage(''); }}>Back to sign in</button> : !isOnboarding ? <button className={styles.secondary} type="button" onClick={() => { setMode(isLogin ? 'register' : 'login'); setError(''); }}>
                 {isLogin ? 'New here? Create an account ↗' : 'Already registered? Sign in ↗'}
               </button> : <button className={styles.secondary} type="button" onClick={() => router.replace(returnTo)}>Skip for now</button>}
+              <LegalLinks newTab />
             </div>
           </section>
         </div>

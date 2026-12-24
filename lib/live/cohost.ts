@@ -129,6 +129,15 @@ async function removeFile(row: Pick<LineRow, "clip">) {
   if (clip) await del(assetPathname(clip.name)).catch((error) => console.error("[co-host] a voice clip could not be deleted:", error instanceof Error ? error.message : error));
 }
 
+/** Deletes the lines written about one account's chat messages, with their voice clips. */
+export async function removeCohostLinesFor(userId: number) {
+  await ensureLines();
+  for (const row of await dbAll<LineRow>("SELECT * FROM cohost_lines WHERE message_id IN (SELECT id FROM sir_live_chat_messages WHERE user_id=?)", [userId])) {
+    await dbRun("DELETE FROM cohost_lines WHERE id=?", [row.id]);
+    await removeFile(row);
+  }
+}
+
 const stillPlaying = (row: LineRow) => row.aired != null && Date.now() - Number(row.aired) < PLAYING_MS;
 
 async function addLine(line: { messageId?: number; about: string; text: string; flag?: CohostLine["flag"]; note?: string }) {

@@ -54,6 +54,12 @@ export async function addTextContact(phone: string): Promise<string> {
   return String(contact.contact_id);
 }
 
+/** Deletes a contact, with its number, from SlickText. */
+export async function removeTextContact(contactId: string) {
+  if (!slickTextConfigured()) return;
+  await call(`${await brandPath()}/contacts/${encodeURIComponent(contactId)}`, 'DELETE');
+}
+
 /** Texts the whole list now. Never retried: an answer lost on the way could mean it was already sent. */
 export async function textLiveList(name: string, body: string) {
   await call(`${await brandPath()}/campaigns/`, 'POST', { name, body, media_url: null, status: 'send', audience: { contact_lists: [Number(setting('SLICKTEXT_LIST_ID'))] } });

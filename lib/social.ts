@@ -103,7 +103,8 @@ export async function searchAccounts(viewer: UserRow | null, query: string, befo
   const uid = Number(viewer?.id || 0);
   const pageLimit = boundedLimit(limit);
   const where = [
-    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id))'
+    'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id))',
+    "u.role<>'deleted'"
   ];
   const params: unknown[] = [uid, uid];
   const q = query.trim().slice(0, 100);
@@ -547,7 +548,7 @@ export async function getProfileByHandle(handle: string, viewer: UserRow | null)
   // (Signup still accepts them; blocking them belongs in a separate lib/auth.ts pass.)
   if (!clean || (RESERVED_SOCIAL_SEGMENTS as readonly string[]).includes(clean.toLowerCase())) return null;
   await ensureDatabaseSchema();
-  const target = await dbGet('SELECT * FROM users WHERE LOWER(handle)=LOWER(?)', [clean]);
+  const target = await dbGet("SELECT * FROM users WHERE LOWER(handle)=LOWER(?) AND role<>'deleted'", [clean]);
   return target ? accountCard(target, viewer) : null;
 }
 

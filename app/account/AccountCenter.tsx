@@ -4,7 +4,9 @@ import { ChangeEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
+import LegalLinks from '../_sir/LegalLinks';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
+import DeleteAccount from './DeleteAccount';
 import styles from './AccountCenter.module.css';
 
 type Profile = {
@@ -171,6 +173,14 @@ export default function AccountCenter({ returnTo }: { returnTo: string }) {
             <p className={styles.muted}>{data?.security.hasTotp ? 'Authenticator app configured.' : 'Authenticator app setup is not configured yet.'} {data?.security.recoveryCodeCount ? `${data.security.recoveryCodeCount} recovery codes remain.` : ''}</p>
             <div className={styles.sectionHeader}><h3>Active sessions</h3><button className={styles.dangerButton} type="button" disabled={busy === 'revoke-all'} onClick={() => void revoke()}>{busy === 'revoke-all' ? 'Signing out…' : 'Log out other devices'}</button></div>
             <div className={styles.sessionList}>{data?.sessions.length ? data.sessions.map(item => <div className={styles.session} key={item.sessionId}><span><strong>{item.deviceName}{item.current ? <span className={styles.badge}>THIS DEVICE</span> : null}</strong><small>{item.locationLabel || 'Approximate location unavailable'}{item.ipAddress ? ` · ${item.ipAddress}` : ''}<br />Last active {dateLabel(item.lastActiveAt)}</small></span>{!item.current ? <button className={styles.dangerButton} type="button" disabled={busy === `revoke-${item.sessionId}`} onClick={() => void revoke(item.sessionId)}>Revoke</button> : null}</div>) : <p className={styles.muted}>No active refresh sessions are listed yet.</p>}</div>
+          </div>
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}><h3>Privacy, terms and support</h3></div>
+            <LegalLinks />
+          </div>
+          <div className={styles.section} id="delete-account">
+            <div className={styles.sectionHeader}><h3>Delete account</h3><span>Permanent</span></div>
+            <DeleteAccount />
           </div>
         </section>
       </div>

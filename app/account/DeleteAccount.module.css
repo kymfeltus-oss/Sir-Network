@@ -1,0 +1,10 @@
+.box, .form { display: grid; gap: 14px; justify-items: start; width: 100%; }
+.box .copy { margin: 0; max-width: 62ch; color: #d6d6d8; font-size: 15px; line-height: 1.5; }
+.box .copy b { color: var(--paper); }
+.losses { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: #ffb0c1; font-size: 15px; line-height: 1.45; }
+.form label { display: grid; gap: 6px; width: min(380px, 100%); color: #ddd; font-size: 13px; font-weight: 750; }
+.form input { width: 100%; min-height: 46px; padding: 11px 12px; border: 1px solid #6a6a6e; border-radius: 3px; background: #101011; color: var(--paper); font-size: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.danger, .cancel { min-height: 46px; padding: 11px 20px; border: 1px solid var(--rose); border-radius: 999px; background: var(--rose); color: var(--ink); font-size: 14px; font-weight: 800; }
+.cancel { border-color: #68686b; background: transparent; color: var(--paper); }
+.box .error { margin: 0; padding: 12px 14px; border-left: 4px solid var(--rose); background: #35121c; color: #ffc3d0; font-size: 15px; line-height: 1.45; }

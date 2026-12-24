@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     if ('response' in access) return access.response;
 
     const [users, channels, reports, messageReports, audit] = await Promise.all([
-      dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM users'),
+      dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM users WHERE role<>'deleted'"),
       dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM channels'),
       dbAll(
         'SELECT p.*,r.title FROM reports p JOIN records r ON r.id=p.record_id ORDER BY p.id DESC LIMIT 100',

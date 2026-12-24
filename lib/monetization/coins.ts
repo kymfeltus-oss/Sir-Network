@@ -389,6 +389,15 @@ async function closeChargeback(dispute: Stripe.Dispute, event: Stripe.Event) {
   });
 }
 
+/** Closes checkouts still open for an account that is being deleted, so coins cannot be bought for it afterwards. */
+export async function closeOpenCoinCheckouts(userId: number) {
+  const open = await dbAll<{ provider_session_id: string }>("SELECT provider_session_id FROM coin_purchases WHERE user_id=? AND status='pending' AND provider_session_id IS NOT NULL AND created>?", [userId, now() - 2 * 86400]);
+  for (const row of open) {
+    // Already paid or closed is fine: the purchase record is kept either way.
+    try { await getStripe().checkout.sessions.expire(row.provider_session_id); } catch (error) { console.warn('[coins] an open checkout was not closed:', (error as { code?: string }).code || 'unknown'); }
+  }
+}
+
 export async function getCoinCheckoutStatus(user: UserRow, sessionId: string) {
   await ensureDatabaseSchema();
   const purchase = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE provider_session_id=? AND user_id=?', [sessionId, user.id]);

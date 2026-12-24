@@ -1,7 +1,7 @@
 import Stripe from 'stripe';
 import { now, type UserRow } from '@/lib/auth';
 import { ApiError } from '@/lib/http';
-import { dbGet, dbInsert, dbRun, dbTransaction } from '@/lib/db';
+import { dbAll, dbGet, dbInsert, dbRun, dbTransaction } from '@/lib/db';
 import { type DbRow } from '@/lib/db';
 import {
   defaultSociety,
@@ -428,6 +428,36 @@ async function applySocietyEvent(event: Stripe.Event) {
   }
 
   return { status: 'ignored', eventType: event.type };
+}
+
+const missingInStripe = (error: unknown) => (error as { code?: string })?.code === 'resource_missing';
+
+async function cancelNow(subscriptionId: string) {
+  const stripe = societyStripe();
+  try {
+    if ((await stripe.subscriptions.retrieve(subscriptionId)).status !== 'canceled') await stripe.subscriptions.cancel(subscriptionId);
+  } catch (error) { if (!missingInStripe(error)) throw error; }
+}
+
+/**
+ * Stops all Society billing for an account that is being deleted: its subscription ends now, and a checkout that is
+ * still open is closed. Throws when Stripe cannot confirm it, so the account is kept rather than billed unseen.
+ */
+export async function endSocietyBilling(userId: number) {
+  const membership = await dbGet<{ stripe_subscription_id: string | null; status: string }>('SELECT stripe_subscription_id,status FROM society_memberships WHERE user_id=?', [userId]);
+  const checkouts = await dbAll<{ stripe_session_id: string }>("SELECT stripe_session_id FROM society_checkout_sessions WHERE user_id=? AND status='pending' AND stripe_session_id IS NOT NULL AND created>?", [userId, now() - 2 * 86400]);
+  try {
+    if (membership?.stripe_subscription_id && !['inactive', 'canceled'].includes(String(membership.status))) await cancelNow(String(membership.stripe_subscription_id));
+    for (const { stripe_session_id: id } of checkouts) {
+      const session = await societyStripe().checkout.sessions.retrieve(id).catch(error => { if (missingInStripe(error)) return null; throw error; });
+      if (session?.status === 'open') await societyStripe().checkout.sessions.expire(id);
+      // Paid a moment ago, before Stripe's notice reached us.
+      if (session?.status === 'complete' && session.subscription) await cancelNow(typeof session.subscription === 'string' ? session.subscription : session.subscription.id);
+    }
+  } catch (error) {
+    console.error('[account-deletion] Society billing could not be ended:', (error as { type?: string; code?: string }).code || (error as { type?: string }).type || 'unknown');
+    throw new ApiError('Your Society membership could not be cancelled just now, so nothing was deleted. Try again in a few minutes.', 503);
+  }
 }
 
 /**

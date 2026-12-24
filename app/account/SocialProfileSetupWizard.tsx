@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
+import LegalLinks from '../_sir/LegalLinks';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import styles from './SocialProfileSetup.module.css';
 
@@ -271,6 +272,7 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
             </section>
           </section>
         </div>
+        <LegalLinks newTab />
         <SiteFooter />
       </main>
       <SiteNav active="you" session={session} returnTo={returnTo} />

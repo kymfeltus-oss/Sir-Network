@@ -120,6 +120,13 @@ export async function removeUnusedMedia(ids: string[]) {
   }
 }
 
+/** Deletes every file an account uploaded, once the account is deleted. A file that fails keeps its row, to be tried again. */
+export async function deleteAllStoredMedia(userId: number) {
+  await ensureTable();
+  const rows = await dbAll<StoredMedia>('SELECT * FROM social_files WHERE owner=?', [userId]);
+  for (let index = 0; index < rows.length; index += 10) await Promise.all(rows.slice(index, index + 10).map(removeFile));
+}
+
 /** Deletes a few files that were uploaded over a day ago and are not in any post. */
 async function removeAbandonedUploads() {
   try {

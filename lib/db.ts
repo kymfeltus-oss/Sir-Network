@@ -236,7 +236,7 @@ CREATE TABLE IF NOT EXISTS coin_wallets(user_id INTEGER PRIMARY KEY REFERENCES u
 CREATE TABLE IF NOT EXISTS creator_balances(user_id INTEGER PRIMARY KEY REFERENCES users(id),earned_coins INTEGER NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS live_broadcasts(id INTEGER PRIMARY KEY,host_user_id INTEGER REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at INTEGER NOT NULL,ended_at INTEGER,open_slot TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS coin_purchases(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id INTEGER,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,fulfilled_at INTEGER,reversed_coins INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS coin_purchases(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id INTEGER,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,fulfilled_at INTEGER,reversed_coins INTEGER NOT NULL DEFAULT 0,livemode INTEGER);
 CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS live_gift_events(id INTEGER PRIMARY KEY,broadcast_id INTEGER NOT NULL REFERENCES live_broadcasts(id),sender_user_id INTEGER NOT NULL REFERENCES users(id),recipient_user_id INTEGER REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),account TEXT NOT NULL,delta INTEGER NOT NULL,balance_after INTEGER NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id INTEGER,gift_event_id INTEGER,broadcast_id INTEGER,memo TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);
@@ -258,7 +258,7 @@ CREATE TABLE IF NOT EXISTS coin_wallets(user_id BIGINT PRIMARY KEY REFERENCES us
 CREATE TABLE IF NOT EXISTS creator_balances(user_id BIGINT PRIMARY KEY REFERENCES users(id),earned_coins BIGINT NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_broadcasts(id BIGSERIAL PRIMARY KEY,host_user_id BIGINT REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at BIGINT NOT NULL,ended_at BIGINT,open_slot TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT,reversed_coins INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT,reversed_coins INTEGER NOT NULL DEFAULT 0,livemode BOOLEAN);
 CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_gift_events(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES live_broadcasts(id),sender_user_id BIGINT NOT NULL REFERENCES users(id),recipient_user_id BIGINT REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES users(id),account TEXT NOT NULL,delta BIGINT NOT NULL,balance_after BIGINT NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id BIGINT,gift_event_id BIGINT,broadcast_id BIGINT,memo TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL);
@@ -269,6 +269,8 @@ CREATE INDEX IF NOT EXISTS coin_purchases_user ON coin_purchases(user_id,created
 CREATE INDEX IF NOT EXISTS sir_live_chat_messages_user ON sir_live_chat_messages(user_id,created);
 -- Coins already taken back from a purchase by refunds and chargebacks, so repeated or partial refunds never take twice.
 ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS reversed_coins INTEGER NOT NULL DEFAULT 0;
+-- Stripe's own live/test mark for the purchase; NULL on purchases made before it was kept.
+ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS livemode BOOLEAN;
 DO $sir_ledger$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'coin_ledger_append_only') THEN
@@ -526,7 +528,9 @@ function ensureSqliteSocialColumns() {
     "ALTER TABLE direct_messages ADD COLUMN media TEXT NOT NULL DEFAULT ''",
     'ALTER TABLE direct_messages ADD COLUMN shared_record_id INTEGER',
     // Coins already taken back from a purchase by refunds and chargebacks.
-    'ALTER TABLE coin_purchases ADD COLUMN reversed_coins INTEGER NOT NULL DEFAULT 0'
+    'ALTER TABLE coin_purchases ADD COLUMN reversed_coins INTEGER NOT NULL DEFAULT 0',
+    // Stripe's own live/test mark for the purchase.
+    'ALTER TABLE coin_purchases ADD COLUMN livemode INTEGER'
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
@@ -1109,6 +1113,23 @@ async function ensurePostgresLiveAdditions() {
   }
 }
 
+/**
+ * Also added after the live database was created. Kept apart from the live additions so that neither can hold up the
+ * other: without the column, purchases still work and only the live/test mark is not kept (lib/monetization/coins.ts).
+ */
+async function ensurePostgresPurchaseMode() {
+  try {
+    const sql = getPostgres();
+    if (!await postgresRelationExists(sql, 'coin_purchases') || await postgresColumnExists(sql, 'coin_purchases', 'livemode')) return;
+    await sql.begin(async tx => {
+      await tx.unsafe("SET LOCAL lock_timeout = '5s'");
+      await tx.unsafe('ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS livemode BOOLEAN');
+    });
+  } catch (error) {
+    console.error(`[database] coin_purchases.livemode could not be added: ${error instanceof Error ? error.message : error}. Run "npm run db:live" once to add it.`);
+  }
+}
+
 export async function ensureDatabaseSchema() {
   if (schemaReady) return;
   // A failed run clears the shared promise so the next request tries again, as before.
@@ -1120,7 +1141,9 @@ export async function ensureDatabaseSchema() {
         "SELECT to_regclass('public.live_catalog_videos') IS NOT NULL AND to_regclass('public.social_profiles') IS NOT NULL AND to_regclass('public.identity_users') IS NOT NULL AS ready"
       );
       if (row?.ready) {
-        schemaReady = await ensurePostgresLiveAdditions();
+        const ready = await ensurePostgresLiveAdditions();
+        if (ready) await ensurePostgresPurchaseMode();
+        schemaReady = ready;
         return;
       }
     }

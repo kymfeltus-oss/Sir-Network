@@ -34,6 +34,8 @@ type TapHeart = { id: string; x: number; y: number; tilt: number };
 const COMBO_STEPS = [1, 2, 3, 5] as const;
 const STATUS_MS = 5_000;
 const CONFIRM_MS = 4_000;
+/* How long the same gift and quantity counts as a retry of one that got no answer. */
+const GIFT_RETRY_MS = 120_000;
 /* Stripe brings a buyer who started checkout here back to the stream (an allowlisted path on the server). */
 const CHECKOUT_RETURN_PATH = '/live/stream';
 const LOGIN_HREF = `/account?mode=login&returnTo=${encodeURIComponent(CHECKOUT_RETURN_PATH)}`;
@@ -118,6 +120,9 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
   const native = useNativeAppShell();
   const [coinsError, setCoinsError] = useState('');
   const combo = useRef<{ giftId: string; comboId: string; count: number; expires: number } | null>(null);
+  /* Gifts whose answer never came, by gift and quantity. Sending the same one again soon repeats its id, so the server
+     answers with the gift already paid for instead of charging twice. */
+  const unanswered = useRef(new Map<string, { clientRequestId: string; comboId: string; count: number; expires: number }>());
   const reactionInFlight = useRef(false);
   const animations = useRef<GiftAnimationHandle>(null);
 
@@ -294,12 +299,17 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     }
     setConfirm(null);
     const now = Date.now();
-    const next = nextCombo(combo.current, gift.id, now);
+    const attemptKey = `${gift.id}:${quantity}`;
+    const kept = unanswered.current.get(attemptKey);
+    const next = kept && kept.expires > now ? kept : { ...nextCombo(combo.current, gift.id, now), clientRequestId: requestId(), expires: now + GIFT_RETRY_MS };
+    unanswered.current.set(attemptKey, next);
     combo.current = { giftId: gift.id, comboId: next.comboId, count: next.count, expires: now + 7000 };
     setBusy(`gift:${gift.id}`);
     setStatus('');
     try {
-      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity, comboId: next.comboId, comboCount: next.count, clientRequestId: requestId() }) });
+      const response = await fetch('/api/live/gifts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ giftId: gift.id, quantity, comboId: next.comboId, comboCount: next.count, clientRequestId: next.clientRequestId }) }).catch(() => { throw new Error(`No answer came back for ${label}. Tap it again to retry; you will not be charged twice.`); });
+      // An answer settles this gift, except "busy" and server errors: the coins may have been spent before those.
+      if (response.status < 500 && response.status !== 408 && response.status !== 429) unanswered.current.delete(attemptKey);
       if (response.status === 402 && native) throw new Error(`Not enough coins for that gift. ${NATIVE_WALLET_MESSAGE}`);
       if (response.status === 403) void refresh(); // A level raised mid-live: the feed read shows the gate.
       if (!response.ok) throw new Error(await responseMessage(response, 'Gift was not sent'));

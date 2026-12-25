@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS coin_wallets(user_id BIGINT PRIMARY KEY REFERENCES us
 CREATE TABLE IF NOT EXISTS creator_balances(user_id BIGINT PRIMARY KEY REFERENCES users(id),earned_coins BIGINT NOT NULL DEFAULT 0 CHECK(earned_coins>=0),lifetime_earned BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_platform(id TEXT PRIMARY KEY,earned_coins BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_broadcasts(id BIGSERIAL PRIMARY KEY,host_user_id BIGINT REFERENCES users(id),title TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',started_at BIGINT NOT NULL,ended_at BIGINT,open_slot TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT,reversed_coins INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS coin_purchases(id BIGSERIAL PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),bundle_id TEXT NOT NULL,coins INTEGER NOT NULL CHECK(coins>0),price_cents INTEGER NOT NULL,currency TEXT NOT NULL,broadcast_id BIGINT,provider TEXT NOT NULL DEFAULT 'stripe',provider_session_id TEXT UNIQUE,provider_payment_intent TEXT,status TEXT NOT NULL DEFAULT 'pending',status_detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,fulfilled_at BIGINT,reversed_coins INTEGER NOT NULL DEFAULT 0,livemode BOOLEAN);
 CREATE TABLE IF NOT EXISTS payment_webhook_events(id TEXT PRIMARY KEY,provider TEXT NOT NULL,type TEXT NOT NULL,received BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS live_gift_events(id BIGSERIAL PRIMARY KEY,broadcast_id BIGINT NOT NULL REFERENCES live_broadcasts(id),sender_user_id BIGINT NOT NULL REFERENCES users(id),recipient_user_id BIGINT REFERENCES users(id),gift_id TEXT NOT NULL,gift_name TEXT NOT NULL,coin_cost INTEGER NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,fallback_emoji TEXT NOT NULL,tier TEXT NOT NULL,animation TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 99),coins_total INTEGER NOT NULL,creator_coins INTEGER NOT NULL,combo_id TEXT NOT NULL,combo_count INTEGER NOT NULL,client_request_id TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,created BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS coin_ledger(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES users(id),account TEXT NOT NULL,delta BIGINT NOT NULL,balance_after BIGINT NOT NULL,kind TEXT NOT NULL,idempotency_key TEXT UNIQUE NOT NULL,purchase_id BIGINT,gift_event_id BIGINT,broadcast_id BIGINT,memo TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL);
@@ -304,6 +304,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
 -- Coins already taken back from a purchase by refunds and chargebacks, so repeated or partial refunds never take twice.
 ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS reversed_coins INTEGER NOT NULL DEFAULT 0;
+-- Stripe's own live/test mark for the purchase; NULL on purchases made before it was kept.
+ALTER TABLE coin_purchases ADD COLUMN IF NOT EXISTS livemode BOOLEAN;
 CREATE INDEX IF NOT EXISTS sir_live_chat_messages_user ON sir_live_chat_messages(user_id,created);
 DO $sir_ledger$
 BEGIN

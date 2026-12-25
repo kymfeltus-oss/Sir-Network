@@ -1,4 +1,4 @@
-import { dbGet, dbRun } from "@/lib/db";
+import { dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import type { UserRow } from "@/lib/auth";
 
 /**
@@ -70,17 +70,51 @@ export function coinSalesSetup(): CoinSalesSetup {
   return { enabled: problems.length === 0, mode, problems };
 }
 
-/** Coins are sold only when coin sales are switched on and Stripe is set up correctly for this deployment. */
-export function coinPurchasesEnabled() {
-  return coinSalesSetup().enabled;
-}
-
 /** Shown to buyers while a test key is in use (previews and local servers), so nobody mistakes it for a real sale. */
 export function coinTestMode() {
   const setup = coinSalesSetup();
   return setup.enabled && setup.mode === "test";
 }
 
+const PRODUCTION_DATABASE_KEY = "monetization.production_database";
+let productionDatabaseKnown = false;
+
+/**
+ * Whether this database holds real wallets, whatever deployment is asking: the production site marked it, or a live
+ * Stripe checkout was ever saved in it. Test payments must never credit coins here. Only a yes is remembered.
+ */
+export async function isProductionDatabase() {
+  if (productionDatabaseKnown) return true;
+  await ensureDatabaseSchema();
+  productionDatabaseKnown = await readSetting(PRODUCTION_DATABASE_KEY) === "1"
+    || Boolean(await dbGet("SELECT id FROM coin_purchases WHERE provider_session_id LIKE 'cs_live_%' LIMIT 1"));
+  return productionDatabaseKnown;
+}
+
+/** The production site marks its database, so a preview or local server pointed at it knows what it is. */
+export async function markProductionDatabase() {
+  if (!isProductionDeployment() || await isProductionDatabase()) return;
+  await writeSetting(PRODUCTION_DATABASE_KEY, "1");
+  productionDatabaseKnown = true;
+}
+
+/** coinSalesSetup() plus the one check that needs the database: test payments and real wallets never mix. */
+export async function coinSalesSetupHere(): Promise<CoinSalesSetup> {
+  await markProductionDatabase();
+  const setup = coinSalesSetup();
+  if (isProductionDeployment() || !await isProductionDatabase()) return setup;
+  return { ...setup, enabled: false, problems: [...setup.problems, "This server uses the production database, so test payments are refused here. Point DATABASE_URL at a separate database to try checkout."] };
+}
+
+/**
+ * The emergency switch for gifts. Gifts are on unless GIFTS_ENABLED is set to anything other than 1, true, yes or on,
+ * so a deployment that never set it keeps working and a mistyped value stops gifts instead of leaving them on.
+ */
+export function giftsEnabled() {
+  return !String(process.env.GIFTS_ENABLED || "").trim() || flag(process.env.GIFTS_ENABLED);
+}
+
+export const GIFTS_CLOSED_MESSAGE = "Gifts are paused right now. No coins were spent.";
 export const COINS_CLOSED_MESSAGE = "Coin purchases open soon. Coins already in your wallet still work for gifts.";
 export const WALLET_ON_HOLD_MESSAGE = "Your wallet is on hold while a payment issue is reviewed. Coins can't be bought or spent until it is cleared.";
 

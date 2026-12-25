@@ -1,5 +1,6 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { VirtualBackgroundCompositor, seat, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
+import { pictureSize } from "../capture";
 import { FrameClock } from "../frameClock";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
@@ -226,8 +227,9 @@ export class VirtualBackgroundEngine {
     this.preview = previewContext;
     this.output = outputContext;
     // Sized before capture starts, so the track never reports a default 300 x 150 picture.
-    outputContext.canvas.width = this.video.videoWidth || 1280;
-    outputContext.canvas.height = this.video.videoHeight || 720;
+    const size = pictureSize(this.video.videoWidth || 1280, this.video.videoHeight || 720);
+    outputContext.canvas.width = size.width;
+    outputContext.canvas.height = size.height;
     const track = outputContext.canvas.captureStream(FPS).getVideoTracks()[0];
     if (!track) throw new Error("This browser cannot capture the composited picture.");
     track.contentHint = "motion";
@@ -413,11 +415,14 @@ export class VirtualBackgroundEngine {
   private takeFrame() {
     const { video, frame } = this;
     const { canvas } = frame;
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+    const { videoWidth, videoHeight } = video;
+    const { width, height } = pictureSize(videoWidth, videoHeight);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
-    frame.drawImage(video, 0, 0, canvas.width, canvas.height);
+    // Never stretched: what does not fit the picture is left out evenly on both sides.
+    frame.drawImage(video, (videoWidth - width) / 2, (videoHeight - height) / 2, width, height, 0, 0, width, height);
   }
 
   /** The top of the head in the camera frame, 0-1, or undefined when nobody is in it. */

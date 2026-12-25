@@ -27,6 +27,17 @@ const AUDIO_CAPTURE_CONSTRAINTS: MediaTrackConstraints = {
   autoGainControl: { ideal: true },
 };
 
+/** Even, as video encoders want it. */
+const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+
+/** The picture made from a camera frame. Upright phones do not all deliver 9:16 (some give 3:4), but the upright studios,
+    the phone screen and the viewers' players are made for it: the largest 9:16 part of the frame is used, from its
+    middle, so it fills them edge to edge. Wide frames stay as they are. */
+export function pictureSize(width: number, height: number): { width: number; height: number } {
+  if (height <= width || Math.abs(width / height - 9 / 16) < 0.005) return { width, height };
+  return width / height > 9 / 16 ? { width: even(height * 9 / 16), height } : { width, height: even(width * 16 / 9) };
+}
+
 export function errorName(error: unknown) {
   return error && typeof error === "object" && "name" in error && typeof error.name === "string"
     ? error.name

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, CameraOff, Video } from "lucide-react";
-import { errorName, requestCameraStream } from "@/app/owner/publish/camera/capture";
+import { errorName, pictureSize, requestCameraStream } from "@/app/owner/publish/camera/capture";
 import { placeBackground } from "@/app/owner/publish/camera/virtualBackground/compositor";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "@/app/owner/publish/camera/virtualBackground/settings";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
@@ -142,7 +142,7 @@ export default function OwnerBackgroundClient() {
                   className={`${styles.layer} ${styles.camera}`}
                   onResize={(event) => {
                     const { videoWidth: width, videoHeight: height } = event.currentTarget;
-                    if (width && height) setFrame({ width, height });
+                    if (width && height) setFrame(pictureSize(width, height));
                   }}
                   style={{ transform: "scaleX(-1)", visibility: camera === "on" ? "visible" : "hidden" }}
                   autoPlay

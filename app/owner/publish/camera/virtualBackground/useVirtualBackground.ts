@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { pictureSize } from "../capture";
 import type { FinderStatus, VirtualBackgroundEngine } from "./engine";
 import { createPlaceholder, type Placeholder } from "./placeholder";
 import { DEFAULT_SETTINGS, loadCustomImage, loadSettings, prepareCustomImage, saveCustomImage, saveSettings, type VirtualBackgroundSettings } from "./settings";
@@ -75,7 +76,8 @@ export function useVirtualBackground(options: Options) {
   const showPlaceholder = useCallback(async () => {
     if (!cameraOpenRef.current) return;
     const video = optionsRef.current.videoRef.current;
-    placeholderRef.current ??= createPlaceholder(video?.videoWidth ?? 0, video?.videoHeight ?? 0);
+    const size = pictureSize(video?.videoWidth ?? 0, video?.videoHeight ?? 0);
+    placeholderRef.current ??= createPlaceholder(size.width, size.height);
     await optionsRef.current.publishTrack(placeholderRef.current.track);
   }, []);
 

@@ -32,6 +32,7 @@ import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import LiveShareButton from "@/components/live-social/LiveShareButton";
 import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
+import PictureSizes from "./PictureSizes";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
@@ -228,6 +229,8 @@ export default function OwnerCameraPublisher({
   const [sinceSiteMs, setSinceSiteMs] = useState(0);
   const [waitingMs, setWaitingMs] = useState(0);
   const [muted, setMuted] = useState(false);
+  /** The camera delivers an upright picture. */
+  const [upright, setUpright] = useState(false);
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -1149,9 +1152,11 @@ export default function OwnerCameraPublisher({
     <main className={`${streamerStyles.pov} ${publisherStyles.publisherRoot}`}>
       {quickAsking ? <QuickGoLiveDialog onConfirm={beginQuickGoLive} onCancel={closeQuickQuestion} /> : null}
       <div className="relative min-h-dvh overflow-hidden bg-black">
+        <div className={`${publisherStyles.picture} ${upright ? publisherStyles.pictureUpright : ""}`}>
         <video
           ref={videoRef}
           className="absolute inset-0 h-full w-full object-contain"
+          onResize={(event) => setUpright(event.currentTarget.videoHeight > event.currentTarget.videoWidth)}
           style={{
             filter: "saturate(1.18) contrast(1.04) brightness(1.02)",
           }}
@@ -1167,9 +1172,9 @@ export default function OwnerCameraPublisher({
           style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)", visibility: background.state === "on" ? "visible" : "hidden" }}
           aria-hidden="true"
         />
-        <div className={streamerStyles.videoShade} aria-hidden="true" />
-
         {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
+        </div>
+        <div className={streamerStyles.videoShade} aria-hidden="true" />
 
         <header className={streamerStyles.topBar}>
           <div className={`${streamerStyles.statusGroup} ${publisherStyles.statusRow}`}>
@@ -1196,6 +1201,7 @@ export default function OwnerCameraPublisher({
             {relayText || relayStopped ? <span className={`rounded-full bg-black/55 px-2.5 py-1 text-xs ${relayStopped || relayErrors ? "text-amber-200" : "text-white/85"}`} role="status">{relayText || "Not sending to other platforms"}{relayStopped ? <button className="ml-2 min-h-6 font-bold underline" type="button" onClick={() => void relay.retry()}>Try again</button> : null}</span> : null}
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
             {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
+            {status !== "idle" ? <PictureSizes video={videoRef} canvas={previewCanvasRef} composited={background.state === "on"} /> : null}
             </div>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>

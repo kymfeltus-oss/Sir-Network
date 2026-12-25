@@ -32,7 +32,6 @@ import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import LiveShareButton from "@/components/live-social/LiveShareButton";
 import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
-import PictureSizes from "./PictureSizes";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
@@ -1201,7 +1200,6 @@ export default function OwnerCameraPublisher({
             {relayText || relayStopped ? <span className={`rounded-full bg-black/55 px-2.5 py-1 text-xs ${relayStopped || relayErrors ? "text-amber-200" : "text-white/85"}`} role="status">{relayText || "Not sending to other platforms"}{relayStopped ? <button className="ml-2 min-h-6 font-bold underline" type="button" onClick={() => void relay.retry()}>Try again</button> : null}</span> : null}
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
             {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
-            {status !== "idle" ? <PictureSizes video={videoRef} canvas={previewCanvasRef} composited={background.state === "on"} /> : null}
             </div>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>

@@ -3,6 +3,7 @@ import "server-only";
 import { currentUser, type UserRow } from "@/lib/auth";
 import { dbGet } from "@/lib/db";
 import { getActiveLiveSession } from "@/lib/live/session";
+import { LIVE_STREAM_STATE_ID } from "@/lib/live/types";
 import { defaultSociety, societyViewerContext, tierForRank, type SocietyTier } from "@/lib/society";
 
 export const SOCIETY_REQUIRED_CODE = "SOCIETY_REQUIRED";
@@ -29,6 +30,16 @@ async function isAdmittedGuest(userId: number | null) {
     [userId, "guest", "admitted", "connected", "starting", "live"],
   );
   return Boolean(row);
+}
+
+/** A producer may run a show without a Society level of their own: only while it is their camera session, or their live. */
+async function isHostingProducer(user: UserRow | null) {
+  if (!user || String(user.role || "").toLowerCase() !== "producer") return false;
+  const camera = await dbGet<{ id: string }>(
+    "SELECT id FROM live_stream_state WHERE id=? AND publisher_user_id=? AND publisher_session_id IS NOT NULL AND publisher_session_expires_at>?",
+    [LIVE_STREAM_STATE_ID, user.id, Date.now()],
+  );
+  return Boolean(camera) || Number((await getActiveLiveSession())?.hostUserId ?? 0) === Number(user.id);
 }
 
 function access(allowed: boolean, minTierRank: number): SocietyLiveAccess {
@@ -109,7 +120,7 @@ async function hasLiveAccessForUser(request: Request, user: UserRow | null, minT
   if (minTierRank === 0) return true;
   try {
     if (await hasTier(request, user, minTierRank)) return true;
-    return await isAdmittedGuest(user?.id ?? null);
+    return await isAdmittedGuest(user?.id ?? null) || await isHostingProducer(user);
   } catch {
     // A failed membership/session lookup is a denial, never a public fallback.
     return false;

@@ -868,8 +868,9 @@ export async function createSocietyMedia(user: UserRow, file: File) {
 export async function societyMediaForPost(request: Request, user: UserRow | null, postId: number) {
   const society = await defaultSociety();
   const context = await societyViewerContext(request, user, society.id);
-  const row = await dbGet<DbRow>('SELECT p.id,p.collection_id,p.min_tier_rank,p.members_only,pl.media_id,m.mime,m.bytes,m.data FROM society_posts p JOIN society_post_payloads pl ON pl.post_id=p.id JOIN society_media m ON m.id=pl.media_id WHERE p.id=? AND p.society_id=?', [postId, society.id]);
-  if (!row) throw new ApiError('Media unavailable.', 404);
+  const row = await dbGet<DbRow>('SELECT p.id,p.collection_id,p.min_tier_rank,p.members_only,p.status,p.scheduled_for,pl.media_id,m.mime,m.bytes,m.data FROM society_posts p JOIN society_post_payloads pl ON pl.post_id=p.id JOIN society_media m ON m.id=pl.media_id WHERE p.id=? AND p.society_id=?', [postId, society.id]);
+  // Like the post itself, its media opens only once it is published and its time has come. The creator can open it earlier.
+  if (!row || (!context.isCreator && (String(row.status) !== 'published' || Number(row.scheduled_for) > now()))) throw new ApiError('Media unavailable.', 404);
   const unlocks = await unlockedTargetKeys(user?.id || null, society.id);
   const unlocked = levelOpens(context, Number(row.min_tier_rank||0), row.members_only) || unlocks.has(`post:${postId}`) || (row.collection_id && unlocks.has(`collection:${row.collection_id}`));
   if (!unlocked) throw new ApiError('Membership or purchase required.', 403);
@@ -1353,7 +1354,11 @@ export async function grantUnlock(input:{userId:number;societyId:number;targetKe
 
 export async function rssMembership(token:string){
   await ensureSocietySchema();
-  const membership=await dbGet<DbRow>(`SELECT m.*,u.id AS user_id FROM society_memberships m JOIN users u ON u.id=m.user_id WHERE m.rss_token=? AND m.status IN ${PAID_STATUS_SQL} AND m.tier_rank>=1`,[token]);
+  await applyDueMembershipChanges();
+  // The feed address is the only key a podcast app sends, so a suspended account is refused here, and so is a cancelled
+  // membership whose paid period is over but which the once-a-minute update above has not ended yet.
+  const membership=await dbGet<DbRow>(`SELECT m.*,u.id AS user_id FROM society_memberships m JOIN users u ON u.id=m.user_id WHERE m.rss_token=? AND m.status IN ${PAID_STATUS_SQL} AND m.tier_rank>=1
+    AND NOT (m.cancel_at_period_end=1 AND COALESCE(m.current_period_end,0)>0 AND m.current_period_end<=?) AND NOT ${suspendedAccount('m.user_id')}`,[token,now()]);
   return membership;
 }
 

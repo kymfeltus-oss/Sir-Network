@@ -128,6 +128,8 @@ uniform vec2 uSmooth;
 uniform vec2 uTrim;
 /** Size of the streamer in the frame, 1 for the camera's own. They sit on the middle of its bottom edge. */
 uniform float uScale;
+/** How far the streamer is moved down, as a share of the frame. What passes its bottom edge is not shown. */
+uniform float uDrop;
 /** Where a body leaves the camera picture at the left and right: its top there, and how much to round that corner. */
 uniform vec4 uSides;
 uniform vec2 uCorner;
@@ -142,7 +144,7 @@ float cornerTop(float fromSide, vec2 side) {
 }
 void main() {
   vec2 person = uMirror ? vec2(1.0 - vUv.x, vUv.y) : vUv;
-  person = vec2(0.5, 1.0) + (person - vec2(0.5, 1.0)) / uScale;
+  person = vec2(0.5, 1.0) + (person - vec2(0.5, 1.0 + uDrop)) / uScale;
 
   float here = texture(uAlpha, person).r;
   float left = texture(uAlpha, person - vec2(uSmooth.x, 0.0)).r;
@@ -162,16 +164,18 @@ void main() {
   // become fully transparent instead of leaving a gray edge around the face and jaw.
   float maskValue = min(level, inner);
   float alpha = smoothstep(0.42, 0.62, maskValue);
-  if (uScale < 1.0) {
-    // Smaller than the frame, the camera picture ends inside it.
+  if (uScale < 1.0 || uDrop > 0.0) {
+    // Smaller than the frame or moved down, the camera picture ends inside it.
     if (person != clamp(person, 0.0, 1.0)) alpha = 0.0;
+    alpha *= smoothstep(HEADER_CEILING - 0.015, HEADER_CEILING + 0.015, vUv.y);
+  }
+  if (uScale < 1.0) {
     vec2 side = person.x < 0.5 ? uSides.xy : uSides.zw;
     float fromSide = min(person.x, 1.0 - person.x);
     if (side.y > 0.0 && fromSide < uCorner.x && person.y > side.x - 0.1) {
       float top = cornerTop(fromSide, side);
       alpha *= smoothstep(top - uPixel.y, top + uPixel.y, person.y);
     }
-    alpha *= smoothstep(HEADER_CEILING - 0.015, HEADER_CEILING + 0.015, vUv.y);
   }
 
   // Beside the edge, the colour comes from a little further inside the streamer. Which way that is takes a wider look
@@ -216,8 +220,20 @@ export type MaskBox = { left: number; top: number; width: number; height: number
 
 /** A body leaving the camera picture at one side: its top there, 0-1 from the top, and how much to round it, 0-1. */
 export type Side = { top: number; strength: number };
-/** How the streamer sits in the picture. The sides only count below full size. */
-export type Pose = { scale: number; left: Side; right: Side };
+/** How the streamer sits in the picture; `drop` moves them down by a share of it. The sides only count below full size. */
+export type Pose = { scale: number; drop: number; left: Side; right: Side };
+
+/** The streamer's size in front of a wide studio: shoulders in the chair, head below the logos. Fixed, so it never
+    zooms. */
+const SEATED_SCALE = 0.84;
+
+/** Where the streamer sits. An upright frame is so narrow that shoulders reach both its sides: any smaller, they would
+    end in a straight line beside the chair. There the picture keeps its full width and moves down instead, by as much as
+    the smaller size takes off the top, so the head stays below the logos all the same. */
+export function seat(frame: { width: number; height: number }, inStudio: boolean): { scale: number; drop: number } {
+  if (!inStudio) return { scale: 1, drop: 0 };
+  return frame.height > frame.width ? { scale: 1, drop: 1 - SEATED_SCALE } : { scale: SEATED_SCALE, drop: 0 };
+}
 
 /** A studio picture is always in normal orientation; only the streamer, and the real room in Studio Blur, may be
     mirrored for the host. */
@@ -378,7 +394,7 @@ export class VirtualBackgroundCompositor {
 
   /** Draws only the segmented streamer over the finished background, at a fixed size that never
       follows them. */
-  private drawStreamer({ mirrorStreamer }: Picture, index: number, { scale, left, right }: Pose) {
+  private drawStreamer({ mirrorStreamer }: Picture, index: number, { scale, drop, left, right }: Pose) {
     const gl = this.gl;
     if (!this.alpha) return;
     const { width, height } = this.frame;
@@ -391,6 +407,7 @@ export class VirtualBackgroundCompositor {
     // Mirroring is deliberately scoped to the segmented camera texture. A studio picture never sees it.
     gl.uniform1i(streamer.uniform("uMirror"), mirrorStreamer ? 1 : 0);
     gl.uniform1f(streamer.uniform("uScale"), scale);
+    gl.uniform1f(streamer.uniform("uDrop"), drop);
     gl.uniform4f(streamer.uniform("uSides"), left.top, left.strength, right.top, right.strength);
     gl.uniform2f(streamer.uniform("uCorner"), CORNER, CORNER * 1.5 * width / height);
     gl.uniform2f(streamer.uniform("uPixel"), 1 / width, 1 / height);

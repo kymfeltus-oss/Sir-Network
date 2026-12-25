@@ -1,5 +1,5 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
+import { VirtualBackgroundCompositor, seat, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
 import { FrameClock } from "../frameClock";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
@@ -47,8 +47,6 @@ const SHADOW_LIFT = 0.4;
 const SHAPE_LEVEL = 110;
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
-/** The streamer's size in front of a studio: shoulders in the chair, head below the logos. Fixed, so it never zooms. */
-const SEATED_SCALE = 0.84;
 /** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
     of its fixed input for the width, which is what separates a raised arm from a face. Below 0.85 it starts to lose
     hands, as it has less of the body to go by. */
@@ -390,8 +388,8 @@ export class VirtualBackgroundEngine {
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
     compositor.prepare(this.mask, MASK_SIZE, maskBox(this.frame.canvas, this.reach), !useImage);
     // Studio Blur shows the real room, where a smaller streamer would stand in front of their own outline.
-    const scale = useImage && settings.mode !== "custom" ? SEATED_SCALE : 1;
-    compositor.compose(pictures, { scale, left: this.left, right: this.right });
+    const place = seat(this.frame.canvas, useImage && settings.mode !== "custom");
+    compositor.compose(pictures, { ...place, left: this.left, right: this.right });
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }

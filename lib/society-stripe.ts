@@ -256,6 +256,7 @@ export async function createSocietyCheckout(user: UserRow, request: Request, inp
     const priceId = priceIdFor(tier, interval);
     const amount = (await societyPrices()).byRank[SOCIETY_TIER_RANK[tier]]?.[interval === 'annual' ? 'annual' : 'monthly'];
     if (amount == null) throw new ApiError(`The ${tier} ${interval} price is not available in Stripe yet.`, 503);
+    await closeOtherSubscriptionCheckouts(user.id, society.id);
     const targetKey = `membership:${tier}:${interval}`;
     const checkoutId = await dbInsert('INSERT INTO society_checkout_sessions(user_id,society_id,checkout_type,target_key,expected_amount_cents,currency,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', [user.id, society.id, 'subscription', targetKey, amount, 'usd', 'pending', now(), now()]);
     const customerId = String(membership?.stripe_customer_id || '');
@@ -312,6 +313,25 @@ export async function createSocietyCheckout(user: UserRow, request: Request, inp
   throw new ApiError('Invalid checkout mode.', 400);
 }
 
+/**
+ * One membership checkout at a time: a page left open in another tab is closed, so it cannot be paid as well. One that
+ * was paid a moment ago, before Stripe's notice reached us, stops a second purchase.
+ */
+async function closeOtherSubscriptionCheckouts(userId: number, societyId: number) {
+  const open = await dbAll<{ id: number; stripe_session_id: string }>("SELECT id,stripe_session_id FROM society_checkout_sessions WHERE user_id=? AND society_id=? AND checkout_type='subscription' AND status='pending' AND stripe_session_id IS NOT NULL AND created>?", [userId, societyId, now() - 2 * 86400]);
+  for (const row of open) {
+    let paid = false;
+    try {
+      const session = await societyStripe().checkout.sessions.retrieve(row.stripe_session_id).catch(error => { if (missingInStripe(error)) return null; throw error; });
+      if (session?.status === 'open') await societyStripe().checkout.sessions.expire(session.id);
+      const subscriptionId = session?.status === 'complete' ? stripeId(session.subscription) : null;
+      paid = Boolean(subscriptionId && PAID_STATUSES.includes((await currentSubscription(subscriptionId))?.status || ''));
+    } catch { throw new ApiError('Your earlier checkout could not be closed just now. No charge was made. Try again in a moment.', 502); }
+    if (paid) throw new ApiError('Your payment is being confirmed. Refresh the page in a moment.', 409);
+    await dbRun("UPDATE society_checkout_sessions SET status='expired',updated=? WHERE id=? AND status='pending'", [now(), row.id]);
+  }
+}
+
 /** Records an event id inside the current transaction; false when it was already handled (a repeat delivery). */
 async function eventOnce(event: Stripe.Event) {
   const inserted = await dbGet<{ id: string }>('INSERT INTO society_webhook_events(id,type,received) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id', [event.id, event.type, now()]);
@@ -320,19 +340,109 @@ async function eventOnce(event: Stripe.Event) {
 
 /** Whose membership a subscription is, or null when it belongs to another product on the same Stripe account. */
 async function membershipFromSubscription(subscription: Stripe.Subscription) {
-  const priceId = subscription.items.data[0]?.price?.id || '';
-  // The price decides the level: it follows upgrades and downgrades, while the checkout metadata keeps the first level.
-  const tier = tierFromPriceId(priceId) || (String(subscription.metadata?.tier || '') as SocietyTier);
-  const interval = intervalFromPriceId(priceId) || String(subscription.metadata?.interval || '') || 'monthly';
   const userId = Number(subscription.metadata?.userId || 0);
   const societyId = Number(subscription.metadata?.societyId || 0);
-  if (!userId || !societyId || !tier || !SOCIETY_TIER_RANK[tier]) {
-    const existing = await dbGet<{ user_id:number; society_id:number }>('SELECT user_id,society_id FROM society_memberships WHERE stripe_subscription_id=?', [subscription.id]);
-    if (!existing && !subscription.metadata?.userId && !subscription.metadata?.societyId) return null;
-    if (!existing) throw new ApiError('Stripe subscription metadata is incomplete.', 409);
-    return { userId:Number(existing.user_id), societyId:Number(existing.society_id), tier:tier || tierFromPriceId(priceId) || 'socialite' as SocietyTier, interval };
+  if (userId && societyId) return { userId, societyId };
+  const existing = await dbGet<{ user_id:number; society_id:number }>('SELECT user_id,society_id FROM society_memberships WHERE stripe_subscription_id=?', [subscription.id]);
+  if (existing) return { userId:Number(existing.user_id), societyId:Number(existing.society_id) };
+  if (!subscription.metadata?.userId && !subscription.metadata?.societyId) return null;
+  throw new ApiError('Stripe subscription metadata is incomplete.', 409);
+}
+
+const stripeId = (value: string | { id: string } | null | undefined) => typeof value === 'string' ? value : value?.id || null;
+
+/** The subscription as Stripe has it now, or null when Stripe no longer knows it. */
+async function currentSubscription(id: string) {
+  return societyStripe().subscriptions.retrieve(id).catch(error => { if (missingInStripe(error)) return null; throw error; });
+}
+
+/**
+ * Brings a membership in line with its subscription. Stripe may deliver events late or out of order, so an event only
+ * says which subscription to look at: what counts is its state in Stripe now, read while this member's row is locked.
+ * A member has one subscription. If two were paid for (two tabs), the newer one stays and the other is cancelled.
+ */
+async function syncSubscription(subscriptionId: string, ref: { userId: number; societyId: number }, checkoutPaid = false) {
+  await dbRun('UPDATE society_memberships SET updated=updated WHERE user_id=?', [ref.userId]);
+  const subscription = await currentSubscription(subscriptionId);
+  const existing = await dbGet<DbRow>('SELECT * FROM society_memberships WHERE user_id=?', [ref.userId]);
+  const held = String(existing?.stripe_subscription_id || '');
+  const other = Boolean(held && held !== subscriptionId);
+  const paying = Boolean(subscription && PAID_STATUSES.includes(subscription.status));
+  // A late event about an earlier subscription must not touch the membership that replaced it.
+  if (other && !paying) return { status: 'ignored', reason: 'other-subscription' };
+  if (!subscription || !paying) {
+    // A paid membership that ends (cancelled, or payment retries exhausted) ends: there is no free membership.
+    if (existing) await grantMembership({ ...ref, tier: 'visitor', status: 'inactive', subscriptionId, customerId: stripeId(subscription?.customer), currentPeriodEnd: subscription ? periodEndOf(subscription) : null });
+    return { status: 'inactive' };
   }
-  return { userId, societyId, tier, interval };
+
+  const alreadyPaid = !other && membershipKind(existing) === 'paid';
+  if (!alreadyPaid && !checkoutPaid) {
+    // Bank payments take days: Stripe can call the subscription active before its first payment has cleared.
+    const [checkout] = (await societyStripe().checkout.sessions.list({ subscription: subscriptionId, limit: 1 })).data;
+    if (checkout?.payment_status === 'unpaid') return { status: 'pending', reason: 'payment-not-cleared' };
+  }
+
+  const rival = other && membershipKind(existing) === 'paid' ? await currentSubscription(held) : null;
+  if (rival && PAID_STATUSES.includes(rival.status) && rival.created > subscription.created) {
+    await cancelDuplicate(subscriptionId, held);
+    return { status: 'superseded' };
+  }
+
+  const priceId = subscription.items.data[0]?.price?.id || '';
+  // The price decides the level: it follows upgrades and downgrades, while the checkout metadata keeps the first level.
+  const priced = tierFromPriceId(priceId) || String(subscription.metadata?.tier || '') as SocietyTier;
+  if (!SOCIETY_TIER_RANK[priced] && held !== subscriptionId) throw new ApiError('Stripe subscription metadata is incomplete.', 409);
+  const paidTier: SocietyTier = SOCIETY_TIER_RANK[priced] ? priced : 'socialite';
+  let tier = paidTier;
+  let scheduledTier: SocietyTier | null = null;
+  let scheduledAt: number | null = null;
+  const pending = !other && existing?.scheduled_tier ? String(existing.scheduled_tier) as SocietyTier : null;
+  const pendingAt = Number(existing?.scheduled_at || 0);
+  const periodStart = periodStartOf(subscription);
+  // A downgrade already set on the subscription keeps the higher level until the period it was set for has ended.
+  if (pending === paidTier && pendingAt > now() && !(periodStart && periodStart >= pendingAt)) {
+    tier = String(existing?.tier) as SocietyTier;
+    scheduledTier = pending;
+    scheduledAt = pendingAt;
+  }
+  await grantMembership({
+    ...ref, tier, status: subscription.status, billingInterval: intervalFromPriceId(priceId) || String(subscription.metadata?.interval || '') || 'monthly',
+    customerId: stripeId(subscription.customer), subscriptionId, currentPeriodEnd: periodEndOf(subscription),
+    cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end || subscription.cancel_at), scheduledTier, scheduledAt
+  });
+  // Last, so a failure undoes the rest and Stripe's retry does it all again.
+  if (rival) await cancelDuplicate(held, subscriptionId);
+  return { status: subscription.status, tier };
+}
+
+/** Ends the extra subscription of a member who paid twice. Its payment is not refunded here: the owner does that in Stripe. */
+async function cancelDuplicate(subscriptionId: string, keptId: string) {
+  await cancelNow(subscriptionId, `Duplicate SIR. Society membership, replaced by ${keptId}. Its payment may need a refund.`);
+  console.warn('[society] a duplicate subscription was cancelled; its payment may need a refund in Stripe:', subscriptionId);
+}
+
+/** The one-time purchase a refunded or disputed payment was for, or null when it was for something else. */
+async function unlockCheckoutFor(event: Stripe.Event) {
+  if (event.type !== 'charge.refunded' && event.type !== 'charge.dispute.created') return null;
+  // A partial refund leaves the purchase in place.
+  if (event.type === 'charge.refunded' && !(event.data.object as Stripe.Charge).refunded) return null;
+  const payment = stripeId((event.data.object as Stripe.Charge | Stripe.Dispute).payment_intent);
+  if (!payment) return null;
+  const [session] = (await societyStripe().checkout.sessions.list({ payment_intent: payment, limit: 1 })).data;
+  return session?.metadata?.checkoutType === 'unlock' ? Number(session.metadata.societyCheckoutId || 0) || null : null;
+}
+
+/** Takes back a refunded or disputed purchase, unless the member also paid for the same item another time. */
+async function revokeUnlock(checkoutId: number, status: 'refunded' | 'disputed') {
+  const checkout = await dbGet<{ user_id: number; society_id: number; target_key: string }>("SELECT user_id,society_id,target_key FROM society_checkout_sessions WHERE id=? AND checkout_type='unlock'", [checkoutId]);
+  if (!checkout) return { status: 'ignored', reason: 'not-a-society-checkout' };
+  // Kept on the checkout, so a late notice that it was paid does not open the item again.
+  await dbRun('UPDATE society_checkout_sessions SET status=?,updated=? WHERE id=?', [status, now(), checkoutId]);
+  if (!await dbGet("SELECT 1 AS ok FROM society_checkout_sessions WHERE user_id=? AND society_id=? AND target_key=? AND checkout_type='unlock' AND status='paid' LIMIT 1", [checkout.user_id, checkout.society_id, checkout.target_key])) {
+    await dbRun('DELETE FROM society_unlocks WHERE user_id=? AND society_id=? AND target_key=?', [checkout.user_id, checkout.society_id, checkout.target_key]);
+  }
+  return { status, checkoutId };
 }
 
 export async function handleSocietyStripeWebhook(request: Request) {
@@ -345,9 +455,11 @@ export async function handleSocietyStripeWebhook(request: Request) {
   let event: Stripe.Event;
   try { event = societyStripe().webhooks.constructEvent(raw, signature, webhookSecret); }
   catch { throw new ApiError('Invalid Stripe webhook signature.', 400); }
+  const reversedCheckoutId = await unlockCheckoutFor(event);
   // Together or not at all: if the work fails, the event is not marked as handled, so Stripe's retry does it again.
   return dbTransaction(async () => {
     if (!await eventOnce(event)) return { duplicate: true, eventType: event.type };
+    if (reversedCheckoutId) return revokeUnlock(reversedCheckoutId, event.type === 'charge.refunded' ? 'refunded' : 'disputed');
     return applySocietyEvent(event);
   });
 }
@@ -356,10 +468,13 @@ async function applySocietyEvent(event: Stripe.Event) {
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const session = event.data.object as Stripe.Checkout.Session;
     const checkoutId = Number(session.metadata?.societyCheckoutId || 0);
-    const checkout = checkoutId ? await dbGet<{ id:number; user_id:number; society_id:number; checkout_type:string; target_key:string; expected_amount_cents:number; currency:string }>('SELECT * FROM society_checkout_sessions WHERE id=?', [checkoutId]) : null;
+    // Locked first, so a refund of the same purchase arriving at this moment is seen or waits.
+    if (checkoutId) await dbRun('UPDATE society_checkout_sessions SET updated=updated WHERE id=?', [checkoutId]);
+    const checkout = checkoutId ? await dbGet<{ id:number; user_id:number; society_id:number; checkout_type:string; target_key:string; expected_amount_cents:number; currency:string; status:string }>('SELECT * FROM society_checkout_sessions WHERE id=?', [checkoutId]) : null;
     if (!checkout) return { status: 'ignored', reason: 'not-a-society-checkout' };
     if (checkout.checkout_type === 'unlock') {
       if (session.payment_status !== 'paid') return { status: 'pending', checkoutId };
+      if (['refunded', 'disputed'].includes(String(checkout.status))) return { status: String(checkout.status), checkoutId };
       if (Number(session.amount_total || 0) !== Number(checkout.expected_amount_cents) || String(session.currency || '').toLowerCase() !== String(checkout.currency).toLowerCase()) {
         await dbRun('UPDATE society_checkout_sessions SET status=?,updated=? WHERE id=?', ['review', now(), checkoutId]);
         return { status: 'review', checkoutId };
@@ -370,11 +485,12 @@ async function applySocietyEvent(event: Stripe.Event) {
       return { status: 'paid', checkoutId };
     }
     if (checkout.checkout_type === 'subscription') {
-      const tier = String(session.metadata?.tier || 'socialite') as SocietyTier;
-      const interval = String(session.metadata?.interval || 'monthly');
-      await grantMembership({ userId:Number(checkout.user_id), societyId:Number(checkout.society_id), tier, status:'active', billingInterval:interval, customerId:typeof session.customer==='string'?session.customer:null, subscriptionId:typeof session.subscription==='string'?session.subscription:null, currentPeriodEnd:null });
-      await dbRun('UPDATE society_checkout_sessions SET status=?,updated=? WHERE id=?', ['paid', now(), checkoutId]);
-      return { status:'active', checkoutId };
+      const subscriptionId = stripeId(session.subscription);
+      // checkout.session.async_payment_succeeded follows once a delayed payment clears.
+      if (!subscriptionId || session.payment_status === 'unpaid') return { status: 'pending', checkoutId };
+      const result = await syncSubscription(subscriptionId, { userId: Number(checkout.user_id), societyId: Number(checkout.society_id) }, true);
+      await dbRun('UPDATE society_checkout_sessions SET status=?,updated=? WHERE id=?', [result.status === 'superseded' ? 'superseded' : 'paid', now(), checkoutId]);
+      return { ...result, checkoutId };
     }
   }
 
@@ -382,33 +498,7 @@ async function applySocietyEvent(event: Stripe.Event) {
     const subscription = event.data.object as Stripe.Subscription;
     const ref = await membershipFromSubscription(subscription);
     if (!ref) return { status: 'ignored', reason: 'not-a-society-subscription' };
-    const existing = await dbGet<DbRow>('SELECT * FROM society_memberships WHERE user_id=?', [ref.userId]);
-    // A late event about an earlier subscription must not overwrite the one the member pays for now.
-    if (existing?.stripe_subscription_id && String(existing.stripe_subscription_id) !== subscription.id && membershipKind(existing) === 'paid') {
-      return { status: 'ignored', reason: 'other-subscription' };
-    }
-    const deleted = event.type === 'customer.subscription.deleted';
-    // A paid membership that ends (cancelled, or payment retries exhausted) ends: there is no free membership.
-    const status = PAID_STATUSES.includes(subscription.status) && !deleted ? subscription.status : 'inactive';
-    const periodStart = periodStartOf(subscription);
-    let tier: SocietyTier = ref.tier;
-    let scheduledTier: SocietyTier | null = null;
-    let scheduledAt: number | null = null;
-    const pending = existing?.scheduled_tier ? String(existing.scheduled_tier) as SocietyTier : null;
-    const pendingAt = Number(existing?.scheduled_at || 0);
-    // A downgrade already set on the subscription keeps the higher level until the period it was set for has ended.
-    if (PAID_STATUSES.includes(status) && pending === ref.tier && pendingAt > now() && !(periodStart && periodStart >= pendingAt)) {
-      tier = String(existing?.tier) as SocietyTier;
-      scheduledTier = pending;
-      scheduledAt = pendingAt;
-    }
-    await grantMembership({
-      userId: ref.userId, societyId: ref.societyId, tier, status, billingInterval: ref.interval,
-      customerId: typeof subscription.customer === 'string' ? subscription.customer : null, subscriptionId: subscription.id,
-      currentPeriodEnd: periodEndOf(subscription), cancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end || subscription.cancel_at),
-      scheduledTier, scheduledAt
-    });
-    return { status, tier };
+    return syncSubscription(subscription.id, ref);
   }
 
   if (event.type === 'invoice.paid') {
@@ -432,10 +522,10 @@ async function applySocietyEvent(event: Stripe.Event) {
 
 const missingInStripe = (error: unknown) => (error as { code?: string })?.code === 'resource_missing';
 
-async function cancelNow(subscriptionId: string) {
+async function cancelNow(subscriptionId: string, comment?: string) {
   const stripe = societyStripe();
   try {
-    if ((await stripe.subscriptions.retrieve(subscriptionId)).status !== 'canceled') await stripe.subscriptions.cancel(subscriptionId);
+    if ((await stripe.subscriptions.retrieve(subscriptionId)).status !== 'canceled') await stripe.subscriptions.cancel(subscriptionId, comment ? { cancellation_details: { comment } } : {});
   } catch (error) { if (!missingInStripe(error)) throw error; }
 }
 

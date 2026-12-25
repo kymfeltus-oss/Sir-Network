@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test:live-polling": "node scripts/test-live-polling.mjs",
     "test:live-society": "node scripts/test-live-society-gate.mjs",
+    "test:society": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-society-access.mjs",
     "test:visible-people": "node scripts/test-visible-people.mjs",
     "test:live-postgres": "node scripts/test-live-postgres.mjs",
     "test:social": "node scripts/test-social-sqlite.mjs",

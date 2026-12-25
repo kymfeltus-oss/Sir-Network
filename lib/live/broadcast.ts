@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { currentUser } from "@/lib/auth";
 import { dbAll, dbGet, dbRun, ensureDatabaseSchema, type DbRow } from "@/lib/db";
-import { DIAGNOSTICS_TARGET, PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
+import { PUBLISHER_LEASE_MS } from "@/lib/live/direct-camera";
 import { expireSocietyLiveGate, resetSocietyLiveGate } from "@/lib/live/gate-reset";
+import { forgetClosedLiveSignalPeers } from "@/lib/live/signal-peers";
+import { clientTargetId, isReservedSignalId, publisherInboxes, type SignalRole } from "@/lib/live/signal-rules";
 import { ensureLiveState, configuredFeedUrls, probeHlsManifest, updateLiveState, validPlaybackUrl } from "@/lib/live/state";
 import { LIVE_STREAM_STATE_ID, type LiveStreamState, type OwnerPublisherSession, type PreflightCheck, type PublishMode } from "@/lib/live/types";
 import { createLiveSession, endActiveLiveSession, endLapsedBrowserCameraBroadcast, isActiveGuestMediaChannel, transitionLiveSession } from "@/lib/live/session";
@@ -348,32 +350,43 @@ export async function isVerifiedPublisherSession(request: Request, sessionId: st
 /* Old signals are cleared at most this often per server instance: viewers joining send many signals at once, and each
    clear reads the whole table. */
 const SIGNAL_CLEANUP_INTERVAL_MS = 30_000;
+const SIGNAL_LIFETIME_MS = 10 * 60 * 1000;
 let lastSignalCleanup = 0;
 
 export async function storeSignal(id: string, channel: string, senderId: string, targetId: string | null, payload: unknown): Promise<void> {
   const nowMs = Date.now();
   if (nowMs - lastSignalCleanup >= SIGNAL_CLEANUP_INTERVAL_MS) {
     lastSignalCleanup = nowMs;
-    await dbRun("DELETE FROM live_camera_signals WHERE created < ?", [nowMs - 10 * 60 * 1000]);
+    await dbRun("DELETE FROM live_camera_signals WHERE created < ?", [nowMs - SIGNAL_LIFETIME_MS]);
+    // A minute later than the signals, so an id is never free while a signal to it can still be read.
+    await forgetClosedLiveSignalPeers(nowMs - SIGNAL_LIFETIME_MS - 60_000);
   }
   await dbRun("INSERT INTO live_camera_signals(id,channel,sender_id,target_id,payload,created) VALUES(?,?,?,?,?,?)", [id, channel, senderId, targetId, JSON.stringify(payload), Date.now()]);
 }
 
-export async function readSignals(channel: string, after: number, targetId: string, sessionId?: string) {
-  // WebRTC diagnostics are written for server-side reading only (scripts/read-camera-diagnostics.mjs).
-  if (targetId === DIAGNOSTICS_TARGET) throw new Error("Camera signaling channel is unavailable.");
+/** `role` is the caller's verified role, and a viewer's `clientId` must already be claimed by it (signal-peers.ts). A viewer
+    gets what the publisher sent it, plus online and offline notices; only the publisher gets what viewers sent. */
+export async function readSignals(channel: string, after: number, clientId: string, role: SignalRole, sessionId?: string) {
+  // Also covers WebRTC diagnostics, which are written for server-side reading only (scripts/read-camera-diagnostics.mjs).
+  if (isReservedSignalId(clientId, role)) throw new Error("Camera signaling channel is unavailable.");
   // The same state read answers both "is this the live channel" and "is this the publisher's own session".
   const state = await cameraState();
   if (cameraChannelIn(state) !== channel) {
     const publisher = sessionId ? publisherSessionIn(state, sessionId, channel) : false;
     if (!publisher && !(await isActiveGuestMediaChannel(channel))) throw new Error("Camera signaling channel is unavailable.");
   }
-  const rows = await dbAll<DbRow>("SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id=?) ORDER BY created ASC LIMIT 500", [channel, after, targetId]);
-  return (rows ?? []).map((row) => ({
+  const addresses = role === "publisher" ? publisherInboxes(clientId) : [clientId];
+  const rows = await dbAll<DbRow>(
+    `SELECT id,sender_id,target_id,payload,created FROM live_camera_signals WHERE channel=? AND created>? AND (target_id IS NULL OR target_id IN (${addresses.map(() => "?").join(",")})) ORDER BY created ASC LIMIT 500`,
+    [channel, Math.max(after, Date.now() - SIGNAL_LIFETIME_MS), ...addresses],
+  );
+  const signals = (rows ?? []).map((row) => ({
     id: String(row.id),
     senderId: String(row.sender_id),
-    targetId: row.target_id ? String(row.target_id) : null,
+    targetId: clientTargetId(row.target_id ? String(row.target_id) : null),
     payload: typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload,
     created: Number(row.created),
   }));
+  // Rows stored by the version before this one can hold a viewer's request addressed to everyone.
+  return role === "publisher" ? signals : signals.filter((signal) => signal.targetId !== null || String(signal.payload?.type).startsWith("publisher-"));
 }

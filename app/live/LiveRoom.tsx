@@ -341,7 +341,7 @@ export default function LiveRoom({ streamerPovAllowed = false, initialLive }: { 
     return <div className={styles.liveRoom}>
       <SiteHeader session={session} returnTo="/live/stream" brandLogo={BRAND_LOGO} accountInMenu />
       <main className={styles.liveMain} id="main" tabIndex={-1} aria-labelledby="live-title">
-        <LiveOverlay feedState={feedState} stageRef={stageRef} pictureRef={pictureRef} video={video} shape={split ? "split" : orientation} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} owner={owner} checkoutReturn={checkoutReturn} />
+        <LiveOverlay feedState={feedState} stageRef={stageRef} pictureRef={pictureRef} video={video} shape={split ? "split" : orientation} creatorHandle={hostHandle} fallbackName={state?.headliner || state?.title || "SIR. NETWORK"} viewerCount={viewerCount} reconnecting={reconnecting} picture={hostPlayer ? hostHealth : null} owner={owner} checkoutReturn={checkoutReturn} />
       </main>
       <SiteNav active="live" session={session} returnTo="/live/stream" />
     </div>;

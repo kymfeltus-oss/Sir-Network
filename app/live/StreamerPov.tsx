@@ -11,6 +11,7 @@ import LiveChatOverlay, { chatNoticeClassName } from './overlay/LiveChatOverlay'
 import LiveGiftDrawer from './overlay/LiveGiftDrawer';
 import { useLiveFeed } from './overlay/useLiveFeed';
 import styles from './StreamerPov.module.css';
+import type { PlayerHealth } from './players/playerHealth';
 import frameStyles from './StreamFrame.module.css';
 import { StreamBackdrop, useStreamOrientation } from './streamStage';
 import { unlockCohostAudio } from '../../components/graphics/cohostAudio';
@@ -39,6 +40,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
+  const [picture, setPicture] = useState<PlayerHealth>('connecting');
   const turnSoundOn = () => { unlockCohostAudio(); setSoundOn(true); };
   const composerRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -66,13 +68,14 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
   const count = live ? Math.max(0, viewerCount ?? feed.viewerCount ?? 0) : 0;
   const receivedGifts = feed.totals.gifts || feed.gifts.length;
   const receivedCoins = feed.totals.coins || feed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
-  const streamConnection = !live ? 'OFFLINE' : cameraChannel ? 'CAMERA FEED CONNECTED' : playbackUrl ? 'READY · LIVE PLAYBACK' : 'WAITING FOR PLAYBACK';
+  const pictureName = picture === 'playing' ? 'VIDEO PLAYING' : picture === 'reconnecting' ? 'NO VIDEO · RECONNECTING' : 'CONNECTING TO VIDEO';
+  const streamConnection = !live ? 'OFFLINE' : cameraChannel || playbackUrl ? pictureName : 'WAITING FOR PLAYBACK';
   const streamSource = cameraChannel ? 'Browser camera' : playbackUrl ? 'HLS playback' : 'Offline';
   const notice = status || (feedError && loaded ? `Live chat is behind: ${feedError}` : '');
   const video = live && cameraChannel
-    ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onSoundOn={turnSoundOn} />
+    ? <DirectCameraViewer channel={cameraChannel} framed={false} immersive onHealthChange={setPicture} onSoundOn={turnSoundOn} />
     : live && playbackUrl
-      ? <HlsViewer url={playbackUrl} framed={false} immersive onSoundOn={turnSoundOn} />
+      ? <HlsViewer url={playbackUrl} framed={false} immersive onHealthChange={setPicture} onSoundOn={turnSoundOn} />
       : null;
 
   return <main className={styles.pov} aria-label="Streamer point of view">
@@ -86,7 +89,7 @@ export default function StreamerPov({ live, playbackUrl, cameraChannel, viewerCo
 
     <header className={styles.topBar}>
       <div className={styles.statusGroup}>
-        <span className={`${styles.liveBadge} ${live ? '' : styles.offlineBadge}`}><i />{live ? 'LIVE' : 'OFFLINE'}</span>
+        <span className={`${styles.liveBadge} ${live ? '' : styles.offlineBadge}`}><i />{!live ? 'OFFLINE' : picture === 'reconnecting' ? 'LIVE · NO VIDEO' : 'LIVE'}</span>
         <span className={styles.viewerPill}><span className={styles.viewerDot} />{count.toLocaleString()} {count === 1 ? 'viewer' : 'viewers'}</span>
         <button className={styles.supportSummary} type="button" onClick={() => setDrawerOpen((current) => !current)} aria-expanded={drawerOpen} aria-controls="streamer-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${drawerOpen ? 'Close' : 'Show'} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
       </div>

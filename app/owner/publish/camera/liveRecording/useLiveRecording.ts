@@ -32,10 +32,17 @@ export function useLiveRecording(onAir: boolean, source: StageSource, activity: 
       const live = await recorder.stop();
       if (recorderRef.current === recorder) { recorderRef.current = null; if (live) setEnded(live); }
     } catch {
-      recorderRef.current = null;
+      if (recorderRef.current === recorder) recorderRef.current = null;
       setProblem("The end of this live could not be saved. Look in the admin hub for the part that was.");
     }
   }, []);
+
+  /** The host ended the live: no gap to wait out, so a live started right after gets a recording of its own. */
+  const end = useCallback(() => {
+    window.clearTimeout(offAirTimer.current);
+    setRun(false);
+    return stop();
+  }, [stop]);
 
   // `run` is the whole live, brief gaps included; the recorder pauses in the gaps.
   useEffect(() => {
@@ -96,5 +103,5 @@ export function useLiveRecording(onAir: boolean, source: StageSource, activity: 
   }, [activity]);
 
   const dismiss = useCallback(() => setEnded(null), []);
-  return { saving, problem, ended, stop, dismiss };
+  return { saving, problem, ended, stop: end, dismiss };
 }

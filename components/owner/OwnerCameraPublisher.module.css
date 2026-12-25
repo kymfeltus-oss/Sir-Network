@@ -3,6 +3,23 @@
   display: contents;
 }
 
+/* The host's own picture and the seating guide on it. */
+.picture {
+  position: absolute;
+  inset: 0;
+}
+
+/* On air, but the picture reaches nobody. */
+.publisherRoot .noVideoBadge {
+  background: #ffc24b;
+  color: #1b1200;
+}
+
+.noVideoBadge > i {
+  background: #1b1200;
+  box-shadow: none;
+}
+
 .quickControls {
   display: flex;
   min-width: 0;
@@ -370,10 +387,25 @@
 }
 
 @media (max-width: 640px) {
-  /* Where the studio's logos end on screen: an upright picture is 16:9, centred, and they take its top 15.5%. The
-     status row stays above them; gifts, cutout and viewers go below. */
+  /* Where the studio's logos end on screen: they take the top 15.5% of an upright picture, which starts at the top of
+     the screen. Gifts, cutout and viewers go below. */
   .publisherRoot {
-    --below-logos: calc(50dvh - min(100dvh, 177.78vw) * 0.345 + 6px);
+    --below-logos: calc(max(100dvh, 177.78vw) * 0.155 + 6px);
+  }
+
+  /* An upright 9:16 picture fills the screen. With its toolbars showing, Safari leaves a page that is wider than 9:16,
+     where a picture that only fits inside has a bar at each side. What is too much goes off the bottom, never the
+     logos, or off both sides on a taller screen. */
+  .pictureUpright {
+    --picture-width: max(100vw, 56.25dvh);
+    inset: 0 auto auto calc(50% - var(--picture-width) / 2);
+    width: var(--picture-width);
+    height: max(100dvh, 177.78vw);
+  }
+
+  .pictureUpright > video,
+  .pictureUpright > canvas {
+    object-fit: cover;
   }
 
   .publisherRoot header {
@@ -418,6 +450,8 @@
     display: grid;
     justify-items: start;
     gap: 6px;
+    /* Clear of the connection box on the right. */
+    max-width: calc(100vw - 10.5rem);
   }
 
   .publisherRoot .statusBelow button {
@@ -533,7 +567,7 @@
 .feedError { width: fit-content; max-width: 100%; padding: 4px 9px; border-radius: 9px; background: #3a2a08d8; color: #ffd27a; font-size: 12px; }
 
 
-/* The virtual background stopped while its panel was closed: the real room is on camera, so say it in the open. */
+/* The virtual background stopped while its panel was closed: viewers get the placeholder, so say it in the open. */
 .backgroundNotice {
   position: absolute;
   top: 40%;
@@ -550,4 +584,12 @@
   line-height: 1.4;
   text-align: center;
   transform: translateX(-50%);
+}
+
+.publisherRoot .backgroundNotice button {
+  display: block;
+  min-height: 36px;
+  margin: 0.5rem auto 0;
+  font-weight: 700;
+  text-decoration: underline;
 }

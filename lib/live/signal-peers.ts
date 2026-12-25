@@ -1,4 +1,4 @@
-import { dbAll, dbRun } from "@/lib/db";
+import { dbAll, dbGet, dbRun } from "@/lib/db";
 import { societyLiveAccessForUser } from "@/lib/live/society-gate";
 
 /** A viewer that stops checking in is closed by the publisher within this window. */
@@ -15,37 +15,42 @@ type PeerRow = {
 };
 
 /**
- * Register the viewer id and the identity that owns it. The identity predicate on the upsert is important: a
- * different browser cannot reuse a known viewer id to replace or revoke the original viewer's row.
+ * Claims a viewer id for the identity asking, or renews its claim. False when the id belongs to someone else: the caller
+ * must then neither store nor return a signal for it. One statement, so two browsers cannot both win a new id.
+ * `identityKeys` are all the ways this request can prove who it is, the one to record first.
  */
-export async function noteLiveSignalPeer(channel: string, viewerId: string, userId: number | null, identityKey: string) {
+export async function claimLiveSignalPeer(channel: string, viewerId: string, userId: number | null, identityKeys: string[]) {
   const now = Date.now();
-  await dbRun(
+  const owned = await dbGet<{ viewer_id: string }>(
     `INSERT INTO live_signal_peers(channel,viewer_id,user_id,identity_key,last_seen,revoked_at)
      VALUES(?,?,?,?,?,NULL)
      ON CONFLICT(channel,viewer_id) DO UPDATE SET user_id=excluded.user_id,last_seen=excluded.last_seen,revoked_at=NULL
-     WHERE live_signal_peers.identity_key=excluded.identity_key`,
-    [channel, viewerId, userId, identityKey, now],
+     WHERE live_signal_peers.identity_key IN (${identityKeys.map(() => "?").join(",")})
+     RETURNING viewer_id`,
+    [channel, viewerId, userId, identityKeys[0], now, ...identityKeys],
   );
+  return Boolean(owned);
 }
 
 /** Mark only the row owned by this request's identity. A spoofed viewer id cannot revoke another identity. */
-export async function revokeLiveSignalPeer(channel: string, viewerId: string, identityKey: string) {
+export async function revokeLiveSignalPeer(channel: string, viewerId: string, identityKeys: string[]) {
   await dbRun(
-    "UPDATE live_signal_peers SET revoked_at=? WHERE channel=? AND viewer_id=? AND identity_key=?",
-    [Date.now(), channel, viewerId, identityKey],
+    `UPDATE live_signal_peers SET revoked_at=? WHERE channel=? AND viewer_id=? AND last_seen>0 AND identity_key IN (${identityKeys.map(() => "?").join(",")})`,
+    [Date.now(), channel, viewerId, ...identityKeys],
   );
 }
 
 /**
  * Reconcile every registered peer against the current server-side entitlement, then return the rows the publisher
  * should close. This query is database-backed, so a publisher request on any app instance sees the same decision.
+ * A row already returned is kept with last_seen 0, not deleted: its viewer id stays taken, so nobody else can claim it and
+ * read what was sent to it. Its own viewer can come back. forgetClosedLiveSignalPeers removes it once its signals are gone.
  */
 export async function takeRevokedLiveSignalPeers(request: Request, channel: string) {
   const now = Date.now();
   if (now - (lastEntitlementCheck.get(channel) ?? 0) >= ENTITLEMENT_RECHECK_MS) {
     lastEntitlementCheck.set(channel, now);
-    const rows = await dbAll<PeerRow>("SELECT viewer_id,user_id,identity_key,last_seen,revoked_at FROM live_signal_peers WHERE channel=?", [channel]);
+    const rows = await dbAll<PeerRow>("SELECT viewer_id,user_id,identity_key,last_seen,revoked_at FROM live_signal_peers WHERE channel=? AND last_seen>0", [channel]);
     for (const peer of rows) {
       const stale = now - Number(peer.last_seen || 0) > LIVE_SIGNAL_PEER_TTL_MS;
       const entitled = stale ? false : (await societyLiveAccessForUser(request, peer.user_id == null ? null : Number(peer.user_id))).allowed;
@@ -54,7 +59,11 @@ export async function takeRevokedLiveSignalPeers(request: Request, channel: stri
       }
     }
   }
-  const revoked = await dbAll<{ viewer_id: string }>("SELECT viewer_id FROM live_signal_peers WHERE channel=? AND revoked_at IS NOT NULL", [channel]);
-  if (revoked.length) await dbRun("DELETE FROM live_signal_peers WHERE channel=? AND revoked_at IS NOT NULL", [channel]);
+  const revoked = await dbAll<{ viewer_id: string }>("UPDATE live_signal_peers SET last_seen=0 WHERE channel=? AND revoked_at IS NOT NULL AND last_seen>0 RETURNING viewer_id", [channel]);
   return revoked.map((row) => String(row.viewer_id));
+}
+
+/** Frees the ids of viewers closed before `before`. */
+export async function forgetClosedLiveSignalPeers(before: number) {
+  await dbRun("DELETE FROM live_signal_peers WHERE revoked_at IS NOT NULL AND revoked_at<?", [before]);
 }

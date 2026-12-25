@@ -9,6 +9,7 @@ import LiveProfileCard from '../../../components/live-social/LiveProfileCard';
 import LiveShareButton from '../../../components/live-social/LiveShareButton';
 import { useLiveProfile } from '../../../components/live-social/useLiveProfile';
 import { formatCount } from '../../../lib/live/goal';
+import type { PlayerHealth } from '../players/playerHealth';
 import { LIVE_REACTION_SET, canonicalReaction, type LiveReactionKey } from '../../../lib/live/reactions';
 import GiftAnimationLayer, { type GiftAnimationHandle } from './GiftAnimationLayer';
 import LiveChatOverlay, { chatAccessoryClassName, chatNoticeClassName } from './LiveChatOverlay';
@@ -81,6 +82,8 @@ type LiveOverlayProps = {
   fallbackName: string;
   viewerCount: number | null;
   reconnecting: boolean;
+  /** Whether the video is really playing here; null while there is no player yet. */
+  picture: PlayerHealth | null;
   owner: boolean;
   /* The result of a coin checkout that returned to the stream (LiveRoom reads it from the URL). */
   checkoutReturn: CoinCheckoutReturn | null;
@@ -88,7 +91,7 @@ type LiveOverlayProps = {
 
 /* The viewer room: the video with its badges, creator pill, hearts and gift animations, then the gift goal, the chat and
    the message / like / gift bar below it, so nothing but the badges sits on the broadcast. */
-export default function LiveOverlay({ feedState, stageRef, pictureRef, video, shape, creatorHandle, fallbackName, viewerCount, reconnecting, owner, checkoutReturn }: LiveOverlayProps) {
+export default function LiveOverlay({ feedState, stageRef, pictureRef, video, shape, creatorHandle, fallbackName, viewerCount, reconnecting, picture, owner, checkoutReturn }: LiveOverlayProps) {
   const { feed, loaded, error: feedError, refresh } = feedState;
   const creatorProfile = useLiveProfile(creatorHandle);
   const [catalog, setCatalog] = useState<CatalogGift[]>([]);
@@ -381,7 +384,7 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
         {feed.live ? <GiftAnimationLayer ref={animations} shakeRef={pictureRef} gifts={feed.gifts} reactions={feed.reactions} ready={loaded} citronHearts /> : null}
         <div className={styles.tapHearts} aria-hidden="true">{tapHearts.map(heart => <span key={heart.id} style={{ left: heart.x, top: heart.y, '--tap-tilt': `${heart.tilt}deg` } as CSSProperties}><Heart className={styles.citronHeart} size={64} /></span>)}</div>
         <div className={styles.badges}>
-          <span className={styles.liveNow}>LIVE NOW</span>
+          <span className={styles.liveNow}>{picture === 'playing' ? 'LIVE NOW' : picture === 'reconnecting' ? 'RECONNECTING' : 'CONNECTING'}</span>
           <span className={styles.badge} aria-label={shownViewers == null ? 'Viewer count loading' : `${shownViewers.toLocaleString()} watching`}><Eye size={15} aria-hidden="true" />{shownViewers == null ? '…' : formatCount(shownViewers)}<em className={styles.wideOnly}>watching</em></span>
           <span className={styles.badge} aria-label={`${likes.toLocaleString()} likes`}><Heart size={14} fill="currentColor" aria-hidden="true" />{formatCount(likes)}<em>{likes === 1 ? 'like' : 'likes'}</em></span>
         </div>

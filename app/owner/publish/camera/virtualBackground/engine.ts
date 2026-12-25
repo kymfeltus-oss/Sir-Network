@@ -1,5 +1,7 @@
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
-import { VirtualBackgroundCompositor, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
+import { VirtualBackgroundCompositor, seat, type BackgroundPlacement, type MaskBox, type Side } from "./compositor";
+import { pictureSize } from "../capture";
+import { FrameClock } from "../frameClock";
 import { studioPictures, usesPicture, type VirtualBackgroundSettings } from "./settings";
 
 /* The owner camera's virtual background, entirely in this browser: MediaPipe finds the streamer in each camera frame,
@@ -20,9 +22,16 @@ const MAX_DETAILED_MS = 32;
 /** The first frames of a model include its set-up and say nothing about its speed. */
 const WARM_UP_FRAMES = 15;
 const SPEED_FRAMES = 45;
+/** On a slow device those counts take minutes, all of them without a usable picture: this much time is enough for each. */
+const SPEED_CHECK_MS = 1_500;
+/** Going live keeps even a quick device busy for a moment, so the fast model has to be too slow this many times in a row
+    before the detailed one is given up. */
+const SLOW_CHECKS = 3;
 
 const FPS = 30;
 const FRAME_MS = 1000 / FPS;
+/** Rest after each picture, as a share of its cost; the background never takes more than about 60% of the page. */
+const REST_SHARE = 0.65;
 /** The model's own input size: feeding it directly keeps the mask read-back tiny. */
 const MASK_SIZE = 256;
 const CURRENT_MASK_WEIGHT = 0.85;
@@ -39,8 +48,6 @@ const SHADOW_LIFT = 0.4;
 const SHAPE_LEVEL = 110;
 const LIGHT_CHECK_MS = 500;
 const LIGHT_SIZE = 16;
-/** The streamer's size in front of a studio: shoulders in the chair, head below the logos. Fixed, so it never zooms. */
-const SEATED_SCALE = 0.84;
 /** Upright video only: how much of the frame's height, from the bottom, the model may be shown. Less height leaves more
     of its fixed input for the width, which is what separates a raised arm from a face. Below 0.85 it starts to lose
     hands, as it has less of the body to go by. */
@@ -149,18 +156,22 @@ export class VirtualBackgroundEngine {
   private gain = 0;
   private reach = 1;
   private lowSince: number | null = null;
-  /** Frames the detailed model has done, and the time the measured ones took. */
-  private detailedFrames = 0;
-  private detailedMs = 0;
+  /** Frames the present model has done, and the time the measured ones took. */
+  private seenFrames = 0;
+  private seenSince = 0;
+  private measuredFrames = 0;
+  private measuredMs = 0;
+  private speedKnown = false;
+  /** Whether to fetch the detailed model is settled once. */
+  private detailedDecided = false;
+  private slowChecks = 0;
   private readonly loading = new AbortController();
   private lightCheckedAt = -LIGHT_CHECK_MS;
   private settings: VirtualBackgroundSettings;
   private customImage: Blob | null;
   private mirrorPreview: boolean;
   private imageKey: unknown = null;
-  private worker: Worker | null = null;
-  private timer: number | null = null;
-  private lastFrameAt = 0;
+  private clock: FrameClock | null = null;
   private lastTimestamp = 0;
   private failedFrames = 0;
   private destroyed = false;
@@ -176,7 +187,6 @@ export class VirtualBackgroundEngine {
       // The first picture is drawn before anyone gets the track, so it never opens on a black frame.
       engine.renderFrame();
       engine.start();
-      void engine.loadDetailedModel();
       return engine;
     } catch (error) {
       if (engine) engine.destroy();
@@ -217,8 +227,9 @@ export class VirtualBackgroundEngine {
     this.preview = previewContext;
     this.output = outputContext;
     // Sized before capture starts, so the track never reports a default 300 x 150 picture.
-    outputContext.canvas.width = this.video.videoWidth || 1280;
-    outputContext.canvas.height = this.video.videoHeight || 720;
+    const size = pictureSize(this.video.videoWidth || 1280, this.video.videoHeight || 720);
+    outputContext.canvas.width = size.width;
+    outputContext.canvas.height = size.height;
     const track = outputContext.canvas.captureStream(FPS).getVideoTracks()[0];
     if (!track) throw new Error("This browser cannot capture the composited picture.");
     track.contentHint = "motion";
@@ -238,10 +249,8 @@ export class VirtualBackgroundEngine {
     if (this.destroyed) return;
     this.destroyed = true;
     this.loading.abort();
-    this.worker?.terminate();
-    this.worker = null;
-    if (this.timer !== null) window.clearInterval(this.timer);
-    this.timer = null;
+    this.clock?.stop();
+    this.clock = null;
     this.compositor.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.finder.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.track.stop();
@@ -295,16 +304,42 @@ export class VirtualBackgroundEngine {
     this.finder = finder;
     // The two models draw different outlines, which must not be averaged.
     this.hasMask = false;
+    this.measureAgain();
     closeFinder(previous);
   }
 
-  /** Goes back to the fast model, once, when the detailed one cannot keep up with the video on this device. */
-  private checkSpeed(ms: number) {
-    this.detailedFrames += 1;
-    if (this.detailedFrames <= WARM_UP_FRAMES || this.detailedFrames > WARM_UP_FRAMES + SPEED_FRAMES) return;
-    this.detailedMs += ms;
-    if (this.detailedFrames < WARM_UP_FRAMES + SPEED_FRAMES || this.detailedMs / SPEED_FRAMES <= MAX_DETAILED_MS) return;
-    const average = Math.round(this.detailedMs / SPEED_FRAMES);
+  private measureAgain() {
+    this.speedKnown = false;
+    this.seenFrames = 0;
+    this.measuredFrames = 0;
+    this.measuredMs = 0;
+  }
+
+  /** Times the model at work. A device too slow for the fast model would drop the detailed one straight away, and
+      setting that up stops the page, for up to half a minute on a slow device: so there it is not even fetched. */
+  private checkSpeed(ms: number, detailed: boolean) {
+    if (this.speedKnown) return;
+    this.seenFrames += 1;
+    const now = performance.now();
+    if (this.seenFrames === 1) this.seenSince = now;
+    if (this.measuredFrames === 0 && this.seenFrames <= WARM_UP_FRAMES && (this.seenFrames === 1 || now - this.seenSince < SPEED_CHECK_MS)) return;
+    this.measuredFrames += 1;
+    this.measuredMs += ms;
+    if (this.measuredFrames < SPEED_FRAMES && this.measuredMs < SPEED_CHECK_MS) return;
+    this.speedKnown = true;
+    const average = Math.round(this.measuredMs / this.measuredFrames);
+    if (!detailed) {
+      if (this.detailedDecided) return;
+      if (average > MAX_DETAILED_MS && (this.slowChecks += 1) < SLOW_CHECKS) {
+        this.measureAgain();
+        return;
+      }
+      this.detailedDecided = true;
+      if (average <= MAX_DETAILED_MS) void this.loadDetailedModel();
+      else this.onFinder("slow", average);
+      return;
+    }
+    if (average <= MAX_DETAILED_MS) return;
     void createFinder(FAST_MODEL_URL, ["GPU", "CPU"], false).then((finder) => {
       this.useFinder(finder);
       if (!this.destroyed) this.onFinder("slow", average);
@@ -312,27 +347,11 @@ export class VirtualBackgroundEngine {
   }
 
   private start() {
-    // Page timers and animation frames stop in a background tab, and the owner runs the Control Room in another tab
-    // while live. The same worker clock as the publisher heartbeat keeps the picture moving there.
-    const tick = () => this.tick();
-    const startPageTimer = () => { if (this.timer === null && !this.destroyed) this.timer = window.setInterval(tick, FRAME_MS); };
-    try {
-      this.worker = new Worker("/publisher-heartbeat-worker.js");
-      this.worker.onmessage = tick;
-      this.worker.onerror = () => { this.worker?.terminate(); this.worker = null; startPageTimer(); };
-      this.worker.postMessage(FRAME_MS);
-    } catch {
-      this.worker = null;
-      startPageTimer();
-    }
+    this.clock = new FrameClock({ draw: () => this.tick(), frameMs: FRAME_MS, restShare: REST_SHARE });
   }
 
   private tick() {
     if (this.destroyed) return;
-    const now = performance.now();
-    // Ticks that queued up behind a slow frame are dropped instead of run back to back.
-    if (now - this.lastFrameAt < FRAME_MS * 0.6) return;
-    this.lastFrameAt = now;
     try {
       this.renderFrame();
       this.failedFrames = 0;
@@ -371,8 +390,8 @@ export class VirtualBackgroundEngine {
     // post-upscale erosion, while Studio Blur remains limited to the background layer.
     compositor.prepare(this.mask, MASK_SIZE, maskBox(this.frame.canvas, this.reach), !useImage);
     // Studio Blur shows the real room, where a smaller streamer would stand in front of their own outline.
-    const scale = useImage && settings.mode !== "custom" ? SEATED_SCALE : 1;
-    compositor.compose(pictures, { scale, left: this.left, right: this.right });
+    const place = seat(this.frame.canvas, useImage && settings.mode !== "custom");
+    compositor.compose(pictures, { ...place, left: this.left, right: this.right });
     compositor.copyTo(this.preview, 0);
     compositor.copyTo(this.output, 1);
   }
@@ -396,11 +415,14 @@ export class VirtualBackgroundEngine {
   private takeFrame() {
     const { video, frame } = this;
     const { canvas } = frame;
-    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+    const { videoWidth, videoHeight } = video;
+    const { width, height } = pictureSize(videoWidth, videoHeight);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
-    frame.drawImage(video, 0, 0, canvas.width, canvas.height);
+    // Never stretched: what does not fit the picture is left out evenly on both sides.
+    frame.drawImage(video, (videoWidth - width) / 2, (videoHeight - height) / 2, width, height, 0, 0, width, height);
   }
 
   /** The top of the head in the camera frame, 0-1, or undefined when nobody is in it. */
@@ -537,7 +559,7 @@ export class VirtualBackgroundEngine {
       this.hasMask = true;
     });
     if (!usable) throw new Error("The person mask was not usable.");
-    if (detailed) this.checkSpeed(performance.now() - startedAt);
+    this.checkSpeed(performance.now() - startedAt, detailed);
     this.keepLargestShape();
   }
 

@@ -19,6 +19,7 @@ import {
   type StoredCameraSignal,
 } from "@/lib/live/direct-camera";
 import { errorName, requestCameraStream, type FacingMode } from "@/app/owner/publish/camera/capture";
+import { hostConnection } from "@/app/owner/publish/camera/hostConnection";
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useStageRelay } from "@/app/owner/publish/camera/useStageRelay";
@@ -31,6 +32,7 @@ import LiveChatOverlay from "@/app/live/overlay/LiveChatOverlay";
 import LiveGiftDrawer from "@/app/live/overlay/LiveGiftDrawer";
 import LiveShareButton from "@/components/live-social/LiveShareButton";
 import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
+import PictureSizes from "./PictureSizes";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
 import { useGuestRoster } from "./useGuestRoster";
@@ -47,6 +49,8 @@ type OwnerCameraPublisherProps = {
   liveChannel: string;
   browserChannel: string;
   sessionId: string;
+  /** Replaces a session that has ended; the new one arrives through the props above. */
+  onRenewSession: () => Promise<void>;
 };
 
 type PublisherStatus = "idle" | "starting" | "live" | "error";
@@ -152,6 +156,7 @@ const SIGNAL_POLL_TIMEOUT_MS = 8_000;
 /** Longer than the server's own 5 s limit, so a slow database is reported as such and only a lost request ends here. */
 const SESSION_REQUEST_TIMEOUT_MS = 8_000;
 const ACTIVATION_ATTEMPTS = 2;
+const END_REQUEST_TIMEOUT_MS = 15_000;
 
 /** Tells the site this camera is publishing. A request that stalls or finds the site busy is sent once more, then reported. */
 async function requestActivation(sessionId: string, onRetry: (reason: string) => void): Promise<Response> {
@@ -190,6 +195,7 @@ export default function OwnerCameraPublisher({
   liveChannel,
   browserChannel,
   sessionId,
+  onRenewSession,
 }: OwnerCameraPublisherProps) {
   const publisherIdRef = useRef(createDirectCameraClientId("owner-publisher"));
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -203,7 +209,12 @@ export default function OwnerCameraPublisher({
   const browserChannelRef = useRef<BroadcastChannel | null>(null);
   const signalCursorRef = useRef(createSignalCursor());
   const lastPollStatusRef = useRef<number | null>(null);
+  /** The session has ended. The server never takes it back, so the next start needs a new one. */
   const sessionClearedRef = useRef(false);
+  /** What is still ending the last session on the server; a new one is refused until that is done. */
+  const endingRef = useRef<Promise<unknown>[]>([]);
+  const startOnNewSessionRef = useRef(false);
+  const siteAnsweredAtRef = useRef(0);
   const sessionActivationRef = useRef<Promise<void> | null>(null);
   const sessionActivatedRef = useRef(false);
   const unmountCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -214,7 +225,12 @@ export default function OwnerCameraPublisher({
   const [status, setStatus] = useState<PublisherStatus>("idle");
   const [message, setMessage] = useState("Ready to publish from owner camera.");
   const [viewerCount, setViewerCount] = useState(0);
+  const [renewing, setRenewing] = useState(false);
+  const [sinceSiteMs, setSinceSiteMs] = useState(0);
+  const [waitingMs, setWaitingMs] = useState(0);
   const [muted, setMuted] = useState(false);
+  /** The camera delivers an upright picture. */
+  const [upright, setUpright] = useState(false);
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -429,6 +445,7 @@ export default function OwnerCameraPublisher({
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
+        signal: AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS),
         body: JSON.stringify({ sessionId }),
       });
     } catch (error) {
@@ -677,7 +694,7 @@ export default function OwnerCameraPublisher({
     if (videoRef.current) videoRef.current.srcObject = null;
     browserChannelRef.current?.close();
     browserChannelRef.current = null;
-    void clearSessionOnServer();
+    endingRef.current.push(clearSessionOnServer());
     log("publisher-stopped");
     if (mountedRef.current) {
       setStatus("idle");
@@ -699,6 +716,7 @@ export default function OwnerCameraPublisher({
       }
       if (!publishingActiveRef.current) return;
       sessionActivatedRef.current = true;
+      siteAnsweredAtRef.current = performance.now();
       setStartedAt(Date.now());
       log("publisher-session-active");
       if (mountedRef.current) {
@@ -741,7 +759,7 @@ export default function OwnerCameraPublisher({
         body: JSON.stringify({ sessionId, action: "heartbeat" }),
       });
       if (response.status === 409 && !sessionClearedRef.current) {
-        handleSessionGone("publisher-lease-lost", "This camera session expired because the page stopped responding, so the broadcast was ended. Refresh this page to start a new camera session.");
+        handleSessionGone("publisher-lease-lost", "This camera session expired because the page stopped responding, so the broadcast was ended. Press Start camera to begin a new one.");
       }
     } catch {
       // A network blip: the next heartbeat retries well before the lease runs out.
@@ -789,7 +807,7 @@ export default function OwnerCameraPublisher({
       navigator.sendBeacon?.("/api/owner/publisher/session?action=end", JSON.stringify({ sessionId }));
     };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) handleSessionGone("publisher-page-restored", "This camera session ended when you left the page. Refresh this page to start a new camera session.");
+      if (event.persisted) handleSessionGone("publisher-page-restored", "This camera session ended when you left the page. Press Start camera to begin a new one.");
     };
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
@@ -849,11 +867,14 @@ export default function OwnerCameraPublisher({
     await Promise.race([Promise.all([localRecording.stop(), liveRecording.stop()]), new Promise((resolve) => window.setTimeout(resolve, 3_000))]);
     stopPublishing();
     try {
-      const response = await fetch("/api/owner/broadcast/end", {
+      const request = fetch("/api/owner/broadcast/end", {
         method: "POST",
         credentials: "include",
         cache: "no-store",
+        signal: AbortSignal.timeout(END_REQUEST_TIMEOUT_MS),
       });
+      endingRef.current.push(request);
+      const response = await request;
       if (!response.ok) {
         setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
         return;
@@ -893,6 +914,7 @@ export default function OwnerCameraPublisher({
           log("signal-poll-status", { status: response.status });
         }
         if (response.ok) {
+          siteAnsweredAtRef.current = performance.now();
           const data = (await response.json()) as { signals?: StoredCameraSignal[]; revokedViewerIds?: string[] };
           for (const viewerId of data.revokedViewerIds ?? []) closePeer(viewerId, "society-access-revoked");
           // Accept the whole batch first so the stale viewer-ready check compares against the newest signal.
@@ -950,7 +972,6 @@ export default function OwnerCameraPublisher({
     if (publishingActiveRef.current) return;
     setStatus("starting");
     setMessage("Requesting camera and microphone...");
-    sessionClearedRef.current = false;
     publishingActiveRef.current = true;
     facingModeRef.current = "user";
     setFacingMode("user");
@@ -983,14 +1004,17 @@ export default function OwnerCameraPublisher({
         await videoRef.current.play().catch(() => undefined);
       }
 
-      // Nothing is published until the background is up (or has failed), so viewers never see the room by accident.
+      // Nothing is published until the background is up. One that fails leaves the placeholder on air, never the room.
       setMessage("Preparing your camera…");
       await background.open();
       if (!publishingActiveRef.current || cameraRef.current !== stream) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
-      if (!streamRef.current) await publishVideoTrack(null);
+      if (!streamRef.current) {
+        if (background.isPublishing()) throw new Error("The virtual background could not be put on air.");
+        await publishVideoTrack(null);
+      }
 
       sendSignal({ type: "publisher-online", publisherId: publisherIdRef.current });
       log("publisher-online");
@@ -998,7 +1022,7 @@ export default function OwnerCameraPublisher({
         stopPublishing();
         setStatus("error");
         if (error instanceof Error && (error as Error & { reason?: string }).reason === "PUBLISHER_SESSION_NOT_ACTIVE") {
-          setMessage("This camera session expired or was replaced. Refresh the camera session and try again.");
+          setMessage("This camera session expired or was replaced. Press Start camera to begin a new one.");
           return;
         }
         setMessage(error instanceof Error ? error.message : "Publisher session could not connect.");
@@ -1022,7 +1046,40 @@ export default function OwnerCameraPublisher({
       setStatus("error");
       setMessage(captureErrorMessage(error));
     }
-  }, [activatePublisherSession, background.open, browserChannel, handleSignal, log, publishVideoTrack, sendSignal, sessionId, stopPublishing]);
+  }, [activatePublisherSession, background.isPublishing, background.open, browserChannel, handleSignal, log, publishVideoTrack, sendSignal, sessionId, stopPublishing]);
+
+  /** The Start button. After a broadcast has ended, the page first gets a new camera session, then starts with it. */
+  const startCamera = useCallback(async () => {
+    if (publishingActiveRef.current || startOnNewSessionRef.current) return;
+    if (!sessionClearedRef.current) return startPublishing();
+    startOnNewSessionRef.current = true;
+    setRenewing(true);
+    setMessage("Getting a new camera session…");
+    try {
+      await Promise.allSettled(endingRef.current.splice(0));
+      await onRenewSession();
+    } catch (error) {
+      startOnNewSessionRef.current = false;
+      if (!mountedRef.current) return;
+      setRenewing(false);
+      setStatus("error");
+      setMessage(errorName(error) === "TimeoutError" ? "The site did not answer, so the camera could not start. Check your connection and try again." : error instanceof Error ? error.message : "A new camera session could not be started. Try again.");
+    }
+  }, [onRenewSession, startPublishing]);
+
+  const startPublishingRef = useRef(startPublishing);
+  useEffect(() => { startPublishingRef.current = startPublishing; }, [startPublishing]);
+  useEffect(() => {
+    if (!startOnNewSessionRef.current) return;
+    startOnNewSessionRef.current = false;
+    // Nothing of the last session belongs to this one: another channel, other viewers, other messages.
+    sessionClearedRef.current = false;
+    publisherIdRef.current = createDirectCameraClientId("owner-publisher");
+    signalCursorRef.current = createSignalCursor();
+    lastPollStatusRef.current = null;
+    setRenewing(false);
+    void startPublishingRef.current();
+  }, [sessionId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1044,6 +1101,21 @@ export default function OwnerCameraPublisher({
   const receivedGifts = hostFeed.totals.gifts || hostFeed.gifts.length;
   const receivedCoins = hostFeed.totals.coins || hostFeed.gifts.reduce((total, gift) => total + gift.coinsTotal, 0);
   const broadcastIsLive = broadcastLive || quickLive;
+  const viewersWaiting = status === "live" && broadcastIsLive && viewerCount === 0 && (hostFeed.viewerCount ?? 0) > 0;
+  useEffect(() => {
+    if (status !== "live") return;
+    const waitingSince = performance.now();
+    const look = () => {
+      setSinceSiteMs(performance.now() - siteAnsweredAtRef.current);
+      setWaitingMs(viewersWaiting ? performance.now() - waitingSince : 0);
+    };
+    look();
+    const timer = window.setInterval(look, 1_000);
+    return () => window.clearInterval(timer);
+  }, [status, viewersWaiting]);
+  const connection = signalingActive
+    ? hostConnection({ publishing: status === "live", onAir: broadcastIsLive, sinceSiteMs, watching: hostFeed.viewerCount, receiving: viewerCount, waitingMs })
+    : null;
   useEffect(() => {
     if (!shareMessage) return;
     const timer = window.setTimeout(() => setShareMessage(""), 4000);
@@ -1080,9 +1152,11 @@ export default function OwnerCameraPublisher({
     <main className={`${streamerStyles.pov} ${publisherStyles.publisherRoot}`}>
       {quickAsking ? <QuickGoLiveDialog onConfirm={beginQuickGoLive} onCancel={closeQuickQuestion} /> : null}
       <div className="relative min-h-dvh overflow-hidden bg-black">
+        <div className={`${publisherStyles.picture} ${upright ? publisherStyles.pictureUpright : ""}`}>
         <video
           ref={videoRef}
           className="absolute inset-0 h-full w-full object-contain"
+          onResize={(event) => setUpright(event.currentTarget.videoHeight > event.currentTarget.videoWidth)}
           style={{
             filter: "saturate(1.18) contrast(1.04) brightness(1.02)",
           }}
@@ -1098,13 +1172,13 @@ export default function OwnerCameraPublisher({
           style={{ filter: "saturate(1.18) contrast(1.04) brightness(1.02)", visibility: background.state === "on" ? "visible" : "hidden" }}
           aria-hidden="true"
         />
-        <div className={streamerStyles.videoShade} aria-hidden="true" />
-
         {status === "live" && !broadcastIsLive && background.state === "on" && background.settings.guide && usesPicture(background.settings.mode) ? <AlignmentGuide upright={(videoRef.current?.videoHeight ?? 0) > (videoRef.current?.videoWidth ?? 0)} guideOffset={background.settings.guideOffset} guideScale={background.settings.guideScale} /> : null}
+        </div>
+        <div className={streamerStyles.videoShade} aria-hidden="true" />
 
         <header className={streamerStyles.topBar}>
           <div className={`${streamerStyles.statusGroup} ${publisherStyles.statusRow}`}>
-            <span className={`${streamerStyles.liveBadge} ${broadcastIsLive ? "" : streamerStyles.offlineBadge}`}><i />{broadcastIsLive ? "LIVE" : status === "live" ? "CAMERA READY" : "OFFLINE"}</span>
+            <span className={`${streamerStyles.liveBadge} ${connection?.badge === "NO VIDEO OUT" ? publisherStyles.noVideoBadge : broadcastIsLive ? "" : streamerStyles.offlineBadge}`}><i />{connection?.badge ?? (broadcastIsLive ? "LIVE" : "OFFLINE")}</span>
             {status !== "idle" ? <span className="rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs text-white/85">{formatElapsed(elapsedSeconds)}</span> : null}
             <div className={publisherStyles.quickControls} aria-label="Quick broadcast controls">
               <span className={`${publisherStyles.quickStatus} ${broadcastIsLive ? publisherStyles.quickStatusLive : publisherStyles.quickStatusOffline}`}>
@@ -1123,9 +1197,11 @@ export default function OwnerCameraPublisher({
               {quickMessage ? <span className={publisherStyles.quickMessage} role="status">{quickMessage}</span> : null}
             </div>
             <div className={publisherStyles.statusBelow}>
+            {connection ? <span className={`rounded-full bg-black/55 px-2.5 py-1 text-xs ${connection.level === "trouble" ? "text-amber-200" : "text-white/85"}`} role="status">{connection.text}</span> : null}
             {relayText || relayStopped ? <span className={`rounded-full bg-black/55 px-2.5 py-1 text-xs ${relayStopped || relayErrors ? "text-amber-200" : "text-white/85"}`} role="status">{relayText || "Not sending to other platforms"}{relayStopped ? <button className="ml-2 min-h-6 font-bold underline" type="button" onClick={() => void relay.retry()}>Try again</button> : null}</span> : null}
             <button className={streamerStyles.supportSummary} type="button" onClick={() => setGiftDrawerOpen((current) => !current)} aria-expanded={giftDrawerOpen} aria-controls="publisher-gift-drawer" aria-label={`${receivedGifts} gifts and ${receivedCoins} coins received. ${giftDrawerOpen ? "Close" : "Show"} gifts received.`}><Gift size={15} aria-hidden="true" /><span><b>CREATOR VIEW</b><strong>{receivedGifts.toLocaleString()} gifts · {receivedCoins.toLocaleString()} coins</strong></span></button>
             {background.finder ? <span className={`rounded-full bg-black/55 px-2.5 py-1 font-mono text-xs ${background.finder === "best" ? "text-emerald-300" : background.finder === "loading" ? "text-white/85" : "text-amber-200"}`} role="status">Cutout: {FINDER_TEXT[background.finder].short}</span> : null}
+            {status !== "idle" ? <PictureSizes video={videoRef} canvas={previewCanvasRef} composited={background.state === "on"} /> : null}
             </div>
           </div>
           <div className={streamerStyles.topActions}><Link href="/owner/control" target="_blank" rel="noopener" className={`${streamerStyles.exitButton} ${publisherStyles.controlRoomLink}`} aria-label="Control Room"><SlidersHorizontal size={18} aria-hidden="true" /><span>Control Room</span></Link></div>
@@ -1225,7 +1301,7 @@ export default function OwnerCameraPublisher({
             <SocietyLiveGateSelector />
           </>
         ) : background.state === "failed" && background.notice ? (
-          <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}</p>
+          <p className={publisherStyles.backgroundNotice} role="alert">{background.notice}<button type="button" onClick={background.retry}>Try again</button><button type="button" onClick={() => background.update({ mode: "off" })}>Turn it off and show my room</button></p>
         ) : null}
 
         <section className={publisherStyles.publisherBottom}>
@@ -1248,12 +1324,12 @@ export default function OwnerCameraPublisher({
               <p aria-live="polite" className={`font-body text-sm ${status === "starting" ? "text-amber-100" : "text-white/85"}`}>{message}</p>
               <button
                 type="button"
-                onClick={() => void startPublishing()}
-                disabled={status !== "idle" && status !== "error"}
-                aria-busy={status === "starting"}
+                onClick={() => void startCamera()}
+                disabled={renewing || (status !== "idle" && status !== "error")}
+                aria-busy={renewing || status === "starting"}
                 className={publisherStyles.startButton}
               >
-                {status === "starting" ? "Starting camera…" : "Start camera"}
+                {renewing || status === "starting" ? "Starting camera…" : "Start camera"}
               </button>
               {status === "starting" ? null : (
                 <p className="mt-3 font-body text-sm text-white/85">

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
+import { isUnder18, savePrivacyChoice } from '@/lib/account-privacy';
 import { dbBool, dbGet, dbRun } from '@/lib/db';
 import { ApiError, authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
 
@@ -12,17 +13,6 @@ function setupStep(value: unknown): SetupStep {
   const step = typeof value === 'string' ? value : '';
   if (!STEPS.includes(step as SetupStep)) throw new ApiError('Choose a valid profile setup step.', 400);
   return step as SetupStep;
-}
-
-function isUnder18(dateOfBirth: unknown, birthYear: unknown) {
-  if (typeof dateOfBirth === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
-    const birth = new Date(`${dateOfBirth}T00:00:00.000Z`);
-    const today = new Date();
-    let age = today.getUTCFullYear() - birth.getUTCFullYear();
-    if (today.getUTCMonth() < birth.getUTCMonth() || (today.getUTCMonth() === birth.getUTCMonth() && today.getUTCDate() < birth.getUTCDate())) age -= 1;
-    return age < 18;
-  }
-  return Number.isInteger(Number(birthYear)) && new Date().getUTCFullYear() - Number(birthYear) < 18;
 }
 
 function interestsFrom(value: unknown) {
@@ -39,7 +29,7 @@ function interestsFrom(value: unknown) {
 
 async function stateFor(user: { id: number; name: string; handle: string; bio?: string; website_url?: string; avatar_url?: string; is_private?: boolean | number; birth_year?: number | null; interests_json?: string | string[]; onboarding_completed?: boolean | number }) {
   const identity = await dbGet<any>('SELECT id,date_of_birth,onboarding_step,onboarding_completed FROM identity_users WHERE legacy_user_id=?', [user.id]);
-  const profile = identity ? await dbGet<any>('SELECT avatar_url,cover_url,bio,pronouns,website_url,is_private FROM social_profiles WHERE user_id=?', [identity.id]) : null;
+  const profile = identity ? await dbGet<any>('SELECT avatar_url,cover_url,bio,pronouns,website_url FROM social_profiles WHERE user_id=?', [identity.id]) : null;
   const interests = interestsFrom(user.interests_json);
   const minor = isUnder18(identity?.date_of_birth, user.birth_year);
   const completed = Boolean(user.onboarding_completed) || Boolean(identity?.onboarding_completed);
@@ -47,7 +37,7 @@ async function stateFor(user: { id: number; name: string; handle: string; bio?: 
     step: completed ? 'complete' : String(identity?.onboarding_step || 'profile_picture'),
     completed,
     minor,
-    user: { id: Number(user.id), name: user.name, handle: user.handle, avatar_url: String(profile?.avatar_url || user.avatar_url || ''), bio: String(profile?.bio ?? user.bio ?? ''), website_url: String(profile?.website_url ?? user.website_url ?? ''), pronouns: String(profile?.pronouns || ''), is_private: minor || Boolean(profile?.is_private ?? user.is_private), interests }
+    user: { id: Number(user.id), name: user.name, handle: user.handle, avatar_url: String(profile?.avatar_url || user.avatar_url || ''), bio: String(profile?.bio ?? user.bio ?? ''), website_url: String(profile?.website_url ?? user.website_url ?? ''), pronouns: String(profile?.pronouns || ''), is_private: minor || Boolean(user.is_private), interests }
   };
 }
 
@@ -86,8 +76,8 @@ export async function PATCH(request: Request) {
     } else if (step === 'privacy') {
       const requested = typeof data.is_private === 'boolean' ? data.is_private : Boolean(user.is_private);
       const isPrivate = minor || requested;
-      await dbRun('UPDATE users SET is_private=? WHERE id=?', [dbBool(isPrivate), user.id]);
       await updateSocialProfile(user.id, { isPrivate }, 'interests');
+      await savePrivacyChoice(Number(user.id), isPrivate);
     } else if (step === 'interests') {
       const interests = interestsFrom(data.interests);
       if (interests.length < 3) throw new ApiError('Choose at least 3 interests.', 400);

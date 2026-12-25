@@ -58,6 +58,14 @@ export async function isBlocked(viewerId: number, targetId: number) {
   return Boolean(await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [viewerId, targetId, targetId, viewerId]));
 }
 
+/** Whether this viewer may see who an account follows and who follows it: not across a block, and a private account shows only its approved followers. */
+export async function followListAccess(target: { id: number; is_private: unknown }, viewer: UserRow | null): Promise<'open' | 'private' | 'blocked'> {
+  const viewerId = Number(viewer?.id || 0);
+  if (await isBlocked(viewerId, Number(target.id))) return 'blocked';
+  if (!target.is_private || viewerId === Number(target.id)) return 'open';
+  return viewerId && await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [viewerId, target.id]) ? 'open' : 'private';
+}
+
 export async function setBlocked(user: UserRow, targetId: number, active: boolean) {
   if (!Number.isSafeInteger(targetId) || targetId < 1 || targetId === user.id) throw new ApiError('Account unavailable.', 400);
   const target = await dbGet('SELECT id FROM users WHERE id=?', [targetId]);
@@ -244,13 +252,12 @@ export async function createMedia(user: UserRow, file: File) {
   return { id, name: file.name.slice(0, 180), mime: file.type, bytes: data.length, url: `/api/social/media/${id}` };
 }
 
-/** Whether this viewer may see a post that shows the file. Public posts are open; others follow the post's own rules. */
+/** Whether this viewer may see a post that shows the file, by the post's own rules. An expired Story shows it only while it is kept in a highlight. */
 async function canSeeMedia(id: string, viewer: UserRow | null) {
+  const current = "(d.format<>'story' OR d.expires=0 OR d.expires>? OR EXISTS (SELECT 1 FROM social_highlight_items hi WHERE hi.story_id=r.id))";
   const rows = databaseMode() === 'postgres'
-    ? await dbAll<{ id: number; visibility: string }>('SELECT r.id,r.visibility FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->\'media_ids\')=\'array\' THEN r.extra->\'media_ids\' ELSE \'[]\'::jsonb END) media(value) WHERE media.value=?))', ['published', id, id])
-    : await dbAll<{ id: number; visibility: string }>('SELECT r.id,r.visibility FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,\'$.media_ids\'))=\'array\' THEN json_extract(r.extra,\'$.media_ids\') ELSE \'[]\' END) WHERE value=?))', ['published', id, id]);
-  if (rows.some(row => row.visibility === 'public')) return true;
-  if (!viewer) return false;
+    ? await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->'media_ids')='array' THEN r.extra->'media_ids' ELSE '[]'::jsonb END) media(value) WHERE media.value=?)) AND ${current}`, ['published', id, id, now()])
+    : await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,'$.media_ids'))='array' THEN json_extract(r.extra,'$.media_ids') ELSE '[]' END) WHERE value=?)) AND ${current}`, ['published', id, id, now()]);
   for (const row of rows) if (await findRecord(Number(row.id), viewer)) return true;
   return false;
 }

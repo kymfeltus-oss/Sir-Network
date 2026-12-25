@@ -312,6 +312,15 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
   return result;
 }
 
+/** Runs an owner's edit of a record. A post a moderator removed, or one kept as evidence, stays as it is, even if it is removed at the same moment. */
+export async function updateOwnedRecord(recordId: number, user: UserRow, values: { kind: string; title: string; body: string; extra: string; visibility: string; state: string }) {
+  const result = await dbRun("UPDATE records SET kind=?,title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=? AND owner=? AND state NOT IN ('hidden','archived')", [values.kind, values.title, values.body, values.extra, values.visibility, values.state, now(), recordId, user.id]) as { changes?: number | bigint; count?: number } | undefined;
+  if (Number(result?.changes ?? result?.count ?? 0)) return;
+  const record = await dbGet<{ state: string }>('SELECT state FROM records WHERE id=? AND owner=?', [recordId, user.id]);
+  if (record?.state === 'hidden') throw new ApiError('A moderator removed this, so it can no longer be edited.', 403);
+  throw new ApiError('Content unavailable.', 404);
+}
+
 // Mirrors the legacy access() rules: owners see their own records; a collab is visible only to
 // its target; everything else must be a published public kind, not blocked, and entitled if members-only.
 export async function findRecord(id: number, user: UserRow | null) {

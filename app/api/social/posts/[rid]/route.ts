@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { dbGet, dbRun } from '@/lib/db';
+import { dbGet } from '@/lib/db';
 import { handleError, readJson, safeUrl, text } from '@/lib/http';
 import { authRequired } from '@/lib/http';
-import { deleteOwnedRecord } from '@/lib/sir';
+import { deleteOwnedRecord, updateOwnedRecord } from '@/lib/sir';
 import { getPostById, validateSocialPost } from '@/lib/social';
 
 export const runtime = 'nodejs';
@@ -29,7 +29,7 @@ export async function PUT(request: Request, context: { params: Promise<{ rid: st
     const extra = { format: String(data.format || 'text'), media: safeUrl(data.media), source: safeUrl(data.source) };
     const visibility = String(data.visibility || existing.visibility), state = String(data.state || existing.state);
     validateSocialPost(extra.format, extra.media, visibility, state);
-    await dbRun('UPDATE records SET title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [title, body, JSON.stringify(extra), visibility, state, Math.floor(Date.now() / 1000), Number(rid)]);
+    await updateOwnedRecord(Number(rid), user, { kind: 'post', title, body, extra: JSON.stringify(extra), visibility, state });
     return NextResponse.json({ ok: true, id: Number(rid) });
   } catch (error) { return handleError(error); }
 }

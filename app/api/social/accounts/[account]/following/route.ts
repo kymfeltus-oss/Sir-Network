@@ -3,6 +3,7 @@ import { currentUser } from '@/lib/auth';
 import { dbAll, dbGet } from '@/lib/db';
 import { handleError, jsonError } from '@/lib/http';
 import { socialAccountPayload } from '@/lib/sir';
+import { followListAccess } from '@/lib/social';
 
 export const runtime = 'nodejs';
 
@@ -12,8 +13,12 @@ export async function GET(request: Request, context: { params: Promise<{ account
     const { account } = await context.params;
     const uid = Number(account);
     const viewer = await currentUser(request);
-    if (!Number.isInteger(uid) || uid <= 0 || !await dbGet('SELECT id FROM users WHERE id=?', [uid])) return jsonError('Account unavailable.', 404);
-    const rows = await dbAll('SELECT DISTINCT u.* FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids JOIN users u ON u.id=ids.id WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id)) ORDER BY u.handle', [uid, uid, uid, uid]);
+    const viewerId = Number(viewer?.id || 0);
+    const target = Number.isInteger(uid) && uid > 0 ? await dbGet<{ id: number; is_private: boolean }>('SELECT id,is_private FROM users WHERE id=?', [uid]) : null;
+    const access = target ? await followListAccess(target, viewer) : 'blocked';
+    if (access === 'blocked') return jsonError('Account unavailable.', 404);
+    if (access === 'private') return NextResponse.json({ items: [], next: null, private: true });
+    const rows = await dbAll('SELECT DISTINCT u.* FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids JOIN users u ON u.id=ids.id WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id)) ORDER BY u.handle', [uid, uid, viewerId, viewerId]);
     const items = [];
     for (const row of rows) items.push(await socialAccountPayload(row, viewer));
     return NextResponse.json({ items, next: null });

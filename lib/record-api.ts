@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
-import { dbInsert, dbRun, dbGet } from '@/lib/db';
+import { dbInsert, dbGet } from '@/lib/db';
 import { authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
-import { getChannelForUser } from '@/lib/sir';
+import { getChannelForUser, updateOwnedRecord } from '@/lib/sir';
 
 const KINDS = new Set(['post', 'article', 'live', 'event', 'tier', 'product', 'giving', 'contact', 'campaign', 'collab']);
 
@@ -24,7 +24,7 @@ export async function saveRecord(request: Request, recordId?: number) {
     if (recordId) {
       const existing = await dbGet<any>('SELECT * FROM records WHERE id=?', [recordId]);
       if (!existing || Number(existing.owner) !== Number(user.id)) throw new Error('Only the owner may edit.');
-      await dbRun('UPDATE records SET kind=?,title=?,body=?,extra=?,visibility=?,state=?,updated=? WHERE id=?', [kind, title, body, JSON.stringify(extra), visibility, state, time, recordId]);
+      await updateOwnedRecord(recordId, user, { kind, title, body, extra: JSON.stringify(extra), visibility, state });
       return NextResponse.json({ id: recordId, ok: true });
     }
     const id = await dbInsert('INSERT INTO records(kind,owner,channel_id,title,body,extra,visibility,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)', [kind, user.id, channel?.id || null, title, body, JSON.stringify(extra), visibility, state, time, time]);

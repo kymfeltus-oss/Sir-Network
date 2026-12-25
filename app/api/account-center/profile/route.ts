@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { accountCenterPayload } from '@/lib/account-center';
+import { checkPrivacyChoice, savePrivacyChoice } from '@/lib/account-privacy';
 import { dbBool, dbGet, dbRun, dbTransaction } from '@/lib/db';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
 import { ensureIdentityUserForLegacy } from '@/lib/session-security';
@@ -39,8 +40,9 @@ export async function PATCH(request: Request) {
     const category = data.category_label === undefined ? String(current?.category_label || '') : textField(data.category_label, 'Category', 80);
     const allowTagging = data.allow_tagging === undefined ? String(current?.allow_tagging || 'everyone') : String(data.allow_tagging);
     if (!['everyone', 'following', 'no_one'].includes(allowTagging)) throw new ApiError('Choose a valid tagging setting.', 400);
-    const isPrivate = data.is_private === undefined ? Boolean(current?.is_private ?? user.is_private) : data.is_private;
+    const isPrivate = data.is_private === undefined ? Boolean(user.is_private) : data.is_private;
     if (typeof isPrivate !== 'boolean') throw new ApiError('Privacy must be public or private.', 400);
+    await checkPrivacyChoice(user, isPrivate);
     const showActivity = data.show_activity_status === undefined ? Boolean(current?.show_activity_status ?? true) : data.show_activity_status;
     if (typeof showActivity !== 'boolean') throw new ApiError('Activity status must be true or false.', 400);
     const fullName = data.full_name === undefined ? String(user.name || '') : textField(data.full_name, 'Name', 80);
@@ -48,8 +50,9 @@ export async function PATCH(request: Request) {
     const at = Date.now();
     await dbTransaction(async () => {
       await dbRun('UPDATE identity_users SET full_name=?,updated_at=? WHERE id=?', [fullName, at, identity.id]);
-      await dbRun('UPDATE users SET name=?,bio=?,website_url=?,avatar_url=?,is_private=? WHERE id=?', [fullName, bio, websiteUrl, avatarUrl, dbBool(isPrivate), user.id]);
+      await dbRun('UPDATE users SET name=?,bio=?,website_url=?,avatar_url=? WHERE id=?', [fullName, bio, websiteUrl, avatarUrl, user.id]);
       await dbRun('INSERT INTO social_profiles(user_id,avatar_url,cover_url,bio,pronouns,website_url,category_label,is_private,allow_tagging,show_activity_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET avatar_url=excluded.avatar_url,cover_url=excluded.cover_url,bio=excluded.bio,pronouns=excluded.pronouns,website_url=excluded.website_url,category_label=excluded.category_label,is_private=excluded.is_private,allow_tagging=excluded.allow_tagging,show_activity_status=excluded.show_activity_status,updated_at=excluded.updated_at', [identity.id, avatarUrl, coverUrl, bio, pronouns || null, websiteUrl || null, category || null, dbBool(isPrivate), allowTagging, dbBool(showActivity), at]);
+      await savePrivacyChoice(Number(user.id), isPrivate);
     });
     return NextResponse.json({ ok: true, account: await accountCenterPayload({ ...user, name: fullName, bio, website_url: websiteUrl, avatar_url: avatarUrl, is_private: isPrivate }, request) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

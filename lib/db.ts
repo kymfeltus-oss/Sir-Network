@@ -463,6 +463,24 @@ CREATE TABLE IF NOT EXISTS event_countdown_config(id TEXT PRIMARY KEY,headline T
 CREATE TABLE IF NOT EXISTS owner_graphics_presets(id TEXT PRIMARY KEY,type TEXT NOT NULL,content_primary TEXT NOT NULL,content_secondary TEXT,is_active_on_stream BOOLEAN NOT NULL DEFAULT FALSE,duration_seconds INTEGER NOT NULL DEFAULT 15,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 CREATE TABLE IF NOT EXISTS owner_graphics_global_theme(id TEXT PRIMARY KEY,corner_radius_px INTEGER NOT NULL DEFAULT 8,padding_px INTEGER NOT NULL DEFAULT 24,background_opacity_percent INTEGER NOT NULL DEFAULT 80,placement_anchor TEXT NOT NULL DEFAULT 'BOTTOM_LEFT',custom_logo_url TEXT,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by TEXT);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+-- The same rule on users.is_private, which is the one every access check reads.
+CREATE OR REPLACE FUNCTION sir_users_enforce_minor_privacy() RETURNS trigger LANGUAGE plpgsql AS $sir_users_minor$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM identity_users
+    WHERE legacy_user_id = NEW.id
+      AND date_of_birth IS NOT NULL
+      AND date_of_birth > (CURRENT_DATE - INTERVAL '18 years')::date
+  ) THEN
+    NEW.is_private := TRUE;
+  END IF;
+  RETURN NEW;
+END;
+$sir_users_minor$;
+DROP TRIGGER IF EXISTS users_minor_privacy ON users;
+CREATE TRIGGER users_minor_privacy
+BEFORE UPDATE OF is_private ON users
+FOR EACH ROW EXECUTE FUNCTION sir_users_enforce_minor_privacy();
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_year INTEGER;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number TEXT;
@@ -512,6 +530,14 @@ function ensureSqliteSocialColumns() {
   ]) {
     try { database.exec(statement); } catch { /* Column already exists. */ }
   }
+  // The same rule as for social_profiles, on the column that access checks read. Here because older files gain it above.
+  database.exec(`CREATE TRIGGER IF NOT EXISTS users_minor_privacy_update
+AFTER UPDATE OF is_private ON users
+WHEN NEW.is_private = 0
+  AND EXISTS (SELECT 1 FROM identity_users WHERE legacy_user_id = NEW.id AND date_of_birth IS NOT NULL AND date(date_of_birth) > date('now','-18 years'))
+BEGIN
+  UPDATE users SET is_private = 1 WHERE id = NEW.id;
+END`);
   // Official and automated community accounts: is_automated marks them, badge_label is what visitors see.
   const userColumns = new Set((database.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(column => column.name));
   if (!userColumns.has('is_automated')) database.exec('ALTER TABLE users ADD COLUMN is_automated INTEGER NOT NULL DEFAULT 0');

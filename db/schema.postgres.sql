@@ -175,6 +175,24 @@ CREATE TABLE IF NOT EXISTS direct_messages(id BIGSERIAL PRIMARY KEY,sender BIGIN
 CREATE TABLE IF NOT EXISTS message_reports(id BIGSERIAL PRIMARY KEY,message_id BIGINT NOT NULL REFERENCES direct_messages(id),reporter BIGINT NOT NULL REFERENCES users(id),reason TEXT NOT NULL,created BIGINT NOT NULL,status TEXT NOT NULL DEFAULT 'open',UNIQUE(message_id,reporter));
 CREATE TABLE IF NOT EXISTS social_follow_requests(id BIGSERIAL PRIMARY KEY,requester BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,target BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,created BIGINT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',UNIQUE(requester,target));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+-- The same rule on users.is_private, which is the one every access check reads.
+CREATE OR REPLACE FUNCTION sir_users_enforce_minor_privacy() RETURNS trigger LANGUAGE plpgsql AS $sir_users_minor$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM identity_users
+    WHERE legacy_user_id = NEW.id
+      AND date_of_birth IS NOT NULL
+      AND date_of_birth > (CURRENT_DATE - INTERVAL '18 years')::date
+  ) THEN
+    NEW.is_private := TRUE;
+  END IF;
+  RETURN NEW;
+END;
+$sir_users_minor$;
+DROP TRIGGER IF EXISTS users_minor_privacy ON users;
+CREATE TRIGGER users_minor_privacy
+BEFORE UPDATE OF is_private ON users
+FOR EACH ROW EXECUTE FUNCTION sir_users_enforce_minor_privacy();
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at BIGINT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_phone_number_unique ON users(phone_number) WHERE phone_number IS NOT NULL;

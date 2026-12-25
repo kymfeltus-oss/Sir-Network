@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
-import { databaseMode, dbGet, dbRun } from '@/lib/db';
+import { checkPrivacyChoice, savePrivacyChoice } from '@/lib/account-privacy';
+import { dbGet, dbRun, dbTransaction } from '@/lib/db';
 import { authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -24,7 +25,11 @@ export async function PUT(request: Request) {
     const website = safeUrl(text(data.website, 'website', 500, false));
     const avatar = typeof data.avatar === 'string' ? data.avatar.trim().slice(0, 500) : user.avatar_url || '';
     const isPrivate = typeof data.private === 'boolean' ? data.private : Boolean(user.is_private);
-    await dbRun('UPDATE users SET name=?,bio=?,website_url=?,avatar_url=?,is_private=? WHERE id=?', [name, bio, website, avatar, databaseMode() === 'postgres' ? isPrivate : Number(isPrivate), user.id]);
+    await checkPrivacyChoice(user, isPrivate);
+    await dbTransaction(async () => {
+      await dbRun('UPDATE users SET name=?,bio=?,website_url=?,avatar_url=? WHERE id=?', [name, bio, website, avatar, user.id]);
+      await savePrivacyChoice(Number(user.id), isPrivate);
+    });
     return NextResponse.json({ ok: true });
   } catch (error) { return handleError(error); }
 }

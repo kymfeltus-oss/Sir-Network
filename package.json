@@ -13,6 +13,7 @@
     "test:live-postgres": "node scripts/test-live-postgres.mjs",
     "test:social": "node scripts/test-social-sqlite.mjs",
     "test:social-postgres": "node scripts/test-social-postgres.mjs",
+    "test:social-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-social-privacy.mjs",
     "test:sprint2": "node scripts/test-sprint2.mjs",
     "test:prelaunch": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-prelaunch-defects.mjs",
     "test:camera": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-camera-safeguards.mjs",

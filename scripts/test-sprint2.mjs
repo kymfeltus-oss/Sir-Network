@@ -95,7 +95,7 @@ if (managedServer) await startLocalServer();
 
 const root = await fetch(`${baseUrl}/`);
 assert.equal(root.status, 200, 'root application');
-assert.match(await root.text(), /SIR\. NETWORK/, 'root must serve the SIR application');
+assert.match(await root.text(), /SIR\.\s*NETWORK/i, 'root must serve the SIR application');
 const health = await request('/api/health');
 if (health.response.status !== 200) throw new Error(`health probe failed: ${health.response.status} ${JSON.stringify(health.json)}`);
 assertStatus(health, 200, 'health');

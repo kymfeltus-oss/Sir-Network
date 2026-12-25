@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from '@/lib/db';
+import { dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, hasConfiguredProductionDatabase, type DbRow } from '@/lib/db';
 import { now, type UserRow } from '@/lib/auth';
 import { ApiError } from '@/lib/http';
 import {
@@ -9,11 +9,12 @@ import {
   SHARED_ACCOUNT_MESSAGE,
   SHARED_BYPASS_EMAIL,
   WALLET_ON_HOLD_MESSAGE,
-  coinPurchasesEnabled,
-  coinSalesSetup,
+  coinSalesSetupHere,
   coinTestMode,
+  isProductionDatabase,
   isProductionDeployment,
   isSharedBypassAccount,
+  markProductionDatabase,
   stripeKeyMode,
   stripeKeyUsableHere,
   stripeSecretKey
@@ -45,6 +46,7 @@ type CoinPurchaseRow = DbRow & {
   created: number;
   fulfilled_at: number | null;
   reversed_coins: number | null;
+  livemode?: boolean | number | null;
 };
 
 const DEFAULT_BUNDLES = [
@@ -136,7 +138,7 @@ export async function walletForUser(user: UserRow) {
   const frozen = Boolean(wallet?.frozen);
   const sharedAccount = isSharedBypassAccount(user);
   const localTestAccount = sharedAccount && coinTestMode() && !isProductionDeployment();
-  const setup = coinSalesSetup();
+  const setup = await coinSalesSetupHere();
   return {
     balance: Number(wallet?.balance || 0),
     frozen,
@@ -144,7 +146,7 @@ export async function walletForUser(user: UserRow) {
     lifetimeSpent: Number(wallet?.lifetime_spent || 0),
     ledger: ledger.map(row => ({ ...row, id: Number(row.id), delta: Number(row.delta), balanceAfter: Number(row.balance_after), created: seconds(Number(row.created)) })),
     purchasesEnabled: setup.enabled,
-    testMode: coinTestMode(),
+    testMode: setup.enabled && setup.mode === 'test',
     canPurchase: (!sharedAccount || localTestAccount) && !frozen,
     purchaseMessage: sharedAccount && !localTestAccount ? SHARED_ACCOUNT_MESSAGE : frozen ? WALLET_ON_HOLD_MESSAGE : '',
     // Only staff see what is missing (never a key's value), so the owner can finish the setup from the wallet page.
@@ -184,7 +186,7 @@ function requireRealPurchaser(user: UserRow) {
 
 export async function createCoinCheckout(user: UserRow, request: Request, bundleId: string, broadcastId: number | null = null, returnTo: CoinCheckoutReturnPath = '/wallet') {
   requireRealPurchaser(user);
-  if (!coinPurchasesEnabled()) throw new ApiError(COINS_CLOSED_MESSAGE, 503);
+  if (!(await coinSalesSetupHere()).enabled) throw new ApiError(COINS_CLOSED_MESSAGE, 503);
   await ensureCoinBundles();
   await ensureWallet(Number(user.id));
   const wallet = await dbGet<{ frozen: boolean | number }>('SELECT frozen FROM coin_wallets WHERE user_id=?', [user.id]);
@@ -227,6 +229,7 @@ export async function createCoinCheckout(user: UserRow, request: Request, bundle
     }, { idempotencyKey: `coin-checkout:${purchaseId}` });
     if (!session.url) throw new Error('Stripe did not return a checkout URL.');
     await dbRun('UPDATE coin_purchases SET provider_session_id=?,status_detail=? WHERE id=?', [session.id, 'Checkout session created.', purchaseId]);
+    await recordLivemode(purchaseId, session.livemode);
     return { purchaseId, sessionId: session.id, url: session.url, bundle: bundleOutput(bundle) };
   } catch (error) {
     await dbRun('UPDATE coin_purchases SET status=?,status_detail=? WHERE id=? AND status=?', ['review', 'Checkout session could not be created.', purchaseId, 'pending']).catch(() => undefined);
@@ -244,6 +247,66 @@ function sessionPurchaseId(session: Stripe.Checkout.Session) {
 function paymentIntentId(value: string | { id: string } | null | undefined) {
   if (!value) return null;
   return typeof value === 'string' ? value : value.id;
+}
+
+/** Keeps Stripe's live/test mark. A database still waiting for the column keeps working without it. */
+async function recordLivemode(purchaseId: number, livemode: boolean) {
+  const row = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE id=?', [purchaseId]);
+  if (row && 'livemode' in row && row.livemode == null) await dbRun('UPDATE coin_purchases SET livemode=? WHERE id=?', [dbBool(livemode), purchaseId]);
+}
+
+/** Row locks: SQLite runs one transaction at a time, PostgreSQL has to be asked. */
+const forUpdate = () => hasConfiguredProductionDatabase() ? ' FOR UPDATE' : '';
+
+/**
+ * One payment is handled at a time, so a refund and the credit it belongs to can never miss each other. It locks the
+ * payment, not a row, because a dispute can arrive before the purchase knows its payment. Always the first lock taken.
+ */
+async function lockPayment(paymentIntent: string | null) {
+  if (paymentIntent && hasConfiguredProductionDatabase()) await dbRun('SELECT pg_advisory_xact_lock(hashtext(?))', [`sir.coins.payment.${paymentIntent}`]);
+}
+
+type Reversal = { reason: 'refund' | 'chargeback'; full: boolean };
+
+/* A refund or dispute that no purchase could be found for yet is kept next to the webhook events, under its payment. */
+const reversalKey = (paymentIntent: string) => `reversed-payment:${paymentIntent}`;
+
+async function keepUnmatchedReversal(paymentIntent: string, { reason, full }: Reversal) {
+  const type = reason === 'chargeback' ? 'chargeback' : full ? 'refund' : 'partial-refund';
+  await dbRun("INSERT INTO payment_webhook_events(id,provider,type,received) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET type=CASE WHEN payment_webhook_events.type='chargeback' THEN payment_webhook_events.type ELSE excluded.type END", [reversalKey(paymentIntent), 'stripe', type, now()]);
+}
+
+async function keptReversal(paymentIntent: string | null): Promise<Reversal | null> {
+  const row = paymentIntent ? await dbGet<{ type: string }>('SELECT type FROM payment_webhook_events WHERE id=?', [reversalKey(paymentIntent)]) : null;
+  return row ? { reason: row.type === 'chargeback' ? 'chargeback' : 'refund', full: row.type !== 'partial-refund' } : null;
+}
+
+/**
+ * Asks Stripe whether a paid checkout was refunded or disputed since: the checkout itself keeps saying "paid". If Stripe
+ * can't say (it is unreachable, or a restricted key may not read payments) the buyer still gets their coins, and the
+ * refund's own webhook takes them back.
+ */
+async function reversalAtStripe(paymentIntent: string | null): Promise<Reversal | null> {
+  if (!paymentIntent || !stripeKeyUsableHere()) return null;
+  try {
+    const payment = await getStripe().paymentIntents.retrieve(paymentIntent, { expand: ['latest_charge'] }, { timeout: 5000, maxNetworkRetries: 0 });
+    const charge = payment.latest_charge;
+    if (!charge || typeof charge === 'string') return null;
+    if (charge.disputed) return { reason: 'chargeback', full: true };
+    return Number(charge.amount_refunded) > 0 ? { reason: 'refund', full: charge.refunded } : null;
+  } catch (error) {
+    console.warn('[coins] Stripe could not confirm that a payment was not refunded:', (error as { code?: string }).code || 'unknown');
+    return null;
+  }
+}
+
+/** Closes a purchase whose money already went back before its coins were added. No coins are credited for it. */
+async function closeReversedPurchase(purchase: CoinPurchaseRow, paymentIntent: string | null, { reason, full }: Reversal) {
+  const status = reason === 'chargeback' ? 'disputed' : full ? 'refunded' : 'review';
+  const what = reason === 'chargeback' ? 'Chargeback opened' : full ? 'Refunded in full' : 'Partly refunded';
+  await dbRun('UPDATE coin_purchases SET status=?,status_detail=?,provider_payment_intent=COALESCE(provider_payment_intent,?),reversed_coins=? WHERE id=?',
+    [status, `${what} before any coins were added, so none were credited.`, paymentIntent, full ? Number(purchase.coins) : Number(purchase.reversed_coins || 0), purchase.id]);
+  return status;
 }
 
 async function readWalletBalance(userId: number) {
@@ -265,13 +328,18 @@ async function firstDelivery(event: Stripe.Event | null) {
 export async function fulfillCoinCheckout(session: Stripe.Checkout.Session, event: Stripe.Event | null = null) {
   await ensureDatabaseSchema();
   const purchaseId = sessionPurchaseId(session);
+  if (!session.livemode && (isProductionDeployment() || await isProductionDatabase())) throw new ApiError('A Stripe test payment cannot add coins to the production database.', 403);
+  const paymentIntent = paymentIntentId(session.payment_intent);
+  const waiting = session.payment_status === 'paid' && await dbGet("SELECT id FROM coin_purchases WHERE id=? AND status IN ('pending','expired','failed')", [purchaseId]);
+  const atStripe = waiting ? await reversalAtStripe(paymentIntent) : null;
   return dbTransaction(async () => {
+    await lockPayment(paymentIntent);
     if (!await firstDelivery(event)) {
       const existing = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE id=?', [purchaseId]);
       return { status: existing?.status || 'processed', balance: existing ? await readWalletBalance(Number(existing.user_id)) : 0, purchaseId, duplicate: true };
     }
 
-    const purchase = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE id=?', [purchaseId]);
+    const purchase = await dbGet<CoinPurchaseRow>(`SELECT * FROM coin_purchases WHERE id=?${forUpdate()}`, [purchaseId]);
     if (!purchase) throw new ApiError('Coin purchase not found.', 404);
     if (purchase.status === 'paid') return { status: 'paid', balance: await readWalletBalance(Number(purchase.user_id)), purchaseId };
     if (session.payment_status !== 'paid') return { status: purchase.status, balance: await readWalletBalance(Number(purchase.user_id)), purchaseId };
@@ -284,6 +352,10 @@ export async function fulfillCoinCheckout(session: Stripe.Checkout.Session, even
     }
     if (!['pending', 'expired', 'failed'].includes(String(purchase.status))) return { status: purchase.status, balance: await readWalletBalance(Number(purchase.user_id)), purchaseId };
 
+    const reversal = await keptReversal(paymentIntent) || atStripe;
+    if (reversal) return { status: await closeReversedPurchase(purchase, paymentIntent, reversal), balance: await readWalletBalance(Number(purchase.user_id)), purchaseId };
+
+    await recordLivemode(purchaseId, session.livemode);
     const updated = await dbGet<CoinPurchaseRow>(
       'UPDATE coin_purchases SET status=?,status_detail=?,provider_payment_intent=?,fulfilled_at=? WHERE id=? AND status IN (\'pending\',\'expired\',\'failed\') RETURNING *',
       ['paid', 'Coins credited.', paymentIntentId(session.payment_intent), now(), purchaseId]
@@ -320,58 +392,132 @@ export async function expireCoinCheckout(session: Stripe.Checkout.Session, event
 /**
  * Takes coins back from a refunded or charged-back purchase. `target` is the total coins that should now be gone for
  * this purchase (all of them, or the refunded share); only the part not taken back before is removed, so repeated and
- * partial refunds never take twice. Coins the buyer already spent cannot be taken back: the wallet is put on hold and
- * the purchase shows in the owner's review list.
+ * partial refunds never take twice. Coins the buyer already spent cannot be taken back from the wallet: it is put on
+ * hold and the purchase shows in the owner's review list. After a chargeback the gifts they paid for are reversed too.
  */
-async function reverseCoinPurchase(paymentIntent: string | null, event: Stripe.Event, reason: 'refund' | 'chargeback', targetFor: (purchase: CoinPurchaseRow) => number) {
+async function reverseCoinPurchase(paymentIntent: string | null, event: Stripe.Event, reason: 'refund' | 'chargeback', full: boolean, targetFor: (purchase: CoinPurchaseRow) => number, charge: Stripe.Charge | null = null) {
   await ensureDatabaseSchema();
   if (!paymentIntent) return { status: 'ignored', reason: 'no payment intent' };
   return dbTransaction(async () => {
-    const purchase = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE provider_payment_intent=?', [paymentIntent]);
-    // Not a coin purchase (another Stripe product on the same account), or one this site never credited.
-    if (!purchase) return { status: 'ignored', reason: 'not a coin purchase' };
+    await lockPayment(paymentIntent);
+    const purchase = await dbGet<CoinPurchaseRow>(`SELECT * FROM coin_purchases WHERE provider_payment_intent=?${forUpdate()}`, [paymentIntent])
+      || await purchaseNamedByCharge(charge);
+    if (!purchase) {
+      // Another Stripe product on the same account, or a coin purchase whose payment has not been reported yet. Kept, so
+      // that if the payment turns up later no coins are added for it (fulfillCoinCheckout).
+      await keepUnmatchedReversal(paymentIntent, { reason, full });
+      return { status: 'ignored', reason: 'not a known coin purchase' };
+    }
     if (!await firstDelivery(event)) return { status: 'processed', purchaseId: Number(purchase.id), duplicate: true };
+    if (['pending', 'expired', 'failed'].includes(String(purchase.status))) {
+      return { status: await closeReversedPurchase(purchase, paymentIntent, { reason, full }), purchaseId: Number(purchase.id), removed: 0, shortfall: 0, frozen: false };
+    }
 
     const coins = Number(purchase.coins);
     const target = Math.max(0, Math.min(coins, Math.floor(targetFor(purchase))));
     const before = Number(purchase.reversed_coins || 0);
-    const owed = CREDITED_STATUSES.includes(String(purchase.status)) ? Math.max(0, target - before) : 0;
+    const credited = CREDITED_STATUSES.includes(String(purchase.status)) && purchase.fulfilled_at != null;
+    const owed = credited ? Math.max(0, target - before) : 0;
     const userId = Number(purchase.user_id);
-    let removed = 0;
-    let balance = await readWalletBalance(userId);
+    await ensureWallet(userId);
+    // Held until the end, so a gift being sent at this moment is either finished and counted below, or waits.
+    const wallet = await dbGet<{ balance: number }>(`SELECT balance FROM coin_wallets WHERE user_id=?${forUpdate()}`, [userId]);
+    // Take what is left in the wallet, never below zero.
+    const removed = Math.min(Number(wallet?.balance || 0), owed);
     if (owed > 0) {
-      // Take what is left in the wallet, never below zero; retried if a gift changes the balance at the same moment.
-      for (let attempt = 0; attempt < 5 && removed === 0; attempt += 1) {
-        const current = await readWalletBalance(userId);
-        const take = Math.min(current, owed);
-        if (take === 0) break;
-        const updated = await dbGet<{ balance: number }>('UPDATE coin_wallets SET balance=balance-?,updated=? WHERE user_id=? AND balance>=? RETURNING balance', [take, now(), userId, take]);
-        if (updated) { removed = take; balance = Number(updated.balance); }
-      }
-      await dbRun('UPDATE coin_wallets SET lifetime_purchased=CASE WHEN lifetime_purchased>=? THEN lifetime_purchased-? ELSE 0 END,updated=? WHERE user_id=?', [owed, owed, now(), userId]);
-      if (removed > 0) {
-        await dbRun(
-          'INSERT INTO coin_ledger(user_id,account,delta,balance_after,kind,idempotency_key,purchase_id,memo,created) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(idempotency_key) DO NOTHING',
-          [userId, 'wallet', -removed, balance, 'refund_reversal', `purchase:${purchase.id}:reversal:${target}`, purchase.id, reason === 'refund' ? 'Coins removed after a refund' : 'Coins removed after a chargeback', now()]
-        );
-      }
+      await dbRun('UPDATE coin_wallets SET balance=balance-?,lifetime_purchased=CASE WHEN lifetime_purchased>=? THEN lifetime_purchased-? ELSE 0 END,updated=? WHERE user_id=?', [removed, owed, owed, now(), userId]);
+    }
+    if (removed > 0) {
+      await dbRun(
+        'INSERT INTO coin_ledger(user_id,account,delta,balance_after,kind,idempotency_key,purchase_id,memo,created) VALUES(?,?,?,?,?,?,?,?,?)',
+        [userId, 'wallet', -removed, Number(wallet?.balance || 0) - removed, 'refund_reversal', `purchase:${purchase.id}:reversal:${target}`, purchase.id, reason === 'refund' ? 'Coins removed after a refund' : 'Coins removed after a chargeback', now()]
+      );
     }
     const shortfall = owed - removed;
     if (shortfall > 0) await dbRun('UPDATE coin_wallets SET frozen=?,updated=? WHERE user_id=?', [dbBool(true), now(), userId]);
+    const fromGifts = reason === 'chargeback' && credited ? await reverseGiftEarnings(purchase, target) : 0;
 
     const fullyRefunded = target >= coins;
     const status = reason === 'chargeback' ? 'disputed' : fullyRefunded ? 'refunded' : String(purchase.status);
     const what = reason === 'chargeback' ? 'Chargeback opened' : fullyRefunded ? 'Refunded in full' : 'Partly refunded';
-    const detail = !CREDITED_STATUSES.includes(String(purchase.status))
+    const detail = !credited
       ? `${what}. No coins had been credited for this purchase.`
       : owed === 0
         ? `${what}. The coins for it had already been removed.`
         : shortfall > 0
           ? `${what}. ${removed.toLocaleString()} coins removed; ${shortfall.toLocaleString()} had already been spent, so the wallet is on hold for review.`
           : `${what}. ${removed.toLocaleString()} coins removed from the wallet.`;
-    await dbRun('UPDATE coin_purchases SET status=?,status_detail=?,reversed_coins=? WHERE id=?', [status, detail, Math.max(before, target), purchase.id]);
-    return { status, purchaseId: Number(purchase.id), removed, shortfall, frozen: shortfall > 0 };
+    const gifts = fromGifts > 0 ? ` ${fromGifts.toLocaleString()} coins of gift earnings were taken back.` : '';
+    await dbRun('UPDATE coin_purchases SET status=?,status_detail=?,reversed_coins=? WHERE id=?', [status, detail + gifts, Math.max(before, target), purchase.id]);
+    return { status, purchaseId: Number(purchase.id), removed, shortfall, frozen: shortfall > 0, fromGifts };
   });
+}
+
+/**
+ * The purchase a refunded charge names, for a refund that comes before the payment was reported. Every coin payment
+ * carries these ids, but other products share the Stripe account, so buyer, bundle and price must all agree.
+ */
+async function purchaseNamedByCharge(charge: Stripe.Charge | null) {
+  const { purchaseId, userId, bundleId } = charge?.metadata ?? {};
+  if (!charge || !/^\d{1,15}$/.test(String(purchaseId || ''))) return null;
+  const purchase = await dbGet<CoinPurchaseRow>(`SELECT * FROM coin_purchases WHERE id=? AND provider_payment_intent IS NULL${forUpdate()}`, [Number(purchaseId)]);
+  const matches = purchase
+    && String(purchase.user_id) === userId
+    && String(purchase.bundle_id) === bundleId
+    && Number(purchase.price_cents) === Number(charge.amount)
+    && String(purchase.currency).toLowerCase() === String(charge.currency).toLowerCase();
+  return matches ? purchase : null;
+}
+
+/**
+ * After a chargeback, takes back what the buyer's gifts earned with coins that are no longer paid for: the part of the
+ * purchase that was not still in the wallet. Coins are not numbered, so it goes through the gifts sent since the
+ * purchase, newest first. The host and the platform each give back their own share; the ledger records every step, and
+ * is what keeps one gift from being reversed twice. The gifts themselves stay in the show's history.
+ */
+async function reverseGiftEarnings(purchase: CoinPurchaseRow, target: number) {
+  const recovered = await dbGet<{ coins: number | string }>("SELECT COALESCE(SUM(-delta),0) AS coins FROM coin_ledger WHERE purchase_id=? AND kind IN ('refund_reversal','gift_reversal')", [purchase.id]);
+  let left = target - Number(recovered?.coins || 0);
+  if (left <= 0) return 0;
+  const gifts = await dbAll<{ id: number; broadcast_id: number; recipient_user_id: number | null; gift_name: string; coins_total: number; creator_coins: number; taken: number | string; creator_taken: number | string }>(
+    `SELECT g.id,g.broadcast_id,g.recipient_user_id,g.gift_name,g.coins_total,g.creator_coins,
+            COALESCE((SELECT SUM(-l.delta) FROM coin_ledger l WHERE l.gift_event_id=g.id AND l.kind='gift_reversal'),0) AS taken,
+            COALESCE((SELECT SUM(-l.delta) FROM coin_ledger l WHERE l.gift_event_id=g.id AND l.kind='gift_reversal' AND l.account='creator'),0) AS creator_taken
+       FROM live_gift_events g WHERE g.sender_user_id=? AND g.created>=? ORDER BY g.id DESC`,
+    [purchase.user_id, Number(purchase.fulfilled_at) * 1000]
+  );
+  const parts: { gift: (typeof gifts)[number]; host: number; platform: number }[] = [];
+  for (const gift of gifts) {
+    if (left <= 0) break;
+    const taken = Number(gift.taken);
+    const take = Math.min(left, Number(gift.coins_total) - taken);
+    if (take <= 0) continue;
+    const host = gift.recipient_user_id == null ? 0 : Math.max(0, Math.floor(Number(gift.creator_coins) * (taken + take) / Number(gift.coins_total)) - Number(gift.creator_taken));
+    parts.push({ gift, host, platform: take - host });
+    left -= take;
+  }
+
+  const entry = 'INSERT INTO coin_ledger(user_id,account,delta,balance_after,kind,idempotency_key,purchase_id,gift_event_id,broadcast_id,memo,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)';
+  let total = 0;
+  // Hosts in id order and the platform last, the order gifts use, so two transactions never wait for each other.
+  for (const { gift, host } of [...parts].sort((a, b) => Number(a.gift.recipient_user_id) - Number(b.gift.recipient_user_id))) {
+    if (host <= 0) continue;
+    const balance = await dbGet<{ earned_coins: number }>(`SELECT earned_coins FROM creator_balances WHERE user_id=?${forUpdate()}`, [gift.recipient_user_id]);
+    const earned = Number(balance?.earned_coins || 0);
+    const amount = Math.min(host, earned);
+    if (amount <= 0) continue;
+    await dbRun('UPDATE creator_balances SET earned_coins=earned_coins-?,lifetime_earned=CASE WHEN lifetime_earned>=? THEN lifetime_earned-? ELSE 0 END,updated=? WHERE user_id=?', [amount, amount, amount, now(), gift.recipient_user_id]);
+    await dbRun(entry, [gift.recipient_user_id, 'creator', -amount, earned - amount, 'gift_reversal', `purchase:${purchase.id}:gift:${gift.id}:creator:${Number(gift.creator_taken)}`, purchase.id, gift.id, gift.broadcast_id, `${gift.gift_name} gift reversed after a chargeback`, now()]);
+    total += amount;
+  }
+  for (const { gift, platform } of parts) {
+    if (platform <= 0) continue;
+    const balance = await dbGet<{ earned_coins: number }>("UPDATE coin_platform SET earned_coins=earned_coins-?,updated=? WHERE id='main' RETURNING earned_coins", [platform, now()]);
+    if (!balance) continue;
+    await dbRun(entry, [null, 'platform', -platform, Number(balance.earned_coins), 'gift_reversal', `purchase:${purchase.id}:gift:${gift.id}:platform:${Number(gift.taken) - Number(gift.creator_taken)}`, purchase.id, gift.id, gift.broadcast_id, `${gift.gift_name} platform share reversed after a chargeback`, now()]);
+    total += platform;
+  }
+  return total;
 }
 
 /** A chargeback was decided. Coins are not restored automatically: the owner decides in the review list. */
@@ -380,11 +526,12 @@ async function closeChargeback(dispute: Stripe.Dispute, event: Stripe.Event) {
   const paymentIntent = paymentIntentId(dispute.payment_intent);
   if (!paymentIntent) return { status: 'ignored', reason: 'no payment intent' };
   return dbTransaction(async () => {
-    const purchase = await dbGet<CoinPurchaseRow>('SELECT * FROM coin_purchases WHERE provider_payment_intent=?', [paymentIntent]);
+    await lockPayment(paymentIntent);
+    const purchase = await dbGet<CoinPurchaseRow>(`SELECT * FROM coin_purchases WHERE provider_payment_intent=?${forUpdate()}`, [paymentIntent]);
     if (!purchase) return { status: 'ignored', reason: 'not a coin purchase' };
     if (!await firstDelivery(event)) return { status: 'processed', purchaseId: Number(purchase.id), duplicate: true };
     const outcome = dispute.status === 'won' ? 'Chargeback closed in your favour' : dispute.status === 'lost' ? 'Chargeback lost' : `Chargeback closed (${dispute.status})`;
-    await dbRun('UPDATE coin_purchases SET status_detail=? WHERE id=?', [`${outcome}. The removed coins were not given back; restore them yourself if you want to.`, purchase.id]);
+    await dbRun('UPDATE coin_purchases SET status_detail=? WHERE id=?', [`${outcome}. Nothing was given back; restore them yourself if you want to.`, purchase.id]);
     return { status: String(purchase.status), purchaseId: Number(purchase.id) };
   });
 }
@@ -435,6 +582,10 @@ export async function handleStripeCoinWebhook(request: Request) {
   // Production only acts on real payments, and previews and local servers only on test payments.
   if (Boolean(event.livemode) !== isProductionDeployment()) return { status: 'ignored', reason: event.livemode ? 'live event outside production' : 'test event on production' };
 
+  if (event.livemode) await markProductionDatabase();
+  // A preview or local server pointed at the production database: refused loudly, so the wrong setup is noticed.
+  else if (await isProductionDatabase()) throw new ApiError('This server uses the production database, so Stripe test events are refused.', 403);
+
   switch (event.type) {
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
@@ -453,12 +604,13 @@ export async function handleStripeCoinWebhook(request: Request) {
       const charge = event.data.object as Stripe.Charge;
       const amount = Number(charge.amount || 0);
       const refunded = Number(charge.amount_refunded || 0);
-      return reverseCoinPurchase(paymentIntentId(charge.payment_intent), event, 'refund', purchase =>
-        charge.refunded || (amount > 0 && refunded >= amount) ? Number(purchase.coins) : amount > 0 ? Number(purchase.coins) * refunded / amount : 0);
+      const full = charge.refunded || (amount > 0 && refunded >= amount);
+      return reverseCoinPurchase(paymentIntentId(charge.payment_intent), event, 'refund', full, purchase =>
+        full ? Number(purchase.coins) : amount > 0 ? Number(purchase.coins) * refunded / amount : 0, charge);
     }
     case 'charge.dispute.created': {
       const dispute = event.data.object as Stripe.Dispute;
-      return reverseCoinPurchase(paymentIntentId(dispute.payment_intent), event, 'chargeback', purchase => Number(purchase.coins));
+      return reverseCoinPurchase(paymentIntentId(dispute.payment_intent), event, 'chargeback', true, purchase => Number(purchase.coins));
     }
     case 'charge.dispute.closed':
       return closeChargeback(event.data.object as Stripe.Dispute, event);
@@ -485,7 +637,7 @@ export async function checkStripeConnection() {
 /** Coin sales for the Production Cockpit: setup, totals, and the purchases and wallets that need a decision. */
 export async function coinSalesOverview(request: Request) {
   await ensureDatabaseSchema();
-  const setup = coinSalesSetup();
+  const setup = await coinSalesSetupHere();
   const since = now() - 30 * 86_400;
   const [totals, review, frozen, recent, lastEvent] = await Promise.all([
     dbGet<DbRow>(

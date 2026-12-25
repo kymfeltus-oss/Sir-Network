@@ -10,10 +10,12 @@ import { ensureGiftCatalog as ensureCatalog, giftById as catalogGiftById, listGi
 import {
   GIFT_RATE_LIMIT,
   GIFT_RATE_WINDOW_MS,
+  GIFTS_CLOSED_MESSAGE,
   MAX_GIFT_QUANTITY,
   SHARED_ACCOUNT_MESSAGE,
   giftRecipientFallback,
   creatorShareBps,
+  giftsEnabled,
   isSharedBypassAccount,
 } from "./config";
 
@@ -132,11 +134,19 @@ async function readGiftEvent(id: number) {
   );
 }
 
-function cleanRequestId(value: unknown) {
-  if (typeof value !== "string") return randomUUID();
-  const clean = value.trim();
-  if (!clean || clean.length > 160) return randomUUID();
+/** The id the sender keeps for one gift, so a retry of it is never charged again. Without one the gift is refused. */
+function requireRequestId(value: unknown) {
+  const clean = typeof value === "string" ? value.trim() : "";
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{7,99}$/.test(clean)) throw new ApiError("This gift is missing its request id, so it was not sent. Refresh the page and try again.", 400);
   return clean;
+}
+
+/** The gift already paid for with this id, or null. An id that belongs to a different gift is refused. */
+async function giftAlreadySent(userId: number, idempotencyKey: string, giftId: string, quantity: number) {
+  const row = await dbGet<GiftEventRow>("SELECT e.*,u.handle AS sender_handle,u.name AS sender_name FROM live_gift_events e LEFT JOIN users u ON u.id=e.sender_user_id WHERE e.idempotency_key=?", [idempotencyKey]);
+  if (!row) return null;
+  if (String(row.gift_id) !== giftId || Number(row.quantity) !== quantity) throw new ApiError("That request id was already used for another gift.", 409);
+  return { event: eventOutput(row), balance: await readWalletBalance(userId), duplicate: true };
 }
 
 function cleanComboId(value: unknown) {
@@ -147,24 +157,26 @@ function cleanComboId(value: unknown) {
 
 export async function sendLiveGift(user: UserRow, input: Record<string, unknown>) {
   if (isSharedBypassAccount(user)) throw new ApiError(SHARED_ACCOUNT_MESSAGE, 403);
-  await ensureGiftCatalog();
-  const { session, broadcast } = await activeBroadcast();
+  if (!giftsEnabled()) throw new ApiError(GIFTS_CLOSED_MESSAGE, 503);
   const giftId = typeof input.giftId === "string" ? input.giftId.trim() : "";
   if (!giftId || giftId.length > 80) throw new ApiError("A valid gift is required.", 400);
-  const gift = await giftById(giftId);
   const quantity = Number.isInteger(input.quantity) ? Number(input.quantity) : 1;
   if (quantity < 1 || quantity > MAX_GIFT_QUANTITY) throw new ApiError(`Gift quantity must be between 1 and ${MAX_GIFT_QUANTITY}.`, 400);
-  const clientRequestId = cleanRequestId(input.clientRequestId);
+  const clientRequestId = requireRequestId(input.clientRequestId);
+  const idempotencyKey = `gift:${user.id}:${clientRequestId}`;
+  await ensureGiftCatalog();
+  // First of all, so the retry of a gift that went through gets its answer even if the show has ended since.
+  const existing = await giftAlreadySent(user.id, idempotencyKey, giftId, quantity);
+  if (existing) return existing;
+
+  const { session, broadcast } = await activeBroadcast();
+  const gift = await giftById(giftId);
   const comboId = cleanComboId(input.comboId);
   const comboCount = Number.isInteger(input.comboCount) ? Math.max(1, Math.min(99, Number(input.comboCount))) : quantity;
   const coinsTotal = Number(gift.coinCost) * quantity;
   const recentCutoff = Date.now() - GIFT_RATE_WINDOW_MS;
   const recent = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM live_gift_events WHERE sender_user_id=? AND created>?", [user.id, recentCutoff]);
   if (Number(recent?.count || 0) >= GIFT_RATE_LIMIT) throw new ApiError("You are sending gifts too quickly. Please pause for a moment.", 429);
-
-  const idempotencyKey = `gift:${user.id}:${clientRequestId}`;
-  const existing = await dbGet<GiftEventRow>("SELECT e.*,u.handle AS sender_handle,u.name AS sender_name FROM live_gift_events e LEFT JOIN users u ON u.id=e.sender_user_id WHERE e.idempotency_key=?", [idempotencyKey]);
-  if (existing) return { event: eventOutput(existing), balance: await readWalletBalance(user.id), duplicate: true };
 
   const creatorUserId = broadcast.host_user_id ?? await giftRecipientFallback();
   // Refuse before any debit: without a recipient the creator share would be taken from the viewer and credited to no one.
@@ -173,8 +185,8 @@ export async function sendLiveGift(user: UserRow, input: Record<string, unknown>
   const creatorCoins = Math.floor(coinsTotal * shareBps / 10_000);
   const platformCoins = coinsTotal - creatorCoins;
   const result = await dbTransaction(async () => {
-    const duplicate = await dbGet<GiftEventRow>("SELECT e.*,u.handle AS sender_handle,u.name AS sender_name FROM live_gift_events e LEFT JOIN users u ON u.id=e.sender_user_id WHERE e.idempotency_key=?", [idempotencyKey]);
-    if (duplicate) return { event: eventOutput(duplicate), balance: await readWalletBalance(user.id), duplicate: true };
+    const duplicate = await giftAlreadySent(user.id, idempotencyKey, giftId, quantity);
+    if (duplicate) return duplicate;
 
     await dbRun("INSERT INTO coin_wallets(user_id,balance,frozen,lifetime_purchased,lifetime_spent,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO NOTHING", [user.id, 0, dbBool(false), 0, 0, Date.now()]);
     const debited = await dbGet<{ balance: number }>("UPDATE coin_wallets SET balance=balance-?,lifetime_spent=lifetime_spent+?,updated=? WHERE user_id=? AND frozen=? AND balance>=? RETURNING balance", [coinsTotal, coinsTotal, Date.now(), user.id, dbBool(false), coinsTotal]);
@@ -201,6 +213,11 @@ export async function sendLiveGift(user: UserRow, input: Record<string, unknown>
     const created = await readGiftEvent(eventId);
     if (!created) throw new Error("Gift event could not be read after creation.");
     return { event: eventOutput(created), balance: Number(debited.balance), duplicate: false };
+  }).catch(async (error: unknown) => {
+    // The same gift sent twice at one moment: this copy was undone, and the one that went through is the answer.
+    const winner = await giftAlreadySent(user.id, idempotencyKey, giftId, quantity);
+    if (winner) return winner;
+    throw error;
   });
 
   if (!result.duplicate) {

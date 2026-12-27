@@ -25,7 +25,7 @@ export type StreamDestination = {
   perShow: boolean;
 };
 
-export type StreamDestinationsState = { destinations: StreamDestination[]; keyStorageReady: boolean };
+export type StreamDestinationsState = { destinations: StreamDestination[]; keyStorageReady: boolean; /** The owner alone may test the LiveKit connection. */ canTestLiveKit?: boolean };
 
 export const DESTINATION_TITLE_MAX = 140;
 export const MAX_DESTINATIONS = 12;

@@ -174,7 +174,7 @@ export default function StreamDestinations() {
         </ul>
       )}
       <p className={styles.message} data-error={message?.error ?? false} role="status">{message?.text ?? ""}</p>
-      <LiveKitDiagnostic />
+      {state?.canTestLiveKit ? <LiveKitDiagnostic /> : null}
     </section>
   );
 }

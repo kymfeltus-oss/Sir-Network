@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import http from 'node:http';
-import { cleanUp, load, request, rows, run, token } from './lib/direct.mjs';
+import { cleanUp, engine, load, request, rows, run, token } from './lib/direct.mjs';
 
 const KEY = 'APItestkey000001';
 const SECRET = 'stand-in-secret-that-must-never-appear';
 const ROOM = 'private-room-name';
+const STREAM_KEY = 'saved-stream-key-that-must-never-appear-9876';
 const RTMP = 'rtmp://a.example.com/live/stream-key-that-must-never-appear';
 let failed = 0;
 const check = async (name, work) => { try { await work(); console.log(`PASS ${name}`); } catch (error) { failed += 1; console.log(`FAIL ${name}: ${error.message}`); } };
@@ -48,14 +49,16 @@ for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
 const { currentUser, hashSession } = await load('lib/auth.ts');
 const route = await load('app/api/owner/relay/diagnostic/route.ts');
 await currentUser(request('/', { cookie: 'sir_session=none' }));
-const signIn = async (name, admin) => {
+const destinations = await load('app/api/owner/destinations/route.ts');
+const signIn = async (name, role, admin) => {
   const secret = token();
-  const [{ id }] = await rows(`INSERT INTO users(email,handle,name,password,created,admin) VALUES(?,?,?,'x',1,${admin ? 'TRUE' : 'FALSE'}) RETURNING id`, `${name}@example.test`, name, name);
+  const [{ id }] = await rows(`INSERT INTO users(email,handle,name,password,created,role,admin) VALUES(?,?,?,'x',1,?,${admin ? 'TRUE' : 'FALSE'}) RETURNING id`, `${name}@example.test`, name, name, role);
   await run('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)', hashSession(secret), id, 9999999999);
   return `sir_session=${secret}`;
 };
-const owner = await signIn('diag_owner', true);
-const member = await signIn('diag_member', false);
+const owner = await signIn('diag_owner', 'owner', true);
+const member = await signIn('diag_member', 'member', false);
+const staff = { administrator: await signIn('diag_admin', 'admin', true), 'admin flag only': await signIn('diag_flag', 'member', true), producer: await signIn('diag_producer', 'producer', false) };
 const answers = [];
 const ask = async (method, cookie = owner) => {
   const response = await route[method](request('/api/owner/relay/diagnostic', { method, cookie }));
@@ -77,6 +80,24 @@ await check('signed-out visitors and members are refused, and LiveKit is not ask
   for (const method of ['GET', 'POST']) { assert.equal((await ask(method, '')).status, 401); assert.equal((await ask(method, member)).status, 403); }
   assert.equal(calls.length, 0);
 });
+for (const [who, cookie] of Object.entries(staff)) await check(`${who}: refused the LiveKit check, keeps the rest of the panel`, async () => {
+  for (const method of ['GET', 'POST']) {
+    const answer = await ask(method, cookie);
+    assert.equal(answer.status, 403); assert.deepEqual(Object.keys(answer).sort(), ['cache', 'error', 'status']);
+  }
+  assert.equal(calls.length, 0);
+  const use = async (method, body) => { const response = await destinations[method](request('/api/owner/destinations', { method, cookie, body })); const text = await response.text(); answers.push(text); assert.equal(response.status, 200, text); return JSON.parse(text); };
+  const { destinations: [saved], canTestLiveKit } = await use('POST', { platform: 'youtube', serverUrl: 'rtmps://a.rtmps.youtube.com/live2', streamKey: STREAM_KEY, title: 'T' });
+  assert.equal(canTestLiveKit, false); assert.equal(saved.keyEnding, STREAM_KEY.slice(-4));
+  const [stored] = await rows('SELECT key_sealed FROM stream_destinations'); assert.match(stored.key_sealed, /^v1\./); assert.ok(!stored.key_sealed.includes(STREAM_KEY));
+  assert.equal((await use('PATCH', { id: saved.id, title: 'New' })).destinations[0].title, 'New');
+  assert.equal((await use('GET')).canTestLiveKit, false);
+  assert.deepEqual((await use('DELETE', { id: saved.id })).destinations, []);
+});
+await check('the owner is offered the check', async () => {
+  const response = await destinations.GET(request('/api/owner/destinations', { cookie: owner }));
+  assert.equal((await response.json()).canTestLiveKit, true);
+});
 await check('opening the panel does not contact LiveKit', async () => {
   const answer = await ask('GET');
   assert.deepEqual(statuses(answer), { server: 'unverified', auth: 'unverified', egress: 'unverified', encryption: 'connected' });
@@ -91,6 +112,17 @@ await check('a full pass sends one ListEgress request and keeps the time', async
 await check('active streams are counted and nothing else about them is returned', async () => {
   mode = 'streaming';
   assert.equal((await expectTest('connected', 'connected', 'connected')).activeEgress, 2);
+});
+await check('during a live, a pass and a failure change nothing but the audit log', async () => {
+  await run("INSERT INTO live_relays(session_id,room,egress_id,status,targets,created,updated) VALUES('on-air','sir-live-on-air','EG_1','running','[]',1,1)");
+  const names = engine === 'sqlite' ? await rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'") : await rows("SELECT tablename AS name FROM pg_tables WHERE schemaname='public'");
+  const everything = async () => { const all = {}; for (const { name } of names) if (name !== 'audit') all[name] = JSON.stringify(await rows(`SELECT * FROM "${name}"`), (_, value) => typeof value === 'bigint' ? String(value) : value); return all; };
+  const before = await everything();
+  assert.ok(names.length > 20 && before.live_relays.includes('on-air'));
+  await expectTest('connected', 'connected', 'connected');
+  mode = 'down'; await expectTest('failed', 'unverified', 'unverified');
+  assert.deepEqual(await everything(), before);
+  await run("DELETE FROM live_relays WHERE session_id='on-air'");
 });
 const kept = await passes();
 const failure = async (name, setUp, expected) => check(name, async () => {
@@ -134,13 +166,17 @@ await check('only the list of active streams was ever asked for', async () => {
   assert.ok(calls.length > 0);
   for (const { path, body } of calls) { assert.equal(path, '/twirp/livekit.Egress/ListEgress'); assert.equal(JSON.parse(body).active, true); }
 });
+await check('the audit log names the test, and a database failure gives a plain error', async () => {
+  good(); mode = 'normal';
+  const { audit } = await (await load('lib/audit-log.ts')).auditLog();
+  assert.equal(audit.find(({ action }) => action.endsWith('livekit_verified')).did, 'Tested the LiveKit connection: every check passed');
+  await run('ALTER TABLE audit RENAME TO audit_away');
+  try { const answer = await ask('POST'); assert.equal(answer.status, 503); assert.equal(answer.error, 'The LiveKit check is unavailable.'); }
+  finally { await run('ALTER TABLE audit_away RENAME TO audit'); }
+});
 await check('no secret, address or stream detail is in any answer or log line', async () => {
   const everything = [...answers, ...logged].join('\n');
-  for (const word of [KEY, SECRET, ROOM, RTMP, 'EG_1', '127.0.0.1', 'invalid API key', 'invalid token', process.env.STREAM_KEY_ENCRYPTION_KEY]) assert.ok(!everything.includes(word), `found ${word.slice(0, 12)}`);
-});
-await check('the audit log names the test', async () => {
-  const { audit } = await (await load('lib/audit-log.ts')).auditLog();
-  assert.equal(audit[0].did, 'Tested the LiveKit connection: every check passed');
+  for (const word of [KEY, SECRET, STREAM_KEY, ROOM, RTMP, 'EG_1', '127.0.0.1', 'invalid API key', 'invalid token', process.env.STREAM_KEY_ENCRYPTION_KEY]) assert.ok(!everything.includes(word), `found ${word.slice(0, 12)}`);
 });
 
 standIn.closeAllConnections(); standIn.close(); cleanUp();

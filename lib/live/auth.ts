@@ -15,6 +15,9 @@ export async function requireOwner(request: Request): Promise<OwnerAuth> {
   return { ok: true, user };
 }
 
+/** The owner alone. requireOwner also lets administrators and producers in. */
+export const isOwnerAccount = (user: UserRow) => String(user.role || "").toLowerCase() === "owner";
+
 export function ownerResponse(auth: OwnerAuth) {
   if (auth.ok) return Response.json({ error: "Owner authorization response requested for an authorized user." }, { status: 500 });
   return Response.json({ error: auth.message }, { status: auth.status });

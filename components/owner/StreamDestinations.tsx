@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { DESTINATION_TITLE_MAX, STREAM_PLATFORMS, type StreamDestination, type StreamDestinationsState, type StreamPlatform } from "@/lib/live/destination-platforms";
 import { RELAY_POLL_LIVE_MS, type RelaySnapshot } from "@/lib/live/relay-types";
+import LiveKitDiagnostic from "./LiveKitDiagnostic";
 import styles from "./StreamDestinations.module.css";
 
 type Draft = { id: number | null; platform: StreamPlatform; serverUrl: string; streamKey: string; title: string; perShow: boolean };
@@ -173,6 +174,7 @@ export default function StreamDestinations() {
         </ul>
       )}
       <p className={styles.message} data-error={message?.error ?? false} role="status">{message?.text ?? ""}</p>
+      <LiveKitDiagnostic />
     </section>
   );
 }

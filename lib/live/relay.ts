@@ -24,7 +24,7 @@ export class RelayError extends Error {
   constructor(message: string, readonly status = 409) { super(message); }
 }
 
-function config() {
+export function config() {
   const url = livekitUrl();
   const key = process.env.LIVEKIT_API_KEY?.trim();
   const secret = process.env.LIVEKIT_API_SECRET?.trim();

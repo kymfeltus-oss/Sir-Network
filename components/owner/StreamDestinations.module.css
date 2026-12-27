@@ -14,6 +14,8 @@
 .name span[data-status="connecting"] { border-color: #ffd27a; color: #ffd27a; }
 .name span[data-status="live"] { border-color: #c6ff1a; background: #c6ff1a; color: #080808; }
 .name span[data-status="error"] { border-color: #ff8a8a; color: #ffb3b3; }
+.name span[data-status="connected"] { border-color: #c6ff1a; color: #c6ff1a; }
+.name span[data-status="failed"] { border-color: #ff8a8a; color: #ffb3b3; }
 .panel .problem { color: #ffb3b3; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .panel button { min-height: 44px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 35%); border-radius: 999px; background: none; color: #fff; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
@@ -32,3 +34,9 @@
 .empty { margin: 0; color: #c8c8ce; font-size: 14px; }
 .message { min-height: 1.3em; margin: 0; color: #c6ff1a; font-size: 14px; }
 .message[data-error="true"] { color: #ffb3b3; }
+.diagnostic { display: grid; gap: 12px; min-width: 0; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / 18%); }
+.diagnostic h3 { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.2; }
+.diagnostic dl { display: grid; gap: 6px; margin: 0; font-size: 14px; }
+.diagnostic dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.diagnostic dt { color: #c8c8ce; }
+.diagnostic dd { margin: 0; font-weight: 700; }

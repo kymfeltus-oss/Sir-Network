@@ -1077,6 +1077,11 @@ const postgresLivePeers = [
   'CREATE TABLE IF NOT EXISTS live_signal_peers(channel TEXT NOT NULL,viewer_id TEXT NOT NULL,user_id BIGINT,identity_key TEXT NOT NULL,last_seen BIGINT NOT NULL,revoked_at BIGINT,PRIMARY KEY(channel,viewer_id))',
   'CREATE INDEX IF NOT EXISTS live_signal_peers_channel_seen ON live_signal_peers(channel,last_seen)'
 ];
+/** Sending a live to other platforms: the saved platforms, and what is being sent. */
+const postgresLiveSending: [table: string, statement: string][] = [
+  ['stream_destinations', "CREATE TABLE IF NOT EXISTS stream_destinations(id BIGSERIAL PRIMARY KEY,platform TEXT NOT NULL,server_url TEXT NOT NULL,key_sealed TEXT NOT NULL DEFAULT '',key_ending TEXT NOT NULL DEFAULT '',title TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 0,per_show INTEGER NOT NULL DEFAULT 0,created BIGINT NOT NULL,updated BIGINT NOT NULL,updated_by BIGINT)"],
+  ['live_relays', "CREATE TABLE IF NOT EXISTS live_relays(session_id TEXT PRIMARY KEY,room TEXT NOT NULL,egress_id TEXT,status TEXT NOT NULL,targets TEXT NOT NULL DEFAULT '[]',detail TEXT NOT NULL DEFAULT '',created BIGINT NOT NULL,updated BIGINT NOT NULL)"]
+];
 const LIVE_ADDITIONS_RETRY_MS = 30_000;
 let liveAdditionsRetryAt = 0;
 let liveAdditionsReported = false;
@@ -1086,7 +1091,9 @@ async function missingPostgresLiveAdditions(executor: SqlExecutor) {
   const hasColumn = await postgresColumnExists(executor, 'live_stream_state', 'publisher_user_id');
   const hasPeers = await postgresRelationExists(executor, 'live_signal_peers');
   const hasGoal = !(await postgresRelationExists(executor, 'live_sessions')) || await postgresColumnExists(executor, 'live_sessions', 'like_count');
-  return [...(hasColumn ? [] : [postgresLiveColumn]), ...(hasPeers ? [] : postgresLivePeers), ...(hasGoal ? [] : [postgresLiveGoal])];
+  const sending: string[] = [];
+  for (const [table, statement] of postgresLiveSending) if (!(await postgresRelationExists(executor, table))) sending.push(statement);
+  return [...(hasColumn ? [] : [postgresLiveColumn]), ...(hasPeers ? [] : postgresLivePeers), ...(hasGoal ? [] : [postgresLiveGoal]), ...sending];
 }
 
 /** A failure is logged once and tried again later. It never throws, so pages that do not need these keep working. */

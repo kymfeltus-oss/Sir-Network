@@ -37,7 +37,7 @@ export default function HlsViewer({ url, framed = true, immersive = false, contr
 
   useEffect(() => {
     const video = videoRef.current; if (!video) return;
-    let hls: Hls | null = null; let cancelled = false; let retryTimer: number | undefined;
+    let hls: Hls | null = null; let cancelled = false; let played = false; let retryTimer: number | undefined;
     const report = (health: PlayerHealth, message: string) => { if (!cancelled) setStored({ url, health, message }); };
     const reportAspectRatio = () => {
       if (!fitToVideo || !video.videoWidth || !video.videoHeight) return;
@@ -47,7 +47,7 @@ export default function HlsViewer({ url, framed = true, immersive = false, contr
     };
     const clearRetry = () => { if (retryTimer !== undefined) { window.clearTimeout(retryTimer); retryTimer = undefined; } };
     const retry = (action: () => void) => { clearRetry(); retryTimer = window.setTimeout(() => { retryTimer = undefined; if (!cancelled) action(); }, RETRY_MS); };
-    const onPlaying = () => report("playing", "Live video playing.");
+    const onPlaying = () => { played = true; report("playing", "Live video playing."); };
     const onMetadata = () => { reportAspectRatio(); void video.play().catch(() => undefined); };
     video.addEventListener("playing", onPlaying);
     video.addEventListener("loadedmetadata", onMetadata);
@@ -71,6 +71,8 @@ export default function HlsViewer({ url, framed = true, immersive = false, contr
     };
 
     const onNativeError = () => {
+      // Chrome's own HLS player refuses a stream whose playlists and video pieces are on different sites. hls.js plays it.
+      if (!played && Hls.isSupported()) { video.removeEventListener("error", onNativeError); startHls(); return; }
       report("reconnecting", RECONNECTING_MESSAGE);
       retry(() => { video.src = url; video.load(); void video.play().catch(() => undefined); });
     };

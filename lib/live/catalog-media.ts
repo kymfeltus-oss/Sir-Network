@@ -1,22 +1,31 @@
+import type { UserRow } from '@/lib/auth';
 import { dbBool, dbGet, ensureDatabaseSchema, type DbRow } from '@/lib/db';
 import { ApiError } from '@/lib/http';
+import { keepsCoverHidden } from '@/lib/profile-look-store';
 import { catalogMediaIdFromUrl, catalogMediaUrl } from './catalog-media-url';
 
 export { adminCatalogMediaUrl, catalogMediaIdFromUrl, catalogMediaUrl } from './catalog-media-url';
 
 export type CatalogMediaRow = DbRow & { id: string; mime: string; bytes: number; data: Uint8Array };
 
-export async function readCatalogMedia(id: string, publishedOnly: boolean) {
+/** A file of the video library, which shares its table with members' own uploads. Visitors get what a published video uses.
+    An administrator (`admin`) also gets what any other video uses, and what they uploaded themselves and have not saved
+    yet. A cover its member keeps hidden opens for that member alone, even if a video names it. */
+export async function readCatalogMedia(id: string, admin: UserRow | null) {
   if (!/^[a-zA-Z0-9_-]{20,80}$/.test(id)) throw new ApiError('Invalid catalog media reference.', 400);
   await ensureDatabaseSchema();
-  if (publishedOnly) {
-    const url = catalogMediaUrl(id);
-    return dbGet<CatalogMediaRow>(
-      'SELECT sm.id,sm.mime,sm.bytes,sm.data FROM social_media sm JOIN live_catalog_videos v ON (v.playback_url=? OR v.thumbnail_url=?) WHERE sm.id=? AND v.is_active=? AND v.archived=? LIMIT 1',
+  const url = catalogMediaUrl(id);
+  const row = admin
+    ? await dbGet<CatalogMediaRow & { owner: number }>(
+      'SELECT sm.id,sm.owner,sm.mime,sm.bytes,sm.data FROM social_media sm WHERE sm.id=? AND (sm.owner=? OR EXISTS (SELECT 1 FROM live_catalog_videos v WHERE v.playback_url=? OR v.thumbnail_url=?))',
+      [id, admin.id, url, url],
+    )
+    : await dbGet<CatalogMediaRow & { owner: number }>(
+      'SELECT sm.id,sm.owner,sm.mime,sm.bytes,sm.data FROM social_media sm JOIN live_catalog_videos v ON (v.playback_url=? OR v.thumbnail_url=?) WHERE sm.id=? AND v.is_active=? AND v.archived=? LIMIT 1',
       [url, url, id, dbBool(true), dbBool(false)],
     );
-  }
-  return dbGet<CatalogMediaRow>('SELECT id,mime,bytes,data FROM social_media WHERE id=?', [id]);
+  if (row && Number(row.owner) !== Number(admin?.id) && await keepsCoverHidden(Number(row.owner), id)) return null;
+  return row;
 }
 
 export function catalogMediaResponse(request: Request, row: CatalogMediaRow) {

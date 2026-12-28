@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireOwner } from "@/lib/live/auth";
+import { relayUrl } from "@/lib/live/hls-relay";
 import { activePlayback, ensureLiveState, validPlaybackUrl } from "@/lib/live/state";
 import { societyLiveAccess, societyRequiredBody } from "@/lib/live/society-gate";
 
@@ -15,7 +17,9 @@ export async function GET(request: NextRequest) {
     if (!state.is_live || state.publish_mode === "browser_camera" || !validPlaybackUrl(playbackUrl)) {
       return NextResponse.json({ success: false, error: "Live stream is offline or has no active HLS playback URL." }, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
-    return NextResponse.json({ success: true, activeExperience: experience, activeSource: state.active_source, playbackUrl }, { headers: { "Cache-Control": "no-store" } });
+    // The provider's address opens every show it ever carries, so only production accounts get it.
+    const address = (await requireOwner(request)).ok ? playbackUrl : relayUrl(playbackUrl);
+    return NextResponse.json({ success: true, activeExperience: experience, activeSource: state.active_source, playbackUrl: address }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ success: false, error: "Live state is unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }

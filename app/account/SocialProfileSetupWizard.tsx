@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
 import LegalLinks from '../_sir/LegalLinks';
+import { PICTURE_MAX_MB, loadPicture, uploadPicture, type LoadedPicture } from '../social/profilePicture';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import styles from './SocialProfileSetup.module.css';
 
@@ -44,9 +45,9 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
   const [isPrivate, setIsPrivate] = useState(false);
   const [interests, setInterests] = useState<string[]>([]);
   const [people, setPeople] = useState<SuggestedPerson[]>([]);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [imageUrl, setImageUrl] = useState('');
-  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+  const [picture, setPicture] = useState<LoadedPicture | null>(null);
+  const imageUrl = picture?.url || '';
+  const imageSize = picture;
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [shareAvatar, setShareAvatar] = useState(false);
@@ -77,8 +78,6 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
   useEffect(() => {
     if (state?.completed || step === 'complete') router.replace(returnTo);
   }, [returnTo, router, state?.completed, step]);
-
-  useEffect(() => () => { if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl); }, [imageUrl]);
 
   useEffect(() => {
     if (step !== 'people') return;
@@ -131,20 +130,13 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
     }
   }
 
-  function chooseFile(file: File | null) {
+  async function chooseFile(file: File | null) {
     setError('');
     if (!file) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(file.type) || file.size > 2_500_000) {
-      setError('Choose a PNG, JPG, or WEBP image up to 2.5 MB.');
+    try { setPicture(await loadPicture(file)); } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The selected image could not be read.');
       return;
     }
-    if (imageUrl.startsWith('blob:')) URL.revokeObjectURL(imageUrl);
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
-    image.src = url;
-    setSelectedFile(file);
-    setImageUrl(url);
     setZoom(1);
     setOffset({ x: 0, y: 0 });
   }
@@ -171,37 +163,33 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
   }
 
   async function croppedAvatar() {
-    if (!imageUrl || !imageSize || !selectedFile) return null;
-    const image = new Image();
-    image.src = imageUrl;
-    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('The selected image could not be read.')); });
+    if (!picture || !imageSize) return null;
+    const sourceSize = Math.min(imageSize.width, imageSize.height) / zoom;
+    // A small photo keeps its own size: it is never stretched.
+    const size = Math.max(1, Math.round(Math.min(512, sourceSize)));
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = size;
+    canvas.height = size;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Image crop is unavailable in this browser.');
-    const sourceSize = Math.min(imageSize.width, imageSize.height) / zoom;
     const centerX = imageSize.width / 2 - offset.x / (baseScale * zoom);
     const centerY = imageSize.height / 2 - offset.y / (baseScale * zoom);
     const sx = clamp(centerX - sourceSize / 2, 0, imageSize.width - sourceSize);
     const sy = clamp(centerY - sourceSize / 2, 0, imageSize.height - sourceSize);
-    context.drawImage(image, sx, sy, sourceSize, sourceSize, 0, 0, 512, 512);
+    context.drawImage(picture.image, sx, sy, sourceSize, sourceSize, 0, 0, size, size);
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('The cropped image could not be created.')), 'image/webp', .9));
   }
 
   async function saveProfilePicture() {
-    if (!selectedFile) return saveStep('profile_picture');
+    if (!picture) return saveStep('profile_picture');
     setBusy(true);
     setError('');
     setMessage('');
     try {
       const blob = await croppedAvatar();
       if (!blob) throw new Error('Choose a profile picture first.');
-      const form = new FormData();
-      form.set('file', new File([blob], 'profile-avatar.webp', { type: 'image/webp' }));
-      const upload = await fetch('/api/users/me/avatar', { method: 'POST', credentials: 'include', body: form });
-      const uploadBody = await upload.json().catch(() => null) as { avatar_url?: string; media_id?: string } | null;
-      if (!upload.ok) throw new Error(messageFrom(uploadBody, `Profile picture upload failed (${upload.status}).`));
+      // The whole photo is kept too, at the sizes the profile banner uses.
+      const uploadBody = await uploadPicture('avatar', picture, blob);
       if (shareAvatar && uploadBody?.media_id) {
         const post = await fetch('/api/social/posts', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'My new profile picture', body: 'I just joined SIR. NETWORK.', format: 'photo', media: [uploadBody.media_id], visibility: 'public', state: 'published' }) });
         if (!post.ok) throw new Error(messageFrom(await post.json().catch(() => null), `Profile picture post failed (${post.status}).`));
@@ -260,7 +248,7 @@ export default function SocialProfileSetupWizard({ returnTo }: { returnTo: strin
               {message ? <p className={styles.success} role="status">{message}</p> : null}
               {error ? <p className={styles.error} role="alert">{error}</p> : null}
 
-              {step === 'profile_picture' ? <div className={styles.content}><div className={styles.cropStage} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} role="application" aria-label="Profile picture crop area">{imageUrl ? <img className={styles.cropImage} src={imageUrl} alt="Crop preview" style={previewStyle} draggable={false} /> : <div className={styles.cropEmpty}>Choose an image<br /><small>PNG, JPG, or WEBP · 2.5 MB max</small></div>}<span className={styles.cropMask} aria-hidden="true" /></div><label className={styles.fileButton}>Choose image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => chooseFile(event.target.files?.[0] || null)} /></label>{imageUrl ? <label className={styles.range}>Zoom <input type="range" min="1" max="2.5" step=".05" value={zoom} onChange={event => { const next = Number(event.target.value); setZoom(next); setOffset(boundedOffset(offset.x, offset.y, next)); }} /><span>{zoom.toFixed(1)}×</span></label> : null}<label className={styles.check}><input type="checkbox" checked={shareAvatar} onChange={event => setShareAvatar(event.target.checked)} /><span>Share this as my first feed post.</span></label><div className={styles.actions}><button className={styles.primary} type="button" onClick={() => void saveProfilePicture()} disabled={busy}>{busy ? 'Saving…' : 'Save and continue'}</button><button className={styles.secondary} type="button" onClick={() => void saveStep('profile_picture')} disabled={busy}>Skip</button></div><p className={styles.hint}>Drag the image inside the circle to reposition it.</p></div> : null}
+              {step === 'profile_picture' ? <div className={styles.content}><div className={styles.cropStage} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} role="application" aria-label="Profile picture crop area">{imageUrl ? <img className={styles.cropImage} src={imageUrl} alt="Crop preview" style={previewStyle} draggable={false} /> : <div className={styles.cropEmpty}>Choose an image<br /><small>PNG, JPG, or WEBP · {PICTURE_MAX_MB} MB max</small></div>}<span className={styles.cropMask} aria-hidden="true" /></div><label className={styles.fileButton}>Choose image<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => void chooseFile(event.target.files?.[0] || null)} /></label>{imageUrl ? <label className={styles.range}>Zoom <input type="range" min="1" max="2.5" step=".05" value={zoom} onChange={event => { const next = Number(event.target.value); setZoom(next); setOffset(boundedOffset(offset.x, offset.y, next)); }} /><span>{zoom.toFixed(1)}×</span></label> : null}<label className={styles.check}><input type="checkbox" checked={shareAvatar} onChange={event => setShareAvatar(event.target.checked)} /><span>Share this as my first feed post.</span></label><div className={styles.actions}><button className={styles.primary} type="button" onClick={() => void saveProfilePicture()} disabled={busy}>{busy ? 'Saving…' : 'Save and continue'}</button><button className={styles.secondary} type="button" onClick={() => void saveStep('profile_picture')} disabled={busy}>Skip</button></div><p className={styles.hint}>Drag the image inside the circle to reposition it.</p></div> : null}
 
               {step === 'bio' ? <div className={styles.content}><label>Bio<textarea value={bio} onChange={event => setBio(event.target.value.slice(0, 150))} maxLength={150} placeholder="What should people know about you?" /><span className={styles.counter}>{bio.length}/150</span></label><label>Pronouns <span className={styles.optional}>optional</span><select value={pronouns} onChange={event => setPronouns(event.target.value)}><option value="">Prefer not to say</option><option>she/her</option><option>he/him</option><option>they/them</option><option>she/they</option><option>he/they</option></select></label><label>Website or social link <span className={styles.optional}>optional</span><input type="url" value={website} onChange={event => setWebsite(event.target.value)} placeholder="https://" /></label><div className={styles.actions}><button className={styles.primary} type="button" onClick={() => void saveStep('bio', { bio, pronouns, website_url: website })} disabled={busy}>Continue</button></div></div> : null}
 

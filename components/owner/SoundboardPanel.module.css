@@ -1,0 +1,38 @@
+/* SIR. NETWORK palette: obsidian, brushed gold lines, citron for what is on, white text. */
+.panel { --gold: #d4af37; position: absolute; top: 50%; right: 4.5rem; z-index: 13; display: grid; gap: 10px; width: min(20rem, calc(100vw - 5.5rem)); max-height: min(36rem, calc(100dvh - 2rem)); padding: 14px 14px 0; overflow-y: auto; border: 1px solid rgb(212 175 55 / 45%); border-radius: 0.9rem; background: rgb(9 9 11 / 96%); color: #fff; font-family: Arial, sans-serif; transform: translateY(-50%); }
+.panel header { display: flex; align-items: center; justify-content: space-between; }
+.panel h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.close { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; background: none; color: #fff; cursor: pointer; }
+/* Two music buttons, Applause across, then two rows of reactions. */
+.panel ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.panel li { display: grid; border: 1px solid rgb(255 255 255 / 13%); border-radius: 11px; background: #101013; }
+.panel li:nth-child(3) { grid-column: 1 / -1; }
+.panel li.playing { border-color: var(--citron); background: #171b0d; }
+.play { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 6px 10px 0; border: 0; border-radius: 10px; background: none; color: #fff; cursor: pointer; font: inherit; text-align: left; }
+.play > svg { flex: none; color: var(--gold); }
+.play strong { min-width: 0; font-size: 14px; line-height: 1.15; }
+.playing .play, .playing .play > svg { color: var(--citron); }
+.panel li input { width: calc(100% - 20px); min-width: 0; height: 30px; margin: 0 10px; accent-color: var(--gold); }
+.panel li.playing input { accent-color: var(--citron); }
+.monitor { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; font-size: 14px; }
+.monitor > span { display: grid; gap: 2px; }
+.monitor small { color: #c8c8ce; font-size: 12px; }
+.monitor input { flex: none; width: 22px; height: 22px; accent-color: var(--gold); }
+/* A phone on its side: wide and low, so everything fits without scrolling. */
+@media (max-height: 480px) and (min-width: 640px) {
+  .panel { gap: 6px; width: min(34rem, calc(100vw - 5.5rem)); padding-top: 6px; }
+  .panel ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .panel li:nth-child(3) { grid-column: span 2; }
+  .foot { padding: 4px 14px 10px; }
+}
+/* Stays in reach when the panel scrolls. */
+.foot { position: sticky; bottom: 0; display: grid; margin: 0 -14px; padding: 8px 14px 14px; background: #09090b; }
+.stop { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--citron); color: #080808; cursor: pointer; font: 700 14px/1 Arial, sans-serif; }
+.panel button:disabled { cursor: default; opacity: .5; }
+.panel :is(button, input):focus-visible, .status button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.note { margin: 0; color: #c8c8ce; font-size: 13px; }
+.notice { width: fit-content; max-width: min(24rem, 100%); margin: 0; padding: 8px 11px; border-radius: 9px; background: #3a2a08; color: #ffd27a; font: 13px/1.4 Arial, sans-serif; }
+.status { display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; padding: 4px 4px 4px 14px; border: 1px solid rgb(212 175 55 / 60%); border-radius: 999px; background: rgb(9 9 11 / 92%); color: #fff; font: 700 14px/1.15 Arial, sans-serif; }
+.status > span { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.status svg { flex: none; }
+.status > span > svg { color: var(--citron); }

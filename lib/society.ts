@@ -473,7 +473,7 @@ function societyAdminEmails() {
   );
 }
 
-function isSocietyStaff(user: UserRow | null) {
+export function isSocietyStaff(user: UserRow | null) {
   if (!user) return false;
   const role = String(user.role || '').toLowerCase();
   return Boolean(user.admin)
@@ -621,6 +621,14 @@ export async function membershipFor(userId: number | null, societyId: number) {
   await ensureSocietySchema();
   await applyDueMembershipChanges();
   return dbGet<DbRow>('SELECT * FROM society_memberships WHERE user_id=? AND society_id=?', [userId, societyId]);
+}
+
+/** The same rows as membershipFor, for many accounts in one read. */
+export async function membershipsFor(userIds: number[], societyId: number) {
+  if (!userIds.length) return [];
+  await ensureSocietySchema();
+  await applyDueMembershipChanges();
+  return dbAll<DbRow>(`SELECT * FROM society_memberships WHERE society_id=? AND user_id IN (${userIds.map(() => '?').join(',')})`, [societyId, ...userIds]);
 }
 
 /** 'paid' (a paying member, including during payment retries), 'free' (joined for free) or 'none'. */

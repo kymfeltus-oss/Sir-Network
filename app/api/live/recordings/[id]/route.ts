@@ -22,7 +22,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!allowed && !published) return NextResponse.json({ error: "Video not found." }, { status: 404, headers: NO_STORE });
     if (new URL(request.url).searchParams.has("check")) return NextResponse.json({ allowed, minTierRank }, { headers: NO_STORE });
     if (!allowed) return NextResponse.json({ error: "This replay is for SIR Society members." }, { status: 403, headers: NO_STORE });
-    return new Response(null, { status: 302, headers: { ...NO_STORE, Location: await recordingLink(row) } });
+    return new Response(null, { status: 302, headers: { ...NO_STORE, Location: await recordingLink(row, published && minTierRank === 0) } });
   } catch (error) {
     console.error("[recordings] playback failed:", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: "This video is unavailable right now." }, { status: 503, headers: NO_STORE });

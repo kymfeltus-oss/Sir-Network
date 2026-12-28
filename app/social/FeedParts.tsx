@@ -8,7 +8,13 @@ import PostMedia from './PostMedia';
 import { CommentPanel } from './SocialComments';
 import { SocialIcon, type SocialIconName } from './SocialIcons';
 import { Avatar, FounderBadge, SafeImage, StoryMedia, fullDate, isFounder, longTime, mediaUrl, postHref, postMedia, profileHref, reducedMotion, relativeTime, useDialog, type FeedItem, type FeedProfile, type FeedUser, type PostAction, type SafetyActions, type ProfileDraft, type ProfileHighlight, type ProfileTab, type StoryGroup } from './SocialShared';
+import { cleanChoices, type ProfileLook } from '@/lib/profile-look';
+import { ProfileTools, VisitorActions, cinematicFonts } from './CinematicHeader';
+import MemberBanner from './MemberBanner';
+import ProfileLookEditor, { draftedLook, type LookDraft } from './ProfileLookEditor';
 import YourStats from './YourStats';
+import { WelcomeTile } from './WelcomePost';
+import banner from './CinematicHeader.module.css';
 import css from './Feed.module.css';
 
 /* ---------- Stories ---------- */
@@ -186,12 +192,19 @@ function SafetyItems({ item, handle, onReport, onBlock, close }: SafetyActions &
   </>;
 }
 
-export function PostMenu({ item, me, signInHref, onAction, onShare, onReport, onBlock }: SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onShare: (item: FeedItem) => void }) {
+/** What Sir William can do with his welcome post. */
+export type WelcomeAction = (item: FeedItem, action: 'edit' | 'pin' | 'unpin') => void;
+
+export function PostMenu({ item, me, signInHref, onAction, onShare, onReport, onBlock, onWelcome }: SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onShare: (item: FeedItem) => void; onWelcome?: WelcomeAction }) {
   const [copied, setCopied] = useState(false);
   const copy = async (close: () => void) => {
     try { await navigator.clipboard.writeText(new URL(postHref(item.id), window.location.origin).href); setCopied(true); window.setTimeout(() => { close(); setCopied(false); }, 900); } catch { close(); }
   };
   return <Menu>{close => <>
+    {onWelcome && me?.id === item.owner && (item.welcome || item.welcome_offer) ? <>
+      {item.welcome ? <button type="button" onClick={() => { close(); onWelcome(item, 'edit'); }}>Edit post</button> : null}
+      <button type="button" onClick={() => { close(); onWelcome(item, item.welcome?.pinned ? 'unpin' : 'pin'); }}>{item.welcome?.pinned ? 'Unpin welcome post' : item.welcome ? 'Pin welcome post' : 'Pin as welcome post'}</button>
+    </> : null}
     <button type="button" onClick={() => { close(); if (me) onAction(item, 'repost'); else window.location.href = signInHref; }}>{item.reposted ? 'Undo repost' : 'Repost'}{Number(item.reposts || 0) ? ` (${Number(item.reposts)})` : ''}</button>
     <button type="button" onClick={() => { close(); onShare(item); }}>Send in a message</button>
     <Link href={postHref(item.id)}>Go to post</Link>
@@ -214,9 +227,9 @@ export function PostHeader({ item, menu }: { item: FeedItem; menu?: ReactNode })
   </header>;
 }
 
-type PostCardProps = SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; onComments: (item: FeedItem) => void; onPosted: (item: FeedItem) => void };
+type PostCardProps = SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; onComments: (item: FeedItem) => void; onPosted: (item: FeedItem) => void; onWelcome?: WelcomeAction };
 
-export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onReport, onBlock, onComments, onPosted, detail = false, hideMedia = false, eager = false }: PostCardProps & { detail?: boolean; hideMedia?: boolean; eager?: boolean }) {
+export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onReport, onBlock, onComments, onPosted, onWelcome, detail = false, hideMedia = false, eager = false }: PostCardProps & { detail?: boolean; hideMedia?: boolean; eager?: boolean }) {
   const { format, ids } = postMedia(item);
   const options = item.social?.options || [];
   const handle = item.owner_handle || 'member';
@@ -230,7 +243,7 @@ export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onRe
   const action = (icon: SocialIconName, label: string, onClick: (event: MouseEvent<HTMLElement>) => void, state = '', pressed?: boolean) => <button type="button" className={`${css.iconButton} ${state}`} aria-label={label} aria-pressed={pressed} onClick={onClick}><SocialIcon name={icon} /></button>;
 
   return <article ref={me?.id === item.owner ? undefined : impressionRef(item.id)} className={css.post} aria-label={`Post from @${handle}`}>
-    <PostHeader item={item} menu={<PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} />} />
+    <PostHeader item={item} menu={<PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} />} />
     {hideMedia ? null : <PostMedia item={item} me={me} signInHref={signInHref} eager={eager} onLike={() => onAction(item, 'like', true)} onVote={choice => onVote(item, choice)} />}
     <div className={css.actions}>
       {action('heart', item.liked ? 'Unlike' : 'Like', () => me ? onAction(item, 'like') : signIn(), item.liked ? css.liked : '', Boolean(item.liked))}
@@ -247,7 +260,7 @@ export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onRe
       })}</div> : null}
       <p className={css.likes}>{likes ? `${likes.toLocaleString()} ${likes === 1 ? 'like' : 'likes'}` : 'Be the first to like this'}</p>
       {pollCopy ? <CommunityPollPrompt copy={pollCopy} /> : null}
-      {!pollCopy && (!textOnly || body.length > 280 || detail) && (body || item.title) ? <Caption key={item.id} item={item} full={detail} /> : null}
+      {!pollCopy && !item.welcome && (!textOnly || body.length > 280 || detail) && (body || item.title) ? <Caption key={item.id} item={item} full={detail} /> : null}
       {comments && !detail ? <button type="button" className={css.viewComments} onClick={openComments}>{comments === 1 ? 'View 1 comment' : `View all ${comments.toLocaleString()} comments`}</button> : null}
       <Link href={postHref(item.id)} className={css.timestamp} title={fullDate(item.created)}><time dateTime={item.created ? new Date(item.created * 1000).toISOString() : undefined}>{longTime(item.created)}</time></Link>
     </div>
@@ -271,7 +284,7 @@ export function MediaGrid({ items, label, onOpen }: { items: FeedItem[]; label: 
     const text = String(item.title || item.body || 'Post');
     const video = format === 'video' || format === 'reel';
     return <Link key={item.id} className={css.gridItem} href={postHref(item.id)} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(item); }} aria-label={`${video ? 'Video' : 'Post'} from @${item.owner_handle || 'member'}: ${text.slice(0, 80)}`}>
-      {ids[0] && video ? <video src={mediaUrl(ids[0])} muted playsInline preload="metadata" tabIndex={-1} /> : ids[0] && format !== 'audio' ? <SafeImage src={mediaUrl(ids[0])} alt="" loading="lazy" /> : <span className={`${css.gridText} ${format === 'poll' ? css.gridPoll : ''}`}><span>{text}</span></span>}
+      {item.welcome ? <WelcomeTile item={item} /> : ids[0] && video ? <video src={mediaUrl(ids[0])} muted playsInline preload="metadata" tabIndex={-1} /> : ids[0] && format !== 'audio' ? <SafeImage src={mediaUrl(ids[0])} alt="" loading="lazy" /> : <span className={`${css.gridText} ${format === 'poll' ? css.gridPoll : ''}`}><span>{text}</span></span>}
       {video || ids.length > 1 ? <span className={css.gridBadge}><SocialIcon name={video ? 'reels' : 'layers'} /></span> : null}
       <span className={css.gridOverlay} aria-hidden="true"><span><SocialIcon name="heart" />{Number(item.likes || 0)}</span><span><SocialIcon name="comment" />{Number(item.comments || 0)}</span></span>
     </Link>;
@@ -286,40 +299,45 @@ const profileTabs: Array<{ key: ProfileTab; label: string; icon: SocialIconName 
   { key: 'posts', label: 'Posts', icon: 'grid' }, { key: 'reels', label: 'Reels', icon: 'reels' }, { key: 'saved', label: 'Saved', icon: 'bookmark' }
 ];
 
-export function ProfileHeader({ account, own, onBlock, editing, draft, tab, busy, highlights, hasStory, unseenStory, onStory, onEdit, onSave, onCancel, onFollow, onMessage, onTabChange, onHighlightOpen, onFieldChange }: {
+/** A member's profile: the cinematic banner every account has, then their own stats, highlights and tabs. */
+export function ProfileHeader({ account, own, executive, menu, onBack, onNotice, onBlock, editing, draft, tab, busy, highlights, hasStory, unseenStory, onStory, onEdit, onSave, onCancel, onFollow, onMessage, onTabChange, onHighlightOpen, onFieldChange }: {
   account: FeedProfile; own: boolean; editing: boolean; draft: ProfileDraft; tab: ProfileTab; busy: boolean; highlights: ProfileHighlight[]; hasStory: boolean; unseenStory: boolean;
-  onBlock: () => void; onStory: () => void; onEdit: () => void; onSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>; onCancel: () => void; onFollow: () => void; onMessage: () => void;
+  /** This account also has a published executive profile, with a portrait of its own. */
+  executive: boolean;
+  /** The links of the "More" menu. */
+  menu: ReactNode; onBack: () => void; onNotice: (text: string) => void;
+  onBlock: () => void; onStory: () => void; onEdit: () => void; onSave: (event: FormEvent<HTMLFormElement>, look: LookDraft | null) => void | Promise<void>; onCancel: () => void; onFollow: () => void; onMessage: () => void;
   onTabChange: (tab: ProfileTab) => void; onHighlightOpen: (highlight: ProfileHighlight) => void; onFieldChange: (field: keyof ProfileDraft, value: string | boolean) => void;
 }) {
-  const followed = Boolean(account.following || account.follow_request_pending);
-  const stats: Array<[string, number | undefined]> = [['Posts', account.posts], ['Followers', account.followers], ['Following', account.following_count]];
-  return <>
-    <header className={css.profileHeader}>
-      <h1 className={css.profileHandle}>{account.handle}{isFounder(account.handle) ? <FounderBadge /> : null}</h1>
-      <div className={css.profileTop}>
-        <button type="button" className={css.profileAvatar} onClick={onStory} disabled={!hasStory} aria-label={hasStory ? `View @${account.handle}'s story` : `@${account.handle}'s profile photo`}>
-          <span className={`${css.ring} ${hasStory ? (unseenStory ? '' : css.ringSeen) : css.ringNone}`}><span className={css.ringGap}><Avatar src={account.avatar} name={account.name || account.handle} size={84} /></span></span>
-        </button>
-        <dl className={css.profileStats}>{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{Number(value || 0).toLocaleString()}</dd></div>)}</dl>
-      </div>
-      <div className={css.profileBio}>
-        <strong>{account.name}</strong>
-        {account.bio ? <p>{account.bio}</p> : null}
-        {account.website && /^https?:\/\//i.test(account.website) ? <a href={account.website} target="_blank" rel="noreferrer">{account.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a> : null}
-      </div>
-      <div className={css.profileActions}>
-        {own ? <button type="button" className={css.profileButton} onClick={onEdit} aria-expanded={editing}>Edit Profile</button> : account.blocked ? <button type="button" className={css.profileButton} onClick={onBlock} disabled={busy}>Unblock</button> : <>
-          <button type="button" className={`${css.profileButton} ${followed ? '' : css.profileButtonPrimary}`} onClick={onFollow} disabled={busy} aria-pressed={followed}>{account.following ? 'Following' : account.follow_request_pending ? 'Requested' : account.private ? 'Request to follow' : 'Follow'}</button>
-          <button type="button" className={css.profileButton} onClick={onMessage}>Message</button>
-          <Menu>{close => <button type="button" className={css.dangerItem} onClick={() => { close(); onBlock(); }}>Block @{account.handle}</button>}</Menu>
-        </>}
-      </div>
-    </header>
-    {editing && own ? <form className={css.profileEdit} onSubmit={onSave}>
+  const name = account.name || account.handle;
+  const saved: ProfileLook = account.look || { ...cleanChoices(null), picture: account.avatar ? { url: account.avatar, width: 0, height: 0, sizes: [] } : null, cover_picture: null };
+  const [lookDraft, setLookDraft] = useState<LookDraft | null>(null);
+  const [lookError, setLookError] = useState('');
+  useEffect(() => { setLookDraft(null); setLookError(''); }, [editing, account.id]);
+  const look = editing && lookDraft ? draftedLook(saved, lookDraft) : saved;
+  // The circle shows the square that belongs to the picture, not the whole photo.
+  return <div className={`${css.memberProfile} ${cinematicFonts}`}>
+    <MemberBanner name={name} handle={account.handle} tagline={account.bio} look={look} circlePicture={editing && lookDraft?.picture ? lookDraft.picture.squareUrl : undefined}
+      metrics={{ posts: Number(account.posts || 0), followers: Number(account.followers || 0), following: Number(account.following_count || 0), likes: account.likes }}
+      story={hasStory ? { unseen: unseenStory, onOpen: onStory } : null}
+      storyButton={<button type="button" className={css.profileAvatar} onClick={onStory} aria-label={`View @${account.handle}'s story`}><span className={`${css.ring} ${unseenStory ? '' : css.ringSeen}`}><span className={css.ringGap}><Avatar src={account.avatar} name={name} size={40} /></span></span><span>Story</span></button>}
+      badge={isFounder(account.handle) ? <FounderBadge /> : null}
+      detail={account.website && /^https?:\/\//i.test(account.website) ? <a className={css.profileWebsite} href={account.website} target="_blank" rel="noreferrer">{account.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a> : null}
+      tools={<ProfileTools name={name} menu={menu} onBack={onBack} onNotice={onNotice} />}
+      actions={own ? <button type="button" className={`${banner.button} ${banner.primary}`} onClick={onEdit} aria-expanded={editing}>Edit profile</button>
+        : account.blocked ? <button type="button" className={banner.button} onClick={onBlock} disabled={busy}>Unblock</button>
+        : <VisitorActions following={Boolean(account.following)} requested={Boolean(account.follow_request_pending)} isPrivate={Boolean(account.private)} busy={busy} onFollow={onFollow} onMessage={onMessage} />} />
+    <div className={css.memberBody}>
+    {editing && own ? <form className={css.profileEdit} onSubmit={event => onSave(event, lookDraft)}>
       <label>Name<input value={draft.name} onChange={event => onFieldChange('name', event.target.value)} maxLength={80} required /></label>
       <label>Bio<textarea value={draft.bio} onChange={event => onFieldChange('bio', event.target.value)} maxLength={500} /></label>
       <label>Website<input value={draft.website} onChange={event => onFieldChange('website', event.target.value)} inputMode="url" maxLength={500} /></label>
       <label className={css.profileCheck}><input type="checkbox" checked={draft.private} onChange={event => onFieldChange('private', event.target.checked)} /> Private account</label>
+      {/* Without the saved look, a change here would replace every choice with the first ones. */}
+      {account.look ? <ProfileLookEditor saved={saved} draft={lookDraft || { choices: cleanChoices(saved) }} name={name} busy={busy} executive={executive}
+        onChange={change => { setLookError(''); setLookDraft(current => change(current || { choices: cleanChoices(saved) })); }} onError={setLookError} />
+        : <p className={css.yourStatsError} role="status">Your pictures and banner could not be loaded. Reload the page to change them.</p>}
+      {lookError ? <p className={css.yourStatsError} role="alert">{lookError}</p> : null}
       <div className={css.profileActions}>
         <button type="submit" className={`${css.profileButton} ${css.profileButtonPrimary}`} disabled={busy}>Save profile</button>
         <button type="button" className={css.profileButton} onClick={onCancel} disabled={busy}>Cancel</button>
@@ -339,7 +357,8 @@ export function ProfileHeader({ account, own, onBlock, editing, draft, tab, busy
     <nav className={css.profileTabs} aria-label="Profile content">
       {profileTabs.filter(entry => own || entry.key !== 'saved').map(entry => <button type="button" key={entry.key} className={tab === entry.key ? css.profileTabActive : ''} onClick={() => onTabChange(entry.key)} aria-pressed={tab === entry.key} aria-label={entry.label} title={entry.label}><SocialIcon name={entry.icon} /></button>)}
     </nav>
-  </>;
+    </div>
+  </div>;
 }
 
 export function PostLightbox({ items, openId, onOpen, onClose, ...card }: Omit<PostCardProps, 'item' | 'onComments'> & { items: FeedItem[]; openId: number; onOpen: (id: number) => void; onClose: () => void }) {

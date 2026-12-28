@@ -1,0 +1,5 @@
+.card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 18px 20px; border: 1px solid #1f2937; border-radius: 10px; background: #07090d; color: #fff; }
+.card span { color: #d4af37; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.card p { margin-top: 4px; color: #a9b0bb; font-size: 14px; }
+.card a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1px solid #d4af37; border-radius: 8px; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+.card a:hover { background: #d4af37; color: #0b0803; }

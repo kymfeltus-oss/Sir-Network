@@ -2,7 +2,9 @@ import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
+import { requireExecutive } from '@/lib/executive/profile';
 import { reserveUpload, reservedUpload } from '@/lib/social-storage';
+import { executiveUploadProblem } from '@/lib/social-upload';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,7 +16,9 @@ export async function PUT(request: Request) {
   try {
     const user = authRequired(await currentUser(request));
     const data = await readJson(request);
-    return NextResponse.json(await reserveUpload(Number(user.id), String(data.type || ''), Number(data.bytes)), { status: 201 });
+    const executive = data.purpose === 'executive';
+    if (executive) await requireExecutive(user);
+    return NextResponse.json(await reserveUpload(Number(user.id), String(data.type || ''), Number(data.bytes), executive ? executiveUploadProblem : undefined), { status: 201 });
   } catch (error) { return handleError(error); }
 }
 

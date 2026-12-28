@@ -19,7 +19,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if ('response' in access) return access.response;
     const { id } = await context.params;
     const body = await readJson(request);
-    const item = await updateLiveCatalogVideo(idFrom(id), body);
+    const item = await updateLiveCatalogVideo(idFrom(id), body, Number(access.user.id));
     const action = body.archived === true ? 'live_catalog.archive'
       : body.archived === false ? 'live_catalog.restore'
         : body.status === 'hidden' ? 'live_catalog.hide'

@@ -207,13 +207,22 @@ function rowOutput(row: CatalogRow): LiveCatalogVideo {
 
 async function readVideo(id: number) { return dbGet<CatalogRow>('SELECT * FROM live_catalog_videos WHERE id=?', [id]); }
 
+const usedInCatalog = async (mediaUrl: string) => Boolean(await dbGet('SELECT 1 AS present FROM live_catalog_videos WHERE playback_url=? OR thumbnail_url=? LIMIT 1', [mediaUrl, mediaUrl]));
+
+/** Refuses a video that names somebody else's upload, because publishing it would open that file to everyone. Files the library already uses stay usable by every administrator. */
+async function checkCatalogMedia(urls: string[], userId: number | null) {
+  for (const url of new Set(urls)) {
+    const id = catalogMediaIdFromUrl(url);
+    const owner = id && (await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]))?.owner;
+    if (owner && Number(owner) !== userId && !await usedInCatalog(url)) throw new ApiError('Upload this file to the video library first.', 403);
+  }
+}
+
 async function cleanupCatalogMedia(urls: string[]) {
   for (const url of [...new Set(urls)]) {
     const id = catalogMediaIdFromUrl(url);
     if (!id) continue;
-    const mediaUrl = catalogMediaUrl(id);
-    const referenced = await dbGet('SELECT 1 AS present FROM live_catalog_videos WHERE playback_url=? OR thumbnail_url=? LIMIT 1', [mediaUrl, mediaUrl]);
-    if (!referenced) await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+    if (!await usedInCatalog(catalogMediaUrl(id))) await dbRun('DELETE FROM social_media WHERE id=?', [id]);
   }
 }
 
@@ -253,6 +262,7 @@ async function normalizedInput(input: LiveCatalogInput, existing?: CatalogRow) {
 export async function createLiveCatalogVideo(input: LiveCatalogInput) {
   await ensureDatabaseSchema();
   const clean = await normalizedInput(input); const timestamp = Math.floor(Date.now() / 1000);
+  await checkCatalogMedia([clean.playbackUrl, clean.thumbnailUrl], clean.createdBy);
   return dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE is_featured=?', [dbBool(false), dbBool(false), timestamp, dbBool(true)]);
     const id = await dbInsert('INSERT INTO live_catalog_videos(title,description,category,source_type,playback_url,mux_playback_id,thumbnail_url,duration_label,is_featured,is_active,status,featured,archived,sort_order,created_by,created_at,updated_at,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.createdBy, timestamp, timestamp, clean.publishedAt]);
@@ -260,11 +270,12 @@ export async function createLiveCatalogVideo(input: LiveCatalogInput) {
   });
 }
 
-export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput) {
+export async function updateLiveCatalogVideo(id: number, input: LiveCatalogInput, userId: number) {
   await ensureDatabaseSchema();
   if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('Invalid catalog video ID.', 400);
   const existing = await readVideo(id); if (!existing) throw new ApiError('Catalog video not found.', 404);
   const clean = await normalizedInput(input, existing); const timestamp = Math.floor(Date.now() / 1000);
+  await checkCatalogMedia([clean.playbackUrl, clean.thumbnailUrl], userId);
   const video = await dbTransaction(async () => {
     if (clean.featured) await dbRun('UPDATE live_catalog_videos SET featured=?,is_featured=?,updated_at=? WHERE id<>?', [dbBool(false), dbBool(false), timestamp, id]);
     await dbRun('UPDATE live_catalog_videos SET title=?,description=?,category=?,source_type=?,playback_url=?,mux_playback_id=?,thumbnail_url=?,duration_label=?,is_featured=?,is_active=?,status=?,featured=?,archived=?,sort_order=?,published_at=?,updated_at=? WHERE id=?', [clean.title, clean.description, clean.category, clean.sourceType, clean.playbackUrl, clean.muxPlaybackId, clean.thumbnailUrl, clean.durationLabel, dbBool(clean.featured), dbBool(clean.active), clean.status, dbBool(clean.featured), dbBool(clean.archived), clean.sortOrder, clean.publishedAt, timestamp, id]);

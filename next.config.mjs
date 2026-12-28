@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // The image resizer keeps its copies for hours without asking who may still see them, so it may only read the site's own
+  // artwork, never a member's files.
+  images: { localPatterns: [{ pathname: '/assets/**', search: '' }] },
   async redirects() {
     return [
       { source: '/index.html', destination: '/', permanent: false },

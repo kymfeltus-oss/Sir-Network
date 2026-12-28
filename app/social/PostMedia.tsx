@@ -4,6 +4,7 @@ import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactN
 import CommunityPoll, { communityPollCopy } from './CommunityPoll';
 import { MediaFallback, SafeImage, mediaUrl, postMedia, reducedMotion, type FeedItem, type FeedUser } from './SocialShared';
 import { SocialIcon } from './SocialIcons';
+import WelcomePost from './WelcomePost';
 import css from './Feed.module.css';
 
 // One sound choice for every video in Social: unmuting one keeps the next ones unmuted.
@@ -124,6 +125,8 @@ export default function PostMedia({ item, me, signInHref, onLike, onVote, eager 
   // A Discover poll (lib/discover-poll.ts) shows its branded voting body in place of the media.
   const pollCopy = format === 'poll' && options.length ? communityPollCopy(item.extra) : null;
   if (pollCopy) return <CommunityPoll postId={item.id} copy={pollCopy} question={title} body={body} options={options} votes={options.map((_, index) => Number(item.social?.votes?.[index] || 0))} myVote={item.social?.my_vote ?? null} signedIn={Boolean(me)} signInHref={signInHref} onVote={onVote} />;
+
+  if (item.welcome) return <WelcomePost item={item} taps={taps}>{heart}</WelcomePost>;
 
   if (ids.length && (format === 'video' || format === 'reel')) return <VideoStage className={`${css.frame} ${css.frameVideo}`} src={mediaUrl(ids[0])} alt={title || `Video from @${handle}`} canLike={Boolean(me)} onLike={onLike} />;
 

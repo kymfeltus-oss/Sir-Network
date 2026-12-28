@@ -14,6 +14,7 @@ import {
   createMedia,
   createSocialRecord,
   createNotice,
+  checkAttachedMedia,
   deleteMedia,
   joinCircle,
   listCircles,
@@ -94,7 +95,8 @@ export async function GET(request: Request, context: Context) {
       if (media.link) return new Response(null, { status: 302, headers: { 'Cache-Control': 'private, no-store', Location: media.link } });
       // Older media: answers the part requests that Safari needs to play a video.
       const response = catalogMediaResponse(request, media.row!);
-      response.headers.set('Cache-Control', 'private, max-age=300');
+      // No browser keeps a copy of a cover: hiding it closes it at once.
+      response.headers.set('Cache-Control', media.cover ? 'private, no-store' : 'private, max-age=300');
       return response;
     }
     if (path[0] === 'stories' && path[1] === 'archive') return NextResponse.json({ items: await storyArchive(authRequired(user)) });
@@ -267,6 +269,7 @@ export async function PUT(request: Request, context: Context) {
       const owned = await dbGet('SELECT 1 AS ok FROM records WHERE id=? AND owner=? AND state=?', [recordId, user.id, 'draft']);
       if (!owned) throw new Error('Draft unavailable.');
       const extra = data.extra && typeof data.extra === 'object' ? JSON.stringify(data.extra) : JSON.stringify({ format: data.format || 'text' });
+      await checkAttachedMedia(extra, user);
       await dbRun('UPDATE records SET title=?,body=?,extra=?,updated=? WHERE id=? AND owner=? AND state=?', [boundedText(data.title, 160, 'Title', false), boundedText(data.body, 20_000, 'Body', false), extra, now(), recordId, user.id, 'draft']);
       return NextResponse.json({ id: recordId, updated: true });
     }

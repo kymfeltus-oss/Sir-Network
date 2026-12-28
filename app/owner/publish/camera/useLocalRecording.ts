@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RecordingAudio } from "./recordingAudio";
 
 /* Local recording of the camera broadcast on the host's own device (MediaRecorder). Nothing is uploaded: when
    recording stops, the file is offered as a download. Flipping the camera starts a new part, because a
-   recorder cannot switch to a different camera mid-file; each part is its own file. */
+   recorder cannot switch to a different camera mid-file; each part is its own file. A change of sound alone (the
+   soundboard) stays in the same file. */
 
 export type SavedRecording = { url: string; name: string; bytes: number; saved: boolean };
 
@@ -43,6 +45,10 @@ export function useLocalRecording() {
   const stopWaitersRef = useRef<Array<() => void>>([]);
   const sessionStampRef = useRef<string | null>(null);
   const partRef = useRef(0);
+  /** What the page sends out now, also while a part is being closed. */
+  const streamRef = useRef<MediaStream | null>(null);
+  /** The recording's sound; null when this browser cannot mix it, and then a change of sound starts a new part. */
+  const audioRef = useRef<RecordingAudio | null>(null);
   const urlsRef = useRef<string[]>([]);
   const [recording, setRecording] = useState(false);
   const [bytes, setBytes] = useState(0);
@@ -112,33 +118,73 @@ export function useLocalRecording() {
     recorder.stop();
   }), []);
 
+  const closeAudio = useCallback(() => {
+    audioRef.current?.close();
+    audioRef.current = null;
+  }, []);
+
+  /** What goes into the file: the picture that is sent, with the recording's own sound. */
+  const recorded = useCallback(() => {
+    const stream = streamRef.current ?? new MediaStream();
+    return audioRef.current ? new MediaStream([...stream.getVideoTracks(), audioRef.current.track]) : stream;
+  }, []);
+
+  /** Closes the current file and goes on in a new one. */
+  const nextPart = useCallback(async () => {
+    if (!recorderRef.current) return;
+    await stopPart();
+    // Two changes at once: the other one has gone on already, with what is sent now.
+    if (recorderRef.current) return;
+    if (!startPart(recorded())) {
+      closeAudio();
+      setRecording(false);
+      setStartedAt(null);
+    }
+  }, [closeAudio, recorded, startPart, stopPart]);
+
   const start = useCallback((stream: MediaStream) => {
     if (recorderRef.current) return;
+    streamRef.current = stream;
+    closeAudio();
+    const [sound] = stream.getAudioTracks();
+    if (sound) {
+      try {
+        const audio = new RecordingAudio(sound, () => {
+          if (audioRef.current !== audio) return;
+          audioRef.current = null;
+          void nextPart();
+        });
+        audioRef.current = audio;
+      } catch { /* The page's own track is recorded instead. */ }
+    }
     setError(null);
     setBytes(0);
     partRef.current = 0;
     sessionStampRef.current = null;
-    if (startPart(stream)) {
+    if (startPart(recorded())) {
       setRecording(true);
       setStartedAt(Date.now());
-    }
-  }, [startPart]);
+    } else closeAudio();
+  }, [closeAudio, nextPart, recorded, startPart]);
 
   const stop = useCallback(async () => {
     await stopPart();
+    closeAudio();
     setRecording(false);
     setStartedAt(null);
-  }, [stopPart]);
+  }, [closeAudio, stopPart]);
 
-  /** The camera changed (flip): close the current file and continue in a new part on the new stream. */
+  /** What is sent has changed. Another picture (camera flip) goes on in a new part; another sound stays in this one. */
   const continueWith = useCallback(async (stream: MediaStream) => {
-    if (!recorderRef.current) return;
-    await stopPart();
-    if (!startPart(stream)) {
-      setRecording(false);
-      setStartedAt(null);
+    const samePicture = streamRef.current?.getVideoTracks()[0] === stream.getVideoTracks()[0];
+    streamRef.current = stream;
+    const [sound] = stream.getAudioTracks();
+    if (audioRef.current && sound) {
+      try { audioRef.current.use(sound); } catch { closeAudio(); }
+      if (samePicture && audioRef.current) return;
     }
-  }, [startPart, stopPart]);
+    await nextPart();
+  }, [closeAudio, nextPart]);
 
   const markSaved = useCallback((url: string) => {
     setFiles((list) => list.map((file) => (file.url === url ? { ...file, saved: true } : file)));
@@ -165,6 +211,7 @@ export function useLocalRecording() {
   useEffect(() => () => {
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
+    audioRef.current?.close();
   }, []);
 
   return { recording, bytes, startedAt, files, error, start, stop, continueWith, markSaved, dismiss };

@@ -10,9 +10,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const access = await requireAdmin(request);
     if ('response' in access) return access.response;
-    const row = await readCatalogMedia((await context.params).id, false);
+    const row = await readCatalogMedia((await context.params).id, access.user);
     if (!row) return NextResponse.json({ error: 'Catalog media unavailable.' }, { status: 404 });
-    return catalogMediaResponse(request, row);
+    const response = catalogMediaResponse(request, row);
+    response.headers.set('Cache-Control', 'private, max-age=300');
+    return response;
   } catch (error) {
     return handleError(error);
   }

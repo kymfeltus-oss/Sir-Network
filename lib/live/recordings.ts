@@ -50,10 +50,13 @@ export async function recordingPublished(id: string) {
   return Boolean(await dbGet("SELECT 1 AS ok FROM live_catalog_videos WHERE playback_url=? AND is_active=? AND archived=? LIMIT 1", [recordingUrl(id), dbBool(true), dbBool(false)]));
 }
 
-export const recordingLink = (row: RecordingRow) => storedFileLink(row.pathname);
+/** For a replay not everyone may watch. The player asks again when it runs out (CatalogVideoPlayer), and is checked again. */
+const LIMITED_LINK_MS = 30 * 60 * 1000;
 
-export async function storedFileLink(pathname: string) {
-  const validUntil = Date.now() + LINK_MS;
+export const recordingLink = (row: RecordingRow, forEveryone: boolean) => storedFileLink(row.pathname, forEveryone ? LINK_MS : LIMITED_LINK_MS);
+
+export async function storedFileLink(pathname: string, lastsMs = LINK_MS) {
+  const validUntil = Date.now() + lastsMs;
   const token = await issueSignedToken({ pathname, operations: ["get"], validUntil });
   return (await presignUrl(token, { operation: "get", pathname, access: "private", validUntil })).presignedUrl;
 }

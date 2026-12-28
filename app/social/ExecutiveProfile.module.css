@@ -1,0 +1,81 @@
+/* The executive layer: gold or platinum emblem, seal and signature, greeting, show banner and tabs. See CinematicHeader.module.css for --u. */
+.profile { --u: calc(min(100vw, 460px) / 898); --cinema: #030205; --metal: #e3ac3e; --metal-bar: #dfa63a; --metal-heard: #fff3cf; --metal-play: radial-gradient(circle at 35% 25%, #f7cd6b, #dc9a2c 70%); width: min(100%, 1080px); margin: 0 auto; color: #fff; font-family: var(--font-editorial), Arial, sans-serif; }
+
+.platinum { --metal: #c9cbd0; --metal-bar: #c4c6cb; --metal-heard: #fff; --metal-play: conic-gradient(from 20deg, #f3f3f5, #9b9da2, #ececee, #8e9095, #f0f0f2, #a4a6ab, #f3f3f5); }
+
+/* The platinum design sets the name a little smaller and wider, and tucks the signature in under the handle. */
+.platinum h1 { font-size: calc(135 * var(--u)); line-height: .945; --narrow: .85; }
+.platinum .signature { width: calc(412 * var(--u)); margin: calc(-16 * var(--u)) 0 calc(-28 * var(--u)) calc(-8 * var(--u)); }
+
+.designation { display: grid; justify-items: start; gap: calc(6 * var(--u)); color: var(--metal); font-size: max(9.500px, calc(23.500 * var(--u))); font-weight: 500; line-height: 1.2; letter-spacing: .26em; }
+.crown { width: calc(52 * var(--u)); height: calc(37 * var(--u)); }
+.circuit { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; z-index: -1; width: calc(420 * var(--u)); height: calc(300 * var(--u)); fill: none; stroke: #8d9096; stroke-width: 1.300; opacity: .62; }
+.circuit g { fill: #26282c; stroke: #a5a8ae; stroke-width: 1.500; }
+.verified { flex: none; width: calc(37 * var(--u)); height: calc(37 * var(--u)); }
+.signature { display: block; width: calc(400 * var(--u)); margin: calc(-6 * var(--u)) 0 calc(-20 * var(--u)); clip-path: inset(-10% 100% -10% 0); }
+.signature img { display: block; width: 100%; height: auto; }
+.signed { animation: sign 1.800s cubic-bezier(.45, .05, .35, 1) .350s forwards; }
+@keyframes sign { to { clip-path: inset(-10% -2% -10% 0); } }
+
+.bellOn svg { fill: var(--metal); color: var(--metal); }
+
+.greeting { display: flex; align-items: center; gap: calc(22 * var(--u)); min-height: calc(max(48px, 86 * var(--u))); margin: calc(20 * var(--u)) calc(26 * var(--u)) 0; padding: 0 calc(20 * var(--u)); border: 1px solid #5c5c63; border-radius: calc(14 * var(--u)); background: #050507; }
+.play { position: relative; display: grid; flex: none; place-items: center; width: calc(64 * var(--u)); min-width: 32px; height: calc(64 * var(--u)); min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--metal-play); color: #0b0803; cursor: pointer; }
+.play::before { content: ''; position: absolute; inset: -7px; }
+.play svg { width: 58%; height: 58%; }
+.greeting strong { flex: none; max-width: 46%; padding-left: calc(24 * var(--u)); border-left: 1px solid #5c5c63; font-size: max(12.500px, calc(27 * var(--u))); font-weight: 600; line-height: calc(40 * var(--u)); min-height: calc(40 * var(--u)); }
+.wave { display: flex; flex: 1; align-items: center; gap: calc(4 * var(--u)); min-width: 0; height: 26px; overflow: hidden; cursor: pointer; touch-action: pan-y; }
+.wave i { flex: 1 1 0; min-width: 1px; max-width: 3px; border-radius: 9px; background: var(--metal-bar); }
+.wave .heard { background: var(--metal-heard); }
+.greeting time { flex: none; color: #d8d8dc; font-size: max(11px, calc(23 * var(--u))); font-variant-numeric: tabular-nums; }
+
+.banner { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: calc(208 * var(--u)); margin: calc(20 * var(--u)) calc(27 * var(--u)) 0; padding: calc(18 * var(--u)) calc(29 * var(--u)); overflow: hidden; color: #fff; text-decoration: none; }
+/* The whole picture, on the right; its left edge fades into the banner. */
+.banner img { position: absolute; top: 0; right: 0; z-index: -2; width: auto; max-width: none; height: 100%; -webkit-mask-image: linear-gradient(to right, transparent, #000 32%); mask-image: linear-gradient(to right, transparent, #000 32%); }
+.banner::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(60% 150% at 22% 100%, #8a064866, transparent), linear-gradient(to right, #1b0711 40%, #1b071199 50%, transparent 66%); }
+.bannerLab { width: calc(100% - 54 * var(--u)); border: 0; background: #0a0a0c; font: inherit; text-align: left; cursor: pointer; }
+.bannerLab::before { content: none; }
+.badge { margin-bottom: calc(14 * var(--u)); padding: calc(7 * var(--u)) calc(15 * var(--u)); border-radius: calc(8 * var(--u)); background: #eb0364; font-size: max(11px, calc(27 * var(--u))); font-weight: 700; line-height: 1.1; }
+.badgeGold { background: #e3ac3e; color: #130d02; }
+.badgeLime { background: #d7fc05; color: #0b0d00; }
+.banner strong { max-width: 70%; font-size: max(17px, calc(43 * var(--u))); font-weight: 700; line-height: 1.12; letter-spacing: -.03em; }
+.bannerLine { display: flex; align-items: center; gap: calc(12 * var(--u)); margin-top: calc(10 * var(--u)); font-size: max(12.500px, calc(26 * var(--u))); }
+.bannerLine svg { width: calc(37 * var(--u)); height: calc(37 * var(--u)); }
+
+.tabs { display: flex; gap: calc(44 * var(--u)); margin: calc(8 * var(--u)) calc(18 * var(--u)) 0; border-bottom: 1px solid #55555b; overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; min-height: 44px; margin-bottom: 0; padding: 0 calc(13 * var(--u)); border: 0; border-bottom: 3px solid transparent; background: transparent; color: #d6d6da; font: 500 max(13.500px, calc(28 * var(--u))) / 1 var(--font-editorial), Arial, sans-serif; cursor: pointer; }
+.tabs button[aria-pressed='true'] { border-bottom-color: #d7fc05; color: #fff; font-weight: 700; }
+.tabs button:focus-visible { outline-offset: -4px; }
+
+.grid { padding: calc(20 * var(--u)) calc(18 * var(--u)) 0; }
+.grid > div[role='group'] { gap: calc(11 * var(--u)); }
+.grid > div[role='group'] > a { aspect-ratio: 5 / 6; }
+.empty { padding: 44px 20px; color: #a9a9ae; font-size: 14px; text-align: center; }
+.replays { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 10px; }
+.replays a { display: grid; align-content: start; gap: 6px; color: #fff; text-decoration: none; }
+.replays a > span { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; background: #161618; }
+.replays img { width: 100%; height: 100%; object-fit: cover; }
+.replays small { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 4px; background: #000c; font-size: 11px; }
+.replays strong { font-size: 13px; font-weight: 600; line-height: 1.3; }
+
+.scrim { position: fixed; inset: 0; z-index: 130; display: grid; align-items: end; background: #000a; }
+.sheet { --u: .434px; display: grid; gap: 12px; width: min(100%, 460px); margin: 0 auto; padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; background: #18181b; }
+.sheet:focus { outline: none; }
+.sheet h2 { font-size: 20px; font-weight: 700; }
+.sheet p { color: #c9c9ce; font-size: 14px; line-height: 1.5; }
+.sheet .sheetError { color: #ff8fa7; }
+.sheetActions { display: flex; gap: 10px; }
+
+@media (min-width: 701px) {
+  .scrim { align-items: center; }
+  .sheet { border-radius: 18px; }
+}
+@media (min-width: 901px) {
+  .profile { --u: .66px; }
+  /* The same edges as the row of buttons above them. */
+  .banner { min-height: 178px; margin-right: calc(26 * var(--u)); margin-left: calc(26 * var(--u)); }
+  .bannerLab { width: calc(100% - 52 * var(--u)); }
+  .wave { justify-content: space-between; }
+  .grid > div[role='group'] { gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .signature { clip-path: none; animation: none; } }

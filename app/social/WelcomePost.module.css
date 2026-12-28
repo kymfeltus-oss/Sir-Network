@@ -1,0 +1,34 @@
+/* The welcome post. Sizes follow the approved 898px wide profile design: --u is one of its pixels at this card's width. */
+.frame { position: relative; container-type: inline-size; overflow: hidden; background: #030205; color: #fff; font-family: var(--font-editorial), Arial, sans-serif; touch-action: manipulation; }
+.card { --u: calc(min(100cqw, 520px) / 898); --metal: #e3ac3e; }
+
+.stage { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; min-height: calc(800 * var(--u)); padding: calc(34 * var(--u)) calc(36 * var(--u)) 0; }
+.portrait { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(90% 80% at 85% 25%, #26222e, transparent 70%), #050506; }
+.portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 100% 0; }
+.portrait::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #030205 1%, #030205e6 13%, transparent 40%), linear-gradient(to right, #030205e6, #03020599 32%, transparent 58%); }
+.designation { display: grid; justify-items: start; gap: calc(6 * var(--u)); margin-bottom: calc(18 * var(--u)); color: var(--metal); font-size: max(9.500px, calc(23.500 * var(--u))); font-weight: 500; line-height: 1.2; letter-spacing: .26em; }
+/* The letters are narrowed as in the profile's name; the box is as much wider, so each line ends before the face. */
+.headline { width: calc(630 * var(--u)); font: 400 calc(150 * var(--u)) / .92 var(--font-display), Impact, sans-serif; letter-spacing: -.012em; text-transform: uppercase; overflow-wrap: anywhere; transform: scaleX(.715); transform-origin: 0 0; }
+.headline i, .tileTitle i { display: inline-block; width: .19em; height: .15em; margin-left: .04em; background: #fb0475; }
+.long { width: calc(780 * var(--u)); font-size: calc(92 * var(--u)); line-height: 1; }
+.lead { max-width: 24em; margin-top: auto; padding: calc(24 * var(--u)) 0 calc(8 * var(--u)); font-size: max(17px, calc(41 * var(--u))); font-weight: 600; line-height: 1.25; letter-spacing: -.012em; text-shadow: 0 1px 10px #000; white-space: pre-line; overflow-wrap: anywhere; }
+
+.message { display: grid; gap: calc(32 * var(--u)); padding: calc(26 * var(--u)) calc(36 * var(--u)) calc(44 * var(--u)); }
+.message > p { color: #e6e6ea; font-size: max(15px, calc(35 * var(--u))); font-weight: 500; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.sign { display: grid; justify-items: start; }
+.sign img { display: block; width: calc(400 * var(--u)); height: auto; margin: calc(-10 * var(--u)) 0 calc(4 * var(--u)); }
+.sign strong { display: flex; align-items: center; gap: calc(12 * var(--u)); font-size: max(17px, calc(41 * var(--u))); font-weight: 700; line-height: 1.2; }
+.sign > span { margin-top: calc(8 * var(--u)); color: var(--metal); font-size: max(9.500px, calc(23.500 * var(--u))); font-weight: 500; letter-spacing: .26em; }
+
+.tile { position: relative; container-type: inline-size; display: block; height: 100%; background: #050506; color: #fff; }
+.tile > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 84% 0; }
+.tile::before { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #030205 4%, #030205b3 34%, transparent 66%); }
+.tileTitle { position: absolute; right: 0; bottom: 6cqw; left: 7cqw; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; width: 78cqw; font: 400 20cqw / 1 var(--font-display), Impact, sans-serif; text-transform: uppercase; transform: scaleX(.8); transform-origin: 0 0; }
+.pin { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #030205b3; color: #e3ac3e; }
+.pin svg { width: 15px; height: 15px; stroke-width: 2; }
+
+.editor { flex: 1; align-content: start; overflow-y: auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.editor :is(input, textarea) { font-weight: 500; }
+.editor textarea { min-height: 38dvh; }
+.editor > p { color: var(--muted, #a9a9ae); font-size: 13px; }
+.editor .error { color: #ff8fa7; }

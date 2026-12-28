@@ -175,8 +175,9 @@ try {
   assert.equal((await mediaResponse.arrayBuffer()).byteLength, 8, 'media bytes persisted');
 
   const seenBy = async (url, cookie = '') => (await fetch(`${baseUrl}${url}`, { headers: { cookie } })).status;
-  const picture = async kind => {
+  const picture = async (kind, show = false) => {
     const form = new FormData();
+    if (show) form.set('show', '1');
     form.set('file', new File([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])], 'me.png', { type: 'image/png' }));
     form.set('kind', kind);
     const response = await fetch(`${baseUrl}/api/users/me/avatar`, { method: 'POST', headers: { cookie: owner.cookie }, body: form });
@@ -184,10 +185,15 @@ try {
     return (await response.json())[`${kind}_url`];
   };
   const firstPicture = await picture('avatar');
-  const cover = await picture('cover');
+  const savedCover = await picture('cover');
+  assert.equal(await seenBy(savedCover, owner.cookie), 200, 'a member sees a cover they have not shown');
+  assert.equal(await seenBy(savedCover, viewer.cookie), 404, 'another member does not see a cover that is not shown');
+  assert.equal(await seenBy(savedCover), 404, 'nor does a signed-out visitor');
+  const cover = await picture('cover', true);
   for (const url of [firstPicture, cover]) {
-    assert.equal(await seenBy(url, viewer.cookie), 200, 'another member sees a profile picture and cover');
-    assert.equal(await seenBy(url), 200, 'a signed-out visitor sees a profile picture and cover');
+    assert.equal(await seenBy(url, viewer.cookie), 200, 'another member sees a profile picture and a cover that is shown');
+    assert.equal(await seenBy(url), 200, 'a signed-out visitor sees a profile picture and a cover that is shown');
+    assert.equal((await fetch(`${baseUrl}/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`)).status, 400, 'the image resizer, which keeps copies, does not read member files');
   }
   const secondPicture = await picture('avatar');
   assert.equal(await seenBy(secondPicture, viewer.cookie), 200, 'another member sees the new profile picture');

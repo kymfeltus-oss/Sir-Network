@@ -1,0 +1,37 @@
+/* The eight backgrounds. Each is dark enough for white text on its left side. --ink colours the initials. */
+.background, .photo { position: absolute; inset: 0; overflow: hidden; }
+.background { background-image: var(--surface); }
+.obsidian { --surface: radial-gradient(70% 90% at 82% 18%, #4a4a56 0, transparent 60%), linear-gradient(118deg, #060608 30%, #22222a 62%, #0a0a0d 88%); --ink: linear-gradient(115deg, #fff, #8d8d9b 48%, #e9e9f0 74%, #6f6f7c); }
+.platinum { --surface: linear-gradient(112deg, transparent 52%, #e6ebf433 63%, transparent 74%), linear-gradient(118deg, #0c0e12 22%, #4c535f 64%, #20242b 100%); --ink: linear-gradient(115deg, #fff, #aab3c2 42%, #f6f8fc 66%, #8b94a4); }
+.champagne { --surface: linear-gradient(112deg, transparent 50%, #ffe9bf30 63%, transparent 76%), linear-gradient(118deg, #120d07 22%, #6d583a 66%, #2a1f12 100%); --ink: linear-gradient(115deg, #fff6e2, #d9b77f 45%, #fbe9c6 68%, #b48f55); }
+.midnight { --surface: radial-gradient(75% 95% at 85% 12%, #3350d0 0, transparent 62%), linear-gradient(118deg, #03051a 26%, #101c56 66%, #050920 100%); --ink: linear-gradient(115deg, #eef2ff, #7f9bff 50%, #d6dfff 74%, #5b78e6); }
+.rose { --surface: radial-gradient(70% 90% at 84% 16%, #c75c81 0, transparent 60%), linear-gradient(118deg, #17060d 26%, #6b2540 66%, #240a15 100%); --ink: linear-gradient(115deg, #fff0f4, #f199b5 48%, #ffd9e4 72%, #c96a8a); }
+.citron { --surface: radial-gradient(65% 85% at 86% 14%, #a5c20a8c 0, transparent 62%), linear-gradient(118deg, #070802 28%, #333d06 68%, #0f1203 100%); --ink: linear-gradient(115deg, #f4ffbe, #d7fc05 48%, #edff8a 72%, #a9c800); }
+.velvet { --surface: repeating-linear-gradient(96deg, #0000 0 26px, #0006 44px, #ff5c8a14 58px, #0000 76px), linear-gradient(118deg, #14030a 22%, #6e0c2c 66%, #2a0512 100%); --ink: linear-gradient(115deg, #ffeccb, #e2a835 45%, #ffe39a 70%, #b97b1c); }
+.monogram { --surface: radial-gradient(80% 90% at 80% 20%, #3a2f1c 0, transparent 65%), linear-gradient(118deg, #080706 25%, #1f1a12 65%, #0b0a08 100%); --ink: linear-gradient(115deg, #ffe39a, #e2a835 45%, #f6cf73 72%, #a87420); }
+.pattern { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pattern text { fill: #e2a8354d; font: 400 21px var(--font-display), Impact, sans-serif; letter-spacing: .06em; }
+
+.photo { display: block; }
+/* An image shown whole keeps clear of the tools above it and the circle below. */
+.clear { top: calc(max(44px, 78 * var(--u)) + env(safe-area-inset-top, 0px)); bottom: calc(126 * var(--u)); }
+@media (min-width: 701px) { .clear { top: calc(18 * var(--u)); } }
+.box { position: absolute; overflow: hidden; }
+.box img { position: absolute; display: block; max-width: none; }
+.soft { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(80px) brightness(.42); }
+.fadeLeft { --fade: linear-gradient(to right, transparent, #000 34%); }
+.fadeSides { --fade: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent); }
+.box:is(.fadeLeft, .fadeSides, .fadeEnd) { -webkit-mask-image: var(--fade, linear-gradient(#000, #000)), var(--end, linear-gradient(#000, #000)); mask-image: var(--fade, linear-gradient(#000, #000)), var(--end, linear-gradient(#000, #000)); -webkit-mask-composite: source-in; mask-composite: intersect; }
+.fadeEnd { --end: linear-gradient(to top, transparent, #000 24%); }
+
+/* Sizes follow the banner's own unit, --u. `data-behind`: a name this long reaches across the initials. */
+.initials { position: absolute; top: calc(120 * var(--u)); right: calc(52 * var(--u)); color: transparent; background: var(--ink); -webkit-background-clip: text; background-clip: text; font: 400 calc(400 * var(--u)) / 1.18 var(--font-display), Impact, sans-serif; letter-spacing: -.01em; }
+.initials[data-count='3'] { font-size: calc(300 * var(--u)); }
+@media (max-width: 460px) { .initials[data-behind] { opacity: .22; } }
+@media (min-width: 461px) { .initials { right: calc(110 * var(--u)); font-size: calc(500 * var(--u)); } .initials[data-count='3'] { font-size: calc(420 * var(--u)); } }
+
+.circle { position: relative; display: grid; flex: none; place-items: center; width: min(var(--side), calc(224 * var(--u))); aspect-ratio: 1; overflow: hidden; padding: 0; border: 0; border-radius: 50%; background: #0c0c10; box-shadow: 0 0 0 max(3px, calc(8 * var(--u))) #030205, 0 10px 26px #000a; color: #fff; }
+.circle img { width: 100%; height: 100%; object-fit: cover; }
+.circleInitials { display: grid; place-items: center; width: 100%; height: 100%; background-image: var(--surface); font: 400 calc(92 * var(--u)) / 1 var(--font-display), Impact, sans-serif; }
+.story { cursor: pointer; box-shadow: 0 0 0 3px #030205, 0 0 0 6px var(--citron, #d7fc05), 0 10px 26px #000a; }
+.seen { box-shadow: 0 0 0 3px #030205, 0 0 0 5px #6a6a72, 0 10px 26px #000a; }

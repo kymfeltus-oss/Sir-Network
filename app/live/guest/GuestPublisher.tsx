@@ -13,6 +13,7 @@ import {
   shortId,
   type DirectCameraSignal,
   type StoredCameraSignal,
+  PUBLISHER_LEASE_MS,
 } from "@/lib/live/direct-camera";
 
 type GuestPublisherState = "starting" | "publishing" | "reconnecting" | "unavailable";
@@ -218,12 +219,18 @@ export default function GuestPublisher({ sessionId, participantId, channel, stre
     let cancelled = false;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
+    let lastAnswerAt = Date.now();
     const poll = async () => {
       if (cancelled) return;
+      // By now the server has taken this guest off stage, and nobody has checked who may watch since.
+      if (Date.now() - lastAnswerAt > PUBLISHER_LEASE_MS) for (const viewerId of [...peersRef.current.keys()]) closePeer(viewerId, "server-unreachable");
       try {
         const response = await fetch(`/api/live/signaling?channel=${encodeURIComponent(channel)}&targetId=${encodeURIComponent(publisherIdRef.current)}&sessionId=${encodeURIComponent(sessionId)}&after=${signalCursorRef.current.after()}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Guest signaling returned ${response.status}`);
-        const body = await response.json() as { signals?: StoredCameraSignal[] };
+        const body = await response.json() as { signals?: StoredCameraSignal[]; revokedViewerIds?: string[]; openViewerIds?: string[] };
+        lastAnswerAt = Date.now();
+        for (const viewerId of body.revokedViewerIds ?? []) closePeer(viewerId, "society-access-revoked");
+        if (body.openViewerIds) for (const viewerId of [...peersRef.current.keys()]) if (!body.openViewerIds.includes(viewerId)) closePeer(viewerId, "not-allowed-by-server");
         for (const signal of body.signals ?? []) {
           if (cancelled || !signalCursorRef.current.accept(signal)) continue;
           await handleSignal(signal);
@@ -268,7 +275,7 @@ export default function GuestPublisher({ sessionId, participantId, channel, stre
       peersRef.current.clear();
       offerInFlightRef.current.clear();
     };
-  }, [channel, handleSignal, participantId, postSignal, reportState, sessionId]);
+  }, [channel, closePeer, handleSignal, participantId, postSignal, reportState, sessionId]);
 
   return <p className="mt-3 font-body text-xs text-white/50" role="status">{stateLabel(state)}</p>;
 }

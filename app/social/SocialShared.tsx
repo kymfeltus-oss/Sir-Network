@@ -2,11 +2,12 @@
 
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { SocialIcon } from './SocialIcons';
+import type { ProfileLook } from '@/lib/profile-look';
 import css from './Feed.module.css';
 
 export type FeedUser = { id: number; handle: string; name: string; avatar_url?: string };
 export type FeedPerson = { id: number; handle: string; name: string; avatar?: string; following?: boolean; private?: boolean; follow_request_pending?: boolean; bio?: string; is_me?: boolean };
-export type FeedProfile = FeedPerson & { website?: string; posts?: number; followers?: number; following_count?: number; can_view?: boolean; blocked?: boolean };
+export type FeedProfile = FeedPerson & { website?: string; posts?: number; followers?: number; following_count?: number; likes?: number | null; look?: ProfileLook; can_view?: boolean; blocked?: boolean };
 export type ProfileDraft = { name: string; bio: string; website: string; private: boolean };
 export type SocialComment = { id: number; body: string; created?: number; author: { id?: number; handle: string; name: string; avatar?: string } };
 export type FeedItem = {
@@ -14,9 +15,12 @@ export type FeedItem = {
   title?: string; body?: string; extra?: Record<string, unknown>;
   social?: { format?: string; media?: string; media_ids?: string[]; options?: string[]; votes?: number[]; my_vote?: number | null };
   likes?: number; comments?: number; reposts?: number; liked?: boolean; saved?: boolean; reposted?: boolean; viewed?: boolean; created?: number; updated?: number;
+  /** Sir William's welcome post (lib/welcome-post.ts), or, for himself while there is none, that this post can become it. */
+  welcome?: { pinned: boolean; designation: string; portrait: string | null; signature: string | null }; welcome_offer?: boolean;
 };
 export type StoryGroup = { owner: number; handle: string; name: string; avatar: string; stories: FeedItem[]; unseen: boolean; latest: number };
-export type ProfileTab = 'posts' | 'reels' | 'saved';
+/** 'replays' and 'picks' exist only on an executive profile. */
+export type ProfileTab = 'posts' | 'reels' | 'saved' | 'replays' | 'picks';
 export type ProfileHighlight = { id: number; title: string; items: FeedItem[] };
 /** Someone whose content is on screen, as far as reporting and blocking them needs. */
 export type SafetyActions = { onReport: (item: FeedItem) => void; onBlock: (person: { id: number; handle: string }) => void };

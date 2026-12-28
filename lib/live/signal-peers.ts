@@ -1,5 +1,5 @@
 import { dbAll, dbGet, dbRun } from "@/lib/db";
-import { societyLiveAccessForUser } from "@/lib/live/society-gate";
+import { societyLiveAccessForUsers } from "@/lib/live/society-gate";
 
 /** A viewer that stops checking in is closed by the publisher within this window. */
 export const LIVE_SIGNAL_PEER_TTL_MS = 10_000;
@@ -42,25 +42,28 @@ export async function revokeLiveSignalPeer(channel: string, viewerId: string, id
 
 /**
  * Reconcile every registered peer against the current server-side entitlement, then return the rows the publisher
- * should close. This query is database-backed, so a publisher request on any app instance sees the same decision.
+ * should close: `revokedViewerIds`, each told once, right away. `openViewerIds`, every few seconds, names all who may stay
+ * connected, so a publisher that never got the first answer still closes everyone else. This query is database-backed, so a publisher request on any app instance sees the same decision.
  * A row already returned is kept with last_seen 0, not deleted: its viewer id stays taken, so nobody else can claim it and
  * read what was sent to it. Its own viewer can come back. forgetClosedLiveSignalPeers removes it once its signals are gone.
  */
-export async function takeRevokedLiveSignalPeers(request: Request, channel: string) {
+export async function takeRevokedLiveSignalPeers(channel: string) {
   const now = Date.now();
+  let openViewerIds: string[] | undefined;
   if (now - (lastEntitlementCheck.get(channel) ?? 0) >= ENTITLEMENT_RECHECK_MS) {
     lastEntitlementCheck.set(channel, now);
     const rows = await dbAll<PeerRow>("SELECT viewer_id,user_id,identity_key,last_seen,revoked_at FROM live_signal_peers WHERE channel=? AND last_seen>0", [channel]);
-    for (const peer of rows) {
-      const stale = now - Number(peer.last_seen || 0) > LIVE_SIGNAL_PEER_TTL_MS;
-      const entitled = stale ? false : (await societyLiveAccessForUser(request, peer.user_id == null ? null : Number(peer.user_id))).allowed;
-      if (stale || !entitled || peer.revoked_at != null) {
-        await dbRun("UPDATE live_signal_peers SET revoked_at=COALESCE(revoked_at,?) WHERE channel=? AND viewer_id=?", [now, channel, peer.viewer_id]);
-      }
-    }
+    const seen = rows.filter((peer) => peer.revoked_at == null && now - Number(peer.last_seen || 0) <= LIVE_SIGNAL_PEER_TTL_MS);
+    const { everyone, allowed } = await societyLiveAccessForUsers(seen.flatMap((peer) => peer.user_id == null ? [] : [Number(peer.user_id)]))
+      // Not checked: the next request checks again, instead of answering as if it had been.
+      .catch((error) => { lastEntitlementCheck.delete(channel); throw error; });
+    const open = new Set(seen.filter((peer) => everyone || (peer.user_id != null && allowed.has(Number(peer.user_id)))).map((peer) => String(peer.viewer_id)));
+    const closing = rows.filter((peer) => !open.has(String(peer.viewer_id)));
+    if (closing.length) await dbRun(`UPDATE live_signal_peers SET revoked_at=COALESCE(revoked_at,?) WHERE channel=? AND viewer_id IN (${closing.map(() => "?").join(",")})`, [now, channel, ...closing.map((peer) => peer.viewer_id)]);
+    openViewerIds = [...open];
   }
   const revoked = await dbAll<{ viewer_id: string }>("UPDATE live_signal_peers SET last_seen=0 WHERE channel=? AND revoked_at IS NOT NULL AND last_seen>0 RETURNING viewer_id", [channel]);
-  return revoked.map((row) => String(row.viewer_id));
+  return { revokedViewerIds: revoked.map((row) => String(row.viewer_id)), openViewerIds };
 }
 
 /** Frees the ids of viewers closed before `before`. */

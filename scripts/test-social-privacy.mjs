@@ -18,6 +18,7 @@ const onboarding = await load('app/api/auth/onboarding/route.ts');
 const posts = await load('app/api/social/posts/route.ts');
 const post = await load('app/api/social/posts/[rid]/route.ts');
 const record = await load('app/api/records/[rid]/route.ts');
+const records = await load('app/api/records/route.ts');
 
 let failures = 0;
 const check = (name, ok, got = '') => { if (!ok) failures += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  ${typeof got === 'string' ? got : JSON.stringify(got)}`}`); };
@@ -137,6 +138,78 @@ try {
   await call(social.POST, { path: ['highlights'] }, open, 'POST', { title: 'Kept', story_ids: [story.id] });
   check('4: a Story kept in a highlight still opens', await see(story.media, stranger) === 200);
   check('4: except across a block', await see(story.media, foe) === 404);
+
+  // 12. Someone else's file in a post: it cannot be attached, and a post that already names it does not open it.
+  const extraOf = async id => { const [row] = await rows('SELECT extra FROM records WHERE id=?', id); return typeof row.extra === 'string' ? JSON.parse(row.extra) : row.extra; };
+  const names = async (id, media) => JSON.stringify(await extraOf(id)).includes(media);
+  const recordBody = (media, more = {}) => ({ kind: 'post', title: 'Mine', body: 'x', visibility: 'public', state: 'published', extra: { format: 'photo', media_ids: media }, ...more });
+  const plain = async (who, more = {}) => (await call(posts.POST, {}, who, 'POST', { title: 'Mine', body: 'x', format: 'text', ...more })).json.id;
+  const theirs = await publish(hidden);
+  const target = await plain(fan);
+  answer = await call(record.PUT, { rid: String(target) }, fan, 'PUT', recordBody([theirs.media]));
+  check('12: editing a post cannot attach someone else\'s file', answer.status === 403 && !await names(target, theirs.media), answer);
+  check('12: so it stays closed to a signed-out visitor', await see(theirs.media, null) === 404);
+  const before = Number((await rows('SELECT COUNT(*) AS n FROM records'))[0].n);
+  answer = await call(records.POST, {}, fan, 'POST', recordBody([theirs.media]));
+  check('12: nor can a new record', answer.status === 403 && Number((await rows('SELECT COUNT(*) AS n FROM records'))[0].n) === before, answer);
+  answer = await call(posts.POST, {}, fan, 'POST', { title: 'Mine', body: 'x', format: 'photo', media: [theirs.media] });
+  check('12: nor can a new post', answer.status === 403, answer);
+  const draft = (await call(social.POST, { path: ['drafts'] }, fan, 'POST', { title: 'Draft', body: 'x', format: 'text' })).json.id;
+  answer = await call(social.PUT, { path: ['drafts', String(draft)] }, fan, 'PUT', { title: 'Draft', body: 'x', extra: { format: 'photo', media_ids: [theirs.media] } });
+  check('12: nor can a draft', answer.status === 403 && !await names(draft, theirs.media), answer);
+  const mixed = await upload(fan);
+  answer = await call(record.PUT, { rid: String(target) }, fan, 'PUT', recordBody([mixed, theirs.media]));
+  check('12: nor next to a file of one\'s own', answer.status === 403 && !await names(target, mixed), answer);
+  // Files in the Blob store, which the live site uses.
+  const storedId = `stored_${mark}_file_0001`;
+  await run('INSERT INTO social_files(id,owner,pathname,mime,bytes,ready,created) VALUES(?,?,?,?,?,1,?)', storedId, hidden.id, `social/${storedId}.png`, 'image/png', 4, 1);
+  answer = await call(record.PUT, { rid: String(target) }, fan, 'PUT', recordBody([storedId]));
+  check('12: nor a file in the file store', answer.status === 403 && !await names(target, storedId), answer);
+
+  // Posts made before the check: written straight to the database, as they would be found there.
+  const plant = async (who, media) => { const id = await plain(who); await run('UPDATE records SET extra=? WHERE id=?', JSON.stringify({ format: 'photo', media, media_ids: [media] }), id); await run('UPDATE social_details SET media=? WHERE record_id=?', media, id); return id; };
+  const planted = await plant(fan, theirs.media);
+  await plant(fan, storedId);
+  check('12: an older post naming it does not open it for anyone else', await see(theirs.media, null) === 404 && await see(theirs.media, stranger) === 404);
+  check('12: nor a file in the file store', await see(storedId, null) === 404 && await see(storedId, stranger) === 404);
+  check('12: an approved follower still sees it through the owner\'s post', await see(theirs.media, fan) === 200);
+  await call(userFollow, { userId: String(hidden.id) }, fan, 'POST', { active: false });
+  check('12: a former follower no longer can, not even through a post of their own', !await follows(fan, hidden) && await see(theirs.media, fan) === 404);
+  await run('INSERT INTO follows(follower_id,following_id) VALUES(?,?)', fan.id, hidden.id);
+  check('12: approved again, they can', await see(theirs.media, fan) === 200);
+  await block(hidden, fan);
+  check('12: a blocked member no longer can', await see(theirs.media, fan) === 404);
+  await block(hidden, fan, false);
+  await run('INSERT INTO follows(follower_id,following_id) VALUES(?,?)', fan.id, hidden.id);
+  answer = await call(post.DELETE, { rid: String(theirs.id) }, hidden, 'DELETE');
+  check('12: once its owner deletes the post, nobody else can', answer.status === 200 && await see(theirs.media, fan) === 404 && await see(theirs.media, null) === 404, answer);
+  check('12: the older post itself is left as it was', (await rows('SELECT state FROM records WHERE id=?', planted))[0].state === 'published' && await names(planted, theirs.media));
+
+  // What has to keep working.
+  const own = await publish(open);
+  answer = await call(record.PUT, { rid: String(own.id) }, open, 'PUT', recordBody([own.media], { title: 'Edited' }));
+  check('12: editing one\'s own post keeps its file', answer.status === 200 && await names(own.id, own.media) && await see(own.media, null) === 200, answer);
+  const second = await upload(open);
+  answer = await call(record.PUT, { rid: String(own.id) }, open, 'PUT', recordBody([own.media, second]));
+  check('12: and can add another of one\'s own', answer.status === 200 && await see(second, null) === 200, answer);
+  const again = await plain(open, { format: 'photo', media: [own.media] });
+  check('12: one file can be in two of its owner\'s posts', Boolean(again) && await see(own.media, stranger) === 200);
+  answer = await call(records.POST, {}, open, 'POST', recordBody([], { extra: { format: 'photo', media: 'https://example.com/a.jpg', media_ids: ['https://example.com/a.jpg'] } }));
+  check('12: a picture address elsewhere still saves', answer.status === 201, answer);
+  const ownDraft = (await call(social.POST, { path: ['drafts'] }, open, 'POST', { title: 'Draft', body: 'x', format: 'photo', media: [second] })).json.id;
+  answer = await call(social.PUT, { path: ['drafts', String(ownDraft)] }, open, 'PUT', { title: 'Draft 2', body: 'x', extra: { format: 'photo', media: second, media_ids: [second] } });
+  check('12: a draft with one\'s own file still saves', answer.status === 200 && await names(ownDraft, second), answer);
+  const avatar = await upload(hidden);
+  await run('UPDATE users SET avatar_url=? WHERE id=?', `/api/social/media/${avatar}`, hidden.id);
+  check('12: a private account\'s profile picture still opens for everyone', await see(avatar, null) === 200);
+  const circle = (await call(social.POST, { path: ['circles'] }, open, 'POST', { name: 'Close friends', description: 'x' })).json.id;
+  await call(social.POST, { path: ['circles', String(circle), 'join'] }, fan, 'POST', {});
+  const inner = await upload(open);
+  await plain(open, { format: 'photo', media: [inner], visibility: 'circle', circleId: circle, circle_id: circle });
+  check('12: a circle\'s picture opens for its members only', await see(inner, fan) === 200 && await see(inner, stranger) === 404 && await see(inner, null) === 404, [await see(inner, fan), await see(inner, stranger)]);
+  await run("INSERT INTO message_preferences(user_id,mode) VALUES(?,'all') ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode", stranger.id);
+  answer = await call(social.POST, { path: ['messages', String(stranger.id)] }, fan, 'POST', { body: 'look', kind: 'share', shared_record_id: own.id, sharedRecordId: own.id });
+  check('12: a post can still be shared in a message, and its picture opens', answer.status < 300 && await see(own.media, stranger) === 200, answer);
 
   // 5. Removed and archived posts.
   const state = async id => (await rows('SELECT state,title FROM records WHERE id=?', id))[0];

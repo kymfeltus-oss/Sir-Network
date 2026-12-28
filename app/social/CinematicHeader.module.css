@@ -1,0 +1,87 @@
+/* Sizes follow the approved 898px wide phone design: --u is one of its pixels on this screen. */
+.header { --u: calc(min(100vw, 460px) / 898); --gold-metal: linear-gradient(100deg, #ffe39a, #e2a835 45%, #c98a22 75%, #f6cf73); position: relative; color: #fff; font-family: var(--font-editorial), Arial, sans-serif; }
+.stage { position: relative; z-index: 1; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; min-height: calc(785 * var(--u)); padding: calc(104 * var(--u) + env(safe-area-inset-top, 0px)) calc(36 * var(--u)) 0; }
+.portrait { position: absolute; inset: 0; z-index: -2; overflow: hidden; background: radial-gradient(90% 80% at 85% 25%, #26222e, transparent 70%), #050506; }
+.portrait > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 100% 0; transform-origin: 75% 35%; animation: drift 22s ease-in-out infinite alternate; }
+.shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, var(--cinema, #030205) 1%, #030205d9 11%, transparent 34%), linear-gradient(to right, #030205e6, #03020599 32%, transparent 58%), linear-gradient(to bottom, #030205b3, transparent 14%); }
+
+.tools { position: absolute; top: env(safe-area-inset-top, 0px); right: 0; left: 0; z-index: 3; display: flex; align-items: center; min-height: calc(max(44px, 78 * var(--u))); padding: 0 4px; }
+.tool { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; list-style: none; cursor: pointer; filter: drop-shadow(0 1px 4px #000a); }
+.tool::-webkit-details-marker { display: none; }
+.tool svg { width: 20px; height: 20px; }
+.back svg { width: 24px; height: 24px; }
+.menu .tool { width: 34px; }
+.wordmark { position: absolute; left: 50%; display: flex; align-items: center; gap: calc(17 * var(--u)); text-decoration: none; transform: translateX(-50%); }
+.wordmark b { color: transparent; background: var(--gold-metal); -webkit-background-clip: text; background-clip: text; font-size: calc(53 * var(--u)); font-weight: 900; letter-spacing: -.05em; line-height: 1; }
+.wordmark i { display: inline-block; width: calc(12 * var(--u)); height: calc(12 * var(--u)); margin-left: calc(4 * var(--u)); background: #fb0475; }
+.wordmark span { color: #e3ac3e; font-size: calc(27 * var(--u)); font-weight: 500; letter-spacing: .32em; }
+.tool:nth-of-type(2) { margin-left: auto; }
+.menu { position: relative; }
+.menu > div { position: absolute; top: 46px; right: 6px; z-index: 5; display: grid; width: 236px; max-height: min(66vh, 460px); overflow-y: auto; padding: 6px; border: 1px solid #333338; border-radius: 12px; background: #18181b; box-shadow: 0 18px 40px #000c; }
+.menu > div :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: 600 14px/1.2 var(--font-editorial), Arial, sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
+.menu > div :is(a, button):hover { background: #27272b; }
+.menu hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid #333338; }
+.eyebrow { margin-bottom: calc(18 * var(--u)); }
+.name { font: 400 calc(max(60, min(var(--largest, 152), 1064 / var(--longest))) * var(--u)) / .9 var(--font-display), Impact, sans-serif; letter-spacing: -.012em; text-transform: uppercase; }
+/* The letters are narrowed by --narrow; the box is widened by as much, so it ends where the text may. */
+.name { width: calc(100% / var(--narrow, .715)); transform: scaleX(var(--narrow, .715)); transform-origin: 0 0; }
+/* Without anything above it, the name keeps clear of the tools. */
+.tools + .name { margin-top: calc(30 * var(--u)); }
+.name span { display: block; overflow-wrap: anywhere; }
+.name i { display: inline-block; width: .19em; height: .15em; margin-left: .04em; background: #fb0475; }
+.handle { display: flex; align-items: center; gap: calc(14 * var(--u)); max-width: 100%; margin-top: calc(14 * var(--u)); font-size: max(14px, calc(32 * var(--u))); font-weight: 500; line-height: 1.25; text-shadow: 0 1px 8px #000; }
+.handle > span:first-child { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.signature { width: calc(450 * var(--u)); margin: calc(6 * var(--u)) 0 0 calc(16 * var(--u)); }
+.foot { display: grid; gap: calc(12 * var(--u)); width: 100%; margin-top: auto; padding: calc(18 * var(--u)) 0 calc(18 * var(--u)); }
+.tagline { max-width: 34em; font-size: max(15px, calc(41 * var(--u))); font-weight: 600; line-height: 1.2; letter-spacing: -.012em; text-shadow: 0 1px 10px #000; }
+.tagline.long { font-size: max(13.500px, calc(30 * var(--u))); font-weight: 500; line-height: 1.4; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stats { display: flex; flex-wrap: wrap; gap: 2px calc(50 * var(--u)); margin: 0; }
+.stats div { display: flex; flex-direction: row-reverse; align-items: baseline; gap: calc(14 * var(--u)); }
+.stats dt { color: #b9b9bf; font-size: max(12px, calc(28 * var(--u))); }
+.stats dd { margin: 0; font-size: max(15px, calc(39 * var(--u))); font-weight: 700; line-height: 1.2; }
+.four { column-gap: calc(34 * var(--u)); }
+.four div { gap: calc(10 * var(--u)); }
+/* No room for four on the narrowest screens. */
+@media (max-width: 339px) { .four div:first-child { display: none; } }
+
+/* A band across the top with a circle on its edge; the name comes below it. */
+.band { --band: calc(430 * var(--u) + env(safe-area-inset-top, 0px)); --largest: 118; }
+.tall { --band: calc(570 * var(--u) + env(safe-area-inset-top, 0px)); }
+.band .portrait { bottom: auto; height: var(--band); }
+.band .stage { min-height: 0; padding-top: calc(var(--band) - 112 * var(--u)); }
+.band .shade { bottom: auto; height: var(--band); background: linear-gradient(to top, #030205a6, transparent 30%), linear-gradient(to bottom, #030205b3, transparent 34%); }
+.band .name { margin-top: calc(30 * var(--u)); }
+.band .foot { padding-top: calc(30 * var(--u)); }
+
+.actions { display: flex; gap: calc(15 * var(--u)); padding: calc(10 * var(--u)) calc(26 * var(--u)) 0; }
+.button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: calc(16 * var(--u)); min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #5c5c63; border-radius: calc(14 * var(--u)); background: #151517; color: #fff; font: 600 max(15px, calc(32 * var(--u))) / 1 var(--font-editorial), Arial, sans-serif; text-decoration: none; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.button:first-child { flex: 1.1; }
+.button:hover:not(:disabled) { background: #232327; }
+.button svg { flex: none; width: calc(38 * var(--u)); height: calc(38 * var(--u)); stroke-width: 2.2; }
+.primary { border-color: #d7fc05; background: #d7fc05; color: #050505; font-weight: 700; }
+.primary:hover:not(:disabled) { background: #e4ff4d; }
+.actions > .square { flex: 0 0 auto; width: max(46px, calc(94 * var(--u))); padding: 0; background: transparent; border-color: #a9a9ae; }
+.square svg { width: calc(50 * var(--u)); height: calc(50 * var(--u)); stroke-width: 1.7; }
+
+@keyframes drift { from { transform: scale(1); } to { transform: scale(1.045) translate3d(-.6%, .6%, 0); } }
+@media (prefers-reduced-motion: reduce) { .portrait > img { animation: none; } }
+
+/* Wider than a phone: the portrait keeps its shape on the right and fades into the page. */
+@media (min-width: 701px) {
+  /* The site header above already has the logo and the way back. */
+  .back, .wordmark { display: none; }
+}
+@media (min-width: 461px) {
+  .portrait > img { width: min(100%, calc(1000 * var(--u))); margin-left: auto; -webkit-mask-image: linear-gradient(to right, transparent, #000 38%); mask-image: linear-gradient(to right, transparent, #000 38%); }
+  .header:not(.band) .shade { background: linear-gradient(to top, var(--cinema, #030205) 1%, #030205d9 9%, transparent 32%); }
+}
+@media (min-width: 901px) {
+  .header { --u: .66px; }
+}
+@media (min-width: 701px) {
+  .band, .tall { --band: calc(520 * var(--u)); }
+  .band .stage { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: calc(40 * var(--u)); }
+  .band .circle { grid-row: 1 / span 2; }
+  .band .name { align-self: end; margin-top: calc(124 * var(--u)); }
+  .band .foot { grid-column: 1 / -1; }
+}

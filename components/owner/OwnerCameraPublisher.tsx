@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Gift, Radio, SlidersHorizontal, Users, Wallpaper, X } from "lucide-react";
+import { Gift, Music, Radio, SlidersHorizontal, Users, Wallpaper, X } from "lucide-react";
 import {
   DIAGNOSTICS_TARGET,
   PUBLISHER_HEARTBEAT_MS,
+  PUBLISHER_LEASE_MS,
   candidateInfo,
   createDirectCameraClientId,
   createDirectCameraPeer,
@@ -23,6 +24,7 @@ import { hostConnection } from "@/app/owner/publish/camera/hostConnection";
 import { useHostFeed, useBroadcastLive } from "@/app/owner/publish/camera/useHostFeed";
 import { recordingSupported, useLocalRecording } from "@/app/owner/publish/camera/useLocalRecording";
 import { useStageRelay } from "@/app/owner/publish/camera/useStageRelay";
+import { useSoundboard } from "@/app/owner/publish/camera/soundboard/useSoundboard";
 import { useScreenWakeLock } from "@/app/owner/publish/camera/useScreenWakeLock";
 import { useSendQuality } from "@/app/owner/publish/camera/useSendQuality";
 import { useVirtualBackground } from "@/app/owner/publish/camera/virtualBackground/useVirtualBackground";
@@ -34,6 +36,7 @@ import LiveShareButton from "@/components/live-social/LiveShareButton";
 import VirtualBackgroundPanel, { AlignmentGuide, FINDER_TEXT, backgroundName } from "./VirtualBackgroundPanel";
 import StageTile from "@/app/live/StageTile";
 import GuestPanel from "./GuestPanel";
+import SoundboardPanel, { SoundboardStatus } from "./SoundboardPanel";
 import { useGuestRoster } from "./useGuestRoster";
 import PublishLiveDialog from "./PublishLive";
 import QuickGoLiveDialog from "./QuickGoLiveDialog";
@@ -201,8 +204,11 @@ export default function OwnerCameraPublisher({
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   /** What the camera and microphone deliver. */
   const cameraRef = useRef<MediaStream | null>(null);
-  /** What is published and recorded: the same microphone with the camera's or the virtual background's video track. */
+  /** What is published and recorded: the camera's or the virtual background's video track, with the microphone or, while
+      the soundboard is in use, its mix of microphone and sounds. */
   const streamRef = useRef<MediaStream | null>(null);
+  /** The soundboard's mix while that is on air; null while the microphone's own track is. */
+  const mixedAudioRef = useRef<MediaStreamTrack | null>(null);
   const peersRef = useRef<Map<string, ViewerPeer>>(new Map());
   const offerInFlightRef = useRef<Set<string>>(new Set());
   const browserChannelRef = useRef<BroadcastChannel | null>(null);
@@ -644,7 +650,7 @@ export default function OwnerCameraPublisher({
     const camera = cameraRef.current;
     const videoTrack = track ?? camera?.getVideoTracks()[0];
     if (!camera || !videoTrack) return;
-    const nextStream = new MediaStream([videoTrack, ...camera.getAudioTracks()]);
+    const nextStream = new MediaStream([videoTrack, ...(mixedAudioRef.current ? [mixedAudioRef.current] : camera.getAudioTracks())]);
     // First, so a viewer connecting during the swap already gets the new track.
     streamRef.current = nextStream;
     for (const [viewerId, entry] of peersRef.current) {
@@ -659,6 +665,27 @@ export default function OwnerCameraPublisher({
     }
     await localRecording.continueWith(nextStream);
   }, [localRecording.continueWith, log]);
+
+  /** Puts a sound track on air without renegotiating: the soundboard's mix, or the microphone's own when null. */
+  const publishAudioTrack = useCallback(async (track: MediaStreamTrack | null) => {
+    mixedAudioRef.current = track;
+    const videoTrack = streamRef.current?.getVideoTracks()[0];
+    const audioTrack = track ?? cameraRef.current?.getAudioTracks()[0];
+    if (!videoTrack || !audioTrack) return;
+    const nextStream = new MediaStream([videoTrack, audioTrack]);
+    streamRef.current = nextStream;
+    // All asked at once: browsers keep the order for each viewer, so a later change always wins over an earlier one.
+    await Promise.all(Array.from(peersRef.current, async ([viewerId, entry]) => {
+      try {
+        await entry.peer.getSenders().find((item) => item.track?.kind === "audio")?.replaceTrack(audioTrack);
+      } catch (error) {
+        log("audio-track-swap-failed", { viewer: shortId(viewerId), error: error instanceof Error ? error.name : "unknown" });
+      }
+    }));
+    await localRecording.continueWith(nextStream);
+  }, [localRecording.continueWith, log]);
+  const microphone = useCallback(() => cameraRef.current?.getAudioTracks()[0] ?? null, []);
+  const soundboard = useSoundboard({ microphone, putOnAir: publishAudioTrack, log });
 
   const background = useVirtualBackground({
     videoRef,
@@ -686,6 +713,8 @@ export default function OwnerCameraPublisher({
     setViewerCount(0);
     setStartedAt(null);
     setMuted(false);
+    soundboard.close();
+    mixedAudioRef.current = null;
     background.close();
     for (const stream of [streamRef.current, cameraRef.current]) stream?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -699,7 +728,7 @@ export default function OwnerCameraPublisher({
       setStatus("idle");
       setMessage("Owner camera stopped.");
     }
-  }, [background.close, clearSessionOnServer, localRecording.stop, log, sendSignal]);
+  }, [background.close, clearSessionOnServer, localRecording.stop, log, sendSignal, soundboard.close]);
 
   const activatePublisherSession = useCallback(async () => {
     if (!publishingActiveRef.current || sessionActivatedRef.current) return;
@@ -816,8 +845,9 @@ export default function OwnerCameraPublisher({
     };
   }, [handleSessionGone, sessionId]);
 
+  // The microphone's own track, also while it goes through the soundboard: muting never silences a sound.
   const toggleMute = useCallback(() => {
-    const tracks = streamRef.current?.getAudioTracks() ?? [];
+    const tracks = cameraRef.current?.getAudioTracks() ?? [];
     if (tracks.length === 0) return;
     const nextMuted = !muted;
     tracks.forEach((track) => { track.enabled = !nextMuted; });
@@ -862,6 +892,7 @@ export default function OwnerCameraPublisher({
     setQuickBusy(false);
     setQuickLive(false);
     setQuickMessage("");
+    soundboard.stopAll();
     // Before the camera goes, so the end of the show is in the file. Slow storage must not keep the live on air.
     await Promise.race([Promise.all([localRecording.stop(), liveRecording.stop()]), new Promise((resolve) => window.setTimeout(resolve, 3_000))]);
     stopPublishing();
@@ -883,7 +914,7 @@ export default function OwnerCameraPublisher({
     } catch {
       setMessage("Camera stopped, but the broadcast could not be ended. Check the Control Room.");
     }
-  }, [clearQuickCountdown, liveRecording.stop, localRecording.stop, stopPublishing]);
+  }, [clearQuickCountdown, liveRecording.stop, localRecording.stop, soundboard.stopAll, stopPublishing]);
 
   // One polling loop for the whole publishing session. It must not restart on the starting -> live status
   // change, or two loops briefly process the same signals and answer one offer with another peer.
@@ -892,9 +923,12 @@ export default function OwnerCameraPublisher({
     let cancelled = false;
     let inFlight: { startedAt: number; controller: AbortController } | null = null;
     const pending = new Map<string, Promise<void>>();
+    let lastAnswerAt = Date.now();
 
     async function pollSignals() {
       if (cancelled) return;
+      // By now the server has ended this broadcast, and nobody has checked who may watch since.
+      if (Date.now() - lastAnswerAt > PUBLISHER_LEASE_MS) for (const viewerId of [...peersRef.current.keys()]) closePeer(viewerId, "server-unreachable");
       if (inFlight) {
         // One look at a time, but one that hangs must not stop the page from ever answering another viewer.
         if (Date.now() - inFlight.startedAt < SIGNAL_POLL_TIMEOUT_MS) return;
@@ -913,9 +947,12 @@ export default function OwnerCameraPublisher({
           log("signal-poll-status", { status: response.status });
         }
         if (response.ok) {
+          const data = (await response.json()) as { signals?: StoredCameraSignal[]; revokedViewerIds?: string[]; openViewerIds?: string[] };
+          if (cancelled) return;
+          lastAnswerAt = Date.now();
           siteAnsweredAtRef.current = performance.now();
-          const data = (await response.json()) as { signals?: StoredCameraSignal[]; revokedViewerIds?: string[] };
           for (const viewerId of data.revokedViewerIds ?? []) closePeer(viewerId, "society-access-revoked");
+          if (data.openViewerIds) for (const viewerId of [...peersRef.current.keys()]) if (!data.openViewerIds.includes(viewerId)) closePeer(viewerId, "not-allowed-by-server");
           // Accept the whole batch first so the stale viewer-ready check compares against the newest signal.
           const fresh = (data.signals ?? []).filter((signal) => cursor.accept(signal));
           for (const signal of fresh) {
@@ -1121,6 +1158,7 @@ export default function OwnerCameraPublisher({
     return () => window.clearTimeout(timer);
   }, [shareMessage]);
   const [guestPanelOpen, setGuestPanelOpen] = useState(false);
+  const [soundPanelOpen, setSoundPanelOpen] = useState(false);
   const guestRoster = useGuestRoster(status === "live" && broadcastIsLive);
   const guests = guestRoster.participants.filter((person) => person.status === "connected" && person.mediaChannel);
   const waitingGuests = guestRoster.participants.filter((person) => person.status === "requested").length;
@@ -1255,7 +1293,7 @@ export default function OwnerCameraPublisher({
           </button>
           <button
             type="button"
-            onClick={() => { setGuestPanelOpen(false); setBackgroundPanelOpen((current) => !current); }}
+            onClick={() => { setGuestPanelOpen(false); setSoundPanelOpen(false); setBackgroundPanelOpen((current) => !current); }}
             aria-label="Virtual background"
             aria-expanded={backgroundPanelOpen}
             aria-controls="virtual-background-panel"
@@ -1265,7 +1303,7 @@ export default function OwnerCameraPublisher({
           </button>
           <button
             type="button"
-            onClick={() => { setBackgroundPanelOpen(false); setGuestPanelOpen((current) => !current); }}
+            onClick={() => { setBackgroundPanelOpen(false); setSoundPanelOpen(false); setGuestPanelOpen((current) => !current); }}
             aria-label={waitingGuests ? `Guests: ${waitingGuests} asking to join` : "Guests"}
             aria-expanded={guestPanelOpen}
             aria-controls="guest-panel"
@@ -1274,11 +1312,23 @@ export default function OwnerCameraPublisher({
             <Users size={20} aria-hidden="true" />
             {waitingGuests ? <span className={publisherStyles.waitingCount} aria-hidden="true">{waitingGuests}</span> : null}
           </button>
+          <button
+            type="button"
+            onClick={() => { setBackgroundPanelOpen(false); setGuestPanelOpen(false); if (!soundPanelOpen) soundboard.prepare(); setSoundPanelOpen(!soundPanelOpen); }}
+            aria-label={soundboard.active.length ? "Sounds: playing" : "Sounds"}
+            aria-expanded={soundPanelOpen}
+            aria-controls="soundboard-panel"
+            className={`flex h-12 w-12 items-center justify-center rounded-full border backdrop-blur ${soundboard.active.length ? "border-citron bg-black/60 text-citron" : "border-white/25 bg-black/60 text-white"}`}
+          >
+            <Music size={20} aria-hidden="true" />
+          </button>
           <LiveShareButton variant="rail" className={publisherStyles.shareLive} disabled={!broadcastIsLive} onStatus={setShareMessage} />
           {shareMessage ? <span className={publisherStyles.shareStatus} role="status">{shareMessage}</span> : null}
         </div>
 
         {guestPanelOpen ? <GuestPanel roster={guestRoster} live={status === "live" && broadcastIsLive} onClose={() => setGuestPanelOpen(false)} /> : null}
+
+        {soundPanelOpen ? <SoundboardPanel id="soundboard-panel" soundboard={soundboard} ready={status === "live"} onClose={() => setSoundPanelOpen(false)} /> : null}
 
         {backgroundPanelOpen ? (
           <>
@@ -1336,6 +1386,8 @@ export default function OwnerCameraPublisher({
               )}
             </div>
           ) : null}
+
+          <SoundboardStatus soundboard={soundboard} />
 
           <div className="flex flex-wrap items-center gap-2">
             {liveRecording.saving ? <span className={publisherStyles.savingLive} role="status"><i aria-hidden="true" />Saving this live</span> : null}

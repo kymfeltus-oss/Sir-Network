@@ -4,9 +4,12 @@ import { type UserRow, now } from './auth';
 import { ApiError } from './http';
 import { commentOutput, extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
 import type { CatalogMediaRow } from './live/catalog-media';
-import { ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
+import { executiveUsesMedia } from './executive/store';
+import { lookUsesMedia } from './profile-look-store';
+import { mediaIdsOf, ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
 import { CYCLE_COMMENT_TEMPLATES, CYCLE_POST_TEMPLATES, CYCLE_STORY_TEMPLATES, insertOfficialRecord, officialArtDataUri } from './official-social.mjs';
 import { blockedPair, suspendedAccount } from './suspension';
+import { pinnedWelcome, welcomeFields } from './welcome-post';
 
 export const SOCIAL_PAGE_LIMIT = 24;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -101,10 +104,11 @@ export async function withOwnerProfiles<T extends { owner?: unknown }>(items: T[
   const ids = [...new Set(items.map(item => Number(item.owner || 0)).filter(id => Number.isSafeInteger(id) && id > 0))];
   const rows = ids.length ? await dbAll<{ id: number; avatar_url: string }>(`SELECT id,avatar_url FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [];
   const byId = new Map(rows.map(row => [Number(row.id), row]));
+  const welcome = await welcomeFields(items);
   return items.map(item => {
     const row = byId.get(Number(item.owner || 0));
     const { owner_badge: _ownerBadge, owner_badge_label: _ownerBadgeLabel, owner_is_automated: _ownerAutomated, ...cleanItem } = item as T & { owner_badge?: unknown; owner_badge_label?: unknown; owner_is_automated?: unknown };
-    return { ...cleanItem, owner_avatar: String(row?.avatar_url || '') };
+    return { ...cleanItem, owner_avatar: String(row?.avatar_url || ''), ...welcome(item) };
   });
 }
 
@@ -252,31 +256,42 @@ export async function createMedia(user: UserRow, file: File) {
   return { id, name: file.name.slice(0, 180), mime: file.type, bytes: data.length, url: `/api/social/media/${id}` };
 }
 
-/** Whether this viewer may see a post that shows the file, by the post's own rules. An expired Story shows it only while it is kept in a highlight. */
-async function canSeeMedia(id: string, viewer: UserRow | null) {
+/** Whether this viewer may see a post that shows the file, by the post's own rules. Only its uploader's posts count: someone else's post naming the file does not open it. An expired Story shows it only while it is kept in a highlight. */
+async function canSeeMedia(id: string, owner: number, viewer: UserRow | null) {
   const current = "(d.format<>'story' OR d.expires=0 OR d.expires>? OR EXISTS (SELECT 1 FROM social_highlight_items hi WHERE hi.story_id=r.id))";
   const rows = databaseMode() === 'postgres'
-    ? await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->'media_ids')='array' THEN r.extra->'media_ids' ELSE '[]'::jsonb END) media(value) WHERE media.value=?)) AND ${current}`, ['published', id, id, now()])
-    : await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,'$.media_ids'))='array' THEN json_extract(r.extra,'$.media_ids') ELSE '[]' END) WHERE value=?)) AND ${current}`, ['published', id, id, now()]);
+    ? await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.extra->'media_ids')='array' THEN r.extra->'media_ids' ELSE '[]'::jsonb END) media(value) WHERE media.value=?)) AND r.owner=? AND ${current}`, ['published', id, id, owner, now()])
+    : await dbAll<{ id: number }>(`SELECT r.id FROM social_details d JOIN records r ON r.id=d.record_id WHERE r.state=? AND (d.media=? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(json_extract(r.extra,'$.media_ids'))='array' THEN json_extract(r.extra,'$.media_ids') ELSE '[]' END) WHERE value=?)) AND r.owner=? AND ${current}`, ['published', id, id, owner, now()]);
   for (const row of rows) if (await findRecord(Number(row.id), viewer)) return true;
   return false;
 }
 
-/** Whether the file is its uploader's current profile picture or cover, which everyone sees. Someone else's profile naming the file does not count. */
-async function isProfilePicture(id: string, owner: number) {
-  const url = `/api/social/media/${id}`;
-  return Boolean(await dbGet('SELECT 1 AS ok FROM users WHERE id=? AND avatar_url=? UNION ALL SELECT 1 AS ok FROM social_profiles p JOIN identity_users i ON i.id=p.user_id WHERE i.legacy_user_id=? AND (p.avatar_url=? OR p.cover_url=?) LIMIT 1', [owner, url, owner, url, url]));
+/** Whether the file is its uploader's current profile picture, or the cover they chose to show, which everyone sees. A cover they have not shown stays theirs. Someone else's profile naming the file does not count. */
+async function profileUse(id: string, owner: number): Promise<'picture' | 'cover' | null> {
+  const url = `/api/social/media/${id}`, use = await lookUsesMedia(owner, id);
+  return use !== 'picture' && await dbGet('SELECT 1 AS ok FROM users WHERE id=? AND avatar_url=? UNION ALL SELECT 1 AS ok FROM social_profiles p JOIN identity_users i ON i.id=p.user_id WHERE i.legacy_user_id=? AND p.avatar_url=? LIMIT 1', [owner, url, owner, url]) ? 'picture' : use;
 }
 
-/** One file, for a viewer who may see it: a link into the Blob store, or the bytes of older media kept in the database. */
+/** One file, for a viewer who may see it: a link into the Blob store, or the bytes of older media kept in the database. `cover`: opened as a profile's cover, which its member can hide at any moment. */
 export async function mediaForUser(id: string, viewer: UserRow | null) {
   const stored = await storedMedia(id);
   const owner = stored ? stored.owner : (await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]))?.owner;
-  if (owner == null || ((!viewer || Number(owner) !== Number(viewer.id)) && !await canSeeMedia(id, viewer) && !await isProfilePicture(id, Number(owner)))) throw new ApiError('Media unavailable.', 404);
+  const own = owner != null && Number(owner) === Number(viewer?.id);
+  const use = owner == null ? null : own ? 'own' : await canSeeMedia(id, Number(owner), viewer) ? 'post' : await profileUse(id, Number(owner));
+  if (!use) throw new ApiError('Media unavailable.', 404);
   if (stored) return { link: await storedMediaLink(stored) };
   const row = await dbGet<CatalogMediaRow>('SELECT id,mime,bytes,data FROM social_media WHERE id=?', [id]);
   if (!row) throw new ApiError('Media unavailable.', 404);
-  return { row };
+  return { row, cover: use === 'cover' || (own && await lookUsesMedia(Number(owner), id, true) === 'cover') };
+}
+
+/** Refuses a post's extra column that names a file someone else uploaded. A file that is gone does not stop an edit. */
+export async function checkAttachedMedia(extra: unknown, user: UserRow) {
+  for (const id of mediaIdsOf(extra)) {
+    if (await ownsStoredMedia(id, Number(user.id))) continue;
+    const owner = (await storedMedia(id))?.owner ?? (await dbGet<{ owner: number }>('SELECT owner FROM social_media WHERE id=?', [id]))?.owner;
+    if (owner != null && Number(owner) !== Number(user.id)) throw new ApiError('Media is not owned by this account.', 403);
+  }
 }
 
 export async function deleteMedia(user: UserRow, id: string) {
@@ -286,8 +301,11 @@ export async function deleteMedia(user: UserRow, id: string) {
   if (Number(row.owner) !== Number(user.id)) throw new ApiError('Only the owner may delete this media.', 403);
   if (stored) {
     await removeUnusedMedia([id]);
-    if (await storedMedia(id)) throw new ApiError('This file is still used in a post.', 409);
-  } else await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+    if (await storedMedia(id)) throw new ApiError('This file is still in use.', 409);
+  } else {
+    if (await executiveUsesMedia(Number(row.owner), id)) throw new ApiError('This file is still used in your executive profile.', 409);
+    await dbRun('DELETE FROM social_media WHERE id=?', [id]);
+  }
   return { deleted: true };
 }
 
@@ -448,7 +466,7 @@ export async function analytics(user: UserRow) {
     dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind=?', [user.id, 'like']),
     dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM comments c JOIN records r ON r.id=c.record_id WHERE r.owner=? AND c.hidden=FALSE', [user.id]),
     dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM follows WHERE following_id=?', [user.id]),
-    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_story_views v JOIN records r ON r.id=v.story_id WHERE r.owner=?', [user.id])
+    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_story_views v JOIN records r ON r.id=v.story_id WHERE r.owner=? AND NOT EXISTS (SELECT 1 FROM social_details d WHERE d.record_id=v.story_id AND d.format=\'text\')', [user.id])
   ]);
   return { posts: Number(posts?.count || 0), likes: Number(likes?.count || 0), comments: Number(comments?.count || 0), followers: Number(followers?.count || 0), story_views: Number(views?.count || 0) };
 }
@@ -571,7 +589,10 @@ async function hydrateCards(viewer: UserRow | null, items: ReturnType<typeof rec
 /** A member's published posts, newest first (keyset paging on id, like every other list here). */
 export async function getPostsByUser(userId: number, viewer: UserRow | null, limit = 18, before = 0, format: 'reel' | null = null) {
   const result = await listRecords(viewer, { kinds: ['post', 'article', 'live'], ...(format === 'reel' ? { format: 'reel' } : { excludeFormat: 'story' }), owner: userId, scope: 'public', before, limit });
-  return { items: await hydrateCards(viewer, result.items), next: result.next, has_more: result.has_more, limit: result.limit };
+  // The pinned welcome post comes first, and only there.
+  const pinned = format ? null : await pinnedWelcome(userId, viewer);
+  const rest = pinned ? result.items.filter(item => Number(item.id) !== Number(pinned.id)) : result.items;
+  return { items: await hydrateCards(viewer, pinned && !before ? [pinned, ...rest] : rest), next: result.next, has_more: result.has_more, limit: result.limit };
 }
 
 type CommentWithAvatarRow = CommentRow;

@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     const publisher = await publisherOf(request, user, channel, sessionId);
     if (publisher) {
       const signals = await readSignals(channel, afterRaw, targetId, "publisher", publisher === "host" ? sessionId : undefined);
-      return NextResponse.json({ signals, revokedViewerIds: await takeRevokedLiveSignalPeers(request, channel) }, { headers: NO_STORE });
+      return NextResponse.json({ signals, ...await takeRevokedLiveSignalPeers(channel) }, { headers: NO_STORE });
     }
     if (isReservedSignalId(targetId, "viewer") || !(await claimLiveSignalPeer(channel, targetId, identity.userId, identity.keys))) return refuse("This viewer id is not yours.", 403);
     return withViewerCookie(NextResponse.json({ signals: await readSignals(channel, afterRaw, targetId, "viewer"), revokedViewerIds: [] }, { headers: NO_STORE }), identity);

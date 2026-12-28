@@ -5,6 +5,7 @@ import LiveMonetizationPanel from "@/components/owner/LiveMonetizationPanel";
 import StreetCommitteeDesk from "@/components/owner/StreetCommitteeDesk";
 import BusinessAnalyticsPanel from "@/components/owner/BusinessAnalyticsPanel";
 import AutomatedSocialCycle from "../AutomatedSocialCycle";
+import ExecutiveProfileLink from "../ExecutiveProfileLink";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default function CockpitPage() {
   return (
     <AdminShell active="cockpit">
       <ProductionCockpitClient>
+        <ExecutiveProfileLink />
         <div id="live-operations"><OwnerLiveOperations /></div>
         <StreetCommitteeDesk />
         <div id="earnings"><LiveMonetizationPanel /></div>

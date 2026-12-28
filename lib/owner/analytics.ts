@@ -106,7 +106,7 @@ async function socialTotals(since: number): Promise<BusinessAnalytics['social']>
          FROM (
            SELECT record_id,owner AS user_id,'comment' AS kind FROM comments WHERE hidden=? AND created>=?
            UNION ALL SELECT record_id,user_id,kind FROM actions WHERE created>=?
-           UNION ALL SELECT story_id,user_id,'view' FROM social_story_views WHERE created>=?
+           UNION ALL SELECT story_id,user_id,'view' FROM social_story_views v WHERE created>=? AND NOT EXISTS (SELECT 1 FROM social_details s WHERE s.record_id=v.story_id AND s.format='text')
          ) e
          JOIN records r ON r.id=e.record_id JOIN users u ON u.id=e.user_id LEFT JOIN social_details d ON d.record_id=r.id
         WHERE r.state='published' AND r.owner<>e.user_id AND ${MEMBER}

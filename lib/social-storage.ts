@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import { del, head } from '@vercel/blob';
 import { databaseMode, dbAll, dbGet, dbRun, ensureDatabaseSchema } from './db';
 import { ApiError } from './http';
+import { executiveUsesMedia, EXECUTIVE_KEY_PREFIX } from './executive/store';
 import { recordingStorageReady, storedFileLink } from './live/recordings';
-import { DAILY_MAX_BYTES, SOCIAL_UPLOAD_TYPES, uploadProblem, type SocialUploadType } from './social-upload';
+import { DAILY_MAX_BYTES, UPLOAD_EXTENSIONS, uploadProblem } from './social-upload';
 
 /* Photos and videos posted on Social: files in the private Blob store, one row here for each. The browser sends them
    straight to the store, because a server function takes no more than 4.5 MB. Media posted before this, and profile
@@ -37,16 +38,16 @@ export async function storedMedia(id: string) {
 }
 
 /** Books a name in the store for one file, after checking its type, its size and how much the account sent today. */
-export async function reserveUpload(userId: number, type: string, bytes: number) {
+export async function reserveUpload(userId: number, type: string, bytes: number, check = uploadProblem) {
   if (!recordingStorageReady()) throw new ApiError('File storage is not connected.', 503);
-  const problem = uploadProblem(type, bytes);
+  const problem = check(type, bytes);
   if (problem) throw new ApiError(problem, 400);
   await ensureTable();
   await removeAbandonedUploads();
   const today = await dbGet<{ total: number }>('SELECT COALESCE(SUM(bytes),0) AS total FROM social_files WHERE owner=? AND created>?', [userId, seconds() - DAY]);
   if (Number(today?.total || 0) + bytes > DAILY_MAX_BYTES) throw new ApiError('You have reached the 2 GB upload limit for one day. Try again tomorrow.', 429);
   const id = crypto.randomBytes(18).toString('base64url');
-  const pathname = `social/${id}.${SOCIAL_UPLOAD_TYPES[type as SocialUploadType]}`;
+  const pathname = `social/${id}.${UPLOAD_EXTENSIONS[type]}`;
   await dbRun('INSERT INTO social_files(id,owner,pathname,mime,bytes,ready,created) VALUES(?,?,?,?,?,0,?)', [id, userId, pathname, type, bytes, seconds()]);
   return { id, pathname };
 }
@@ -89,7 +90,7 @@ async function inUse(id: string) {
 
 async function removeFile(row: StoredMedia) {
   try {
-    if (await inUse(row.id)) return false;
+    if (await inUse(row.id) || await executiveUsesMedia(Number(row.owner), row.id)) return false;
     await del(row.pathname);
     await dbRun('DELETE FROM social_files WHERE id=?', [row.id]);
     links.delete(row.id);
@@ -127,10 +128,10 @@ export async function deleteAllStoredMedia(userId: number) {
   for (let index = 0; index < rows.length; index += 10) await Promise.all(rows.slice(index, index + 10).map(removeFile));
 }
 
-/** Deletes a few files that were uploaded over a day ago and are not in any post. */
+/** Deletes a few files that were uploaded over a day ago and are not in any post or executive profile. */
 async function removeAbandonedUploads() {
   try {
-    const rows = await dbAll<StoredMedia>("SELECT f.* FROM social_files f WHERE f.created<? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.owner=f.owner AND CAST(r.extra AS TEXT) LIKE '%' || f.id || '%') ORDER BY f.created LIMIT 5", [seconds() - DAY]);
+    const rows = await dbAll<StoredMedia>("SELECT f.* FROM social_files f WHERE f.created<? AND NOT EXISTS (SELECT 1 FROM records r WHERE r.owner=f.owner AND CAST(r.extra AS TEXT) LIKE '%' || f.id || '%') AND NOT EXISTS (SELECT 1 FROM network_settings s WHERE s.key=CAST(? AS TEXT) || CAST(f.owner AS TEXT) AND s.value LIKE '%' || f.id || '%') ORDER BY f.created LIMIT 5", [seconds() - DAY, EXECUTIVE_KEY_PREFIX]);
     for (const row of rows) await removeFile(row);
   } catch (error) { console.error('[social] upload cleanup failed:', error instanceof Error ? error.message : error); }
 }

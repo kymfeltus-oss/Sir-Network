@@ -6,12 +6,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import LogoutButton from '../_sir/LogoutButton';
-import { GridSkeleton, MediaGrid, PostCard, PostLightbox, PostSkeleton, ProfileHeader, StoriesTray, StoryViewer, groupStories } from './FeedParts';
+import { GridSkeleton, MediaGrid, PostCard, PostLightbox, PostSkeleton, ProfileHeader, StoriesTray, StoryViewer, groupStories, type WelcomeAction } from './FeedParts';
+import { WelcomeEditor } from './WelcomePost';
 import { CommentSheet } from './SocialComments';
 import SocialComposer, { type ComposerMode, type ComposerResult } from './SocialComposer';
+import ExecutiveProfile, { loadExecutive, type ExecutiveData } from './ExecutiveProfile';
 import { SocialIcon, type SocialIconName } from './SocialIcons';
 import SocialMessages from './SocialMessages';
 import SocialReels from './SocialReels';
+import { saveLook, type LookDraft } from './ProfileLookEditor';
 import { Avatar, FounderBadge, isFounder, postHref, postMedia, profileHref, relativeTime, type FeedItem, type FeedPerson, type FeedProfile, type PostAction, type ProfileDraft, type ProfileHighlight, type ProfileTab, type StoryGroup } from './SocialShared';
 import { SocialRequestError, api, post as send } from './socialApi';
 import styles from './SocialWorkspace.module.css';
@@ -63,6 +66,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const [highlights, setHighlights] = useState<HighlightRow[] | null>(null);
   const [account, setAccount] = useState<FeedProfile | null>(null);
   const [accountReady, setAccountReady] = useState(false);
+  const [executive, setExecutive] = useState<ExecutiveData | null>(null);
   const [profileHighlights, setProfileHighlights] = useState<ProfileHighlight[]>([]);
   const [profileTab, setProfileTab] = useState<ProfileTab>('posts');
   const [profileEditing, setProfileEditing] = useState(false);
@@ -83,6 +87,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const [storyViewer, setStoryViewer] = useState<{ groups: StoryGroup[]; start: number } | null>(null);
   const [composer, setComposer] = useState<ComposerMode | null>(null);
   const [reporting, setReporting] = useState<FeedItem | null>(null);
+  const [editingWelcome, setEditingWelcome] = useState<FeedItem | null>(null);
   const [commentsFor, setCommentsFor] = useState<number | null>(null);
   const [lightboxId, setLightboxId] = useState<number | null>(null);
 
@@ -92,14 +97,15 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const listUrl = view === 'reels' ? '/api/social/reels'
     : view === 'profile' ? (profileTab === 'saved' ? '/api/social/feed?view=saved' : `${accountPath}/posts${profileTab === 'reels' ? '?format=reel' : ''}`)
     : view === 'people' ? `/api/social/feed?view=all${query ? `&q=${encodeURIComponent(query)}` : ''}`
-    : view === 'feed' || view === 'polls' ? '/api/social/feed?view=all' : '';
+    : view === 'feed' ? '/api/social/feed?view=all&welcome=1' : view === 'polls' ? '/api/social/feed?view=all' : '';
   const listReady = list.key === listKey;
   const items = listReady ? list.items : [];
   const latestKey = useRef(listKey);
   latestKey.current = listKey;
 
   const loadList = async () => {
-    const page = await api<Page>(listUrl);
+    if (view === 'profile' && profileTab === 'replays') return; // The executive profile reads the replay library itself.
+    const page: Page = view === 'profile' && profileTab === 'picks' ? { items: (await loadExecutive(accountPath))?.executive.collection.items || [] } : await api<Page>(listUrl);
     if (latestKey.current === listKey) setList({ key: listKey, items: page.items || [], next: page.next || null });
   };
   const loadStories = async () => { const result = await api<Page>('/api/social/stories'); setStories(result.items || []); setStoriesReady(true); };
@@ -130,7 +136,9 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     }
     if (view === 'profile') {
       let card: FeedProfile;
+      const special = loadExecutive(accountPath);
       try { card = await api<FeedProfile>(accountPath); } catch (cause) { if (!(cause instanceof SocialRequestError) || cause.status !== 404) throw cause; setAccount(null); setAccountReady(true); return; }
+      setExecutive(await special);
       setAccount(card); setAccountReady(true);
       setProfileDraft({ name: card.name || '', bio: card.bio || '', website: card.website || '', private: Boolean(card.private) });
       const [, rows] = await Promise.all([loadStories(), api<{ items: { id: number }[] }>(`/api/social/highlights?owner=${card.id}`)]);
@@ -237,7 +245,11 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     if (!account.blocked) { onBlock(account); return; }
     void run(async () => { await send(`/api/social/accounts/${account.id}/block`, { active: false }); await loadView(); await loadList(); }, `@${account.handle} is unblocked.`);
   };
-  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onReport, onBlock, onComments: (item: FeedItem) => setCommentsFor(item.id) };
+  const onWelcome: WelcomeAction = (item, action) => {
+    if (action === 'edit') { setEditingWelcome(item); return; }
+    void run(async () => { await send('/api/social/welcome', { id: item.id, pinned: action === 'pin' }); setLightboxId(null); await loadView(); if (view === 'profile') await loadList(); }, action === 'pin' ? 'Welcome post pinned.' : 'Welcome post unpinned.');
+  };
+  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onReport, onBlock, onWelcome, onComments: (item: FeedItem) => setCommentsFor(item.id) };
 
   const follow = (person: FeedPerson) => {
     if (!me) { signIn(); return; }
@@ -248,6 +260,14 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       setAccount(current => current?.id === person.id ? { ...current, ...patch, followers: Math.max(0, Number(current.followers || 0) + Number(Boolean(result.following)) - Number(Boolean(person.following))) } : current);
     });
   };
+  // An executive profile counts its followers its own way, so they are read again after a follow.
+  const followingNow = account?.following;
+  const followingBefore = useRef(followingNow);
+  useEffect(() => {
+    const changed = followingBefore.current !== undefined && followingBefore.current !== followingNow;
+    followingBefore.current = followingNow;
+    if (changed && executive) void loadExecutive(accountPath).then(setExecutive);
+  }, [followingNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const message = (person: FeedPerson) => { if (me) router.push(`/social/dm?to=${encodeURIComponent(person.handle)}`); else signIn(); };
 
   const storyGroups = useMemo(() => groupStories(stories), [stories]);
@@ -284,11 +304,13 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     if (view === 'feed') window.scrollTo({ top: 0 });
   };
   const resetDraft = () => { if (account) setProfileDraft({ name: account.name || '', bio: account.bio || '', website: account.website || '', private: Boolean(account.private) }); };
-  const saveProfile = (event: FormEvent<HTMLFormElement>) => {
+  const saveProfile = (event: FormEvent<HTMLFormElement>, look: LookDraft | null) => {
     event.preventDefault();
     return run(async () => {
+      // Photos first: if one fails, the form stays open with everything still in it.
+      const saved = look ? await saveLook(look) : null;
       await send('/api/social/profile', profileDraft, 'PUT');
-      setAccount(current => current ? { ...current, ...profileDraft, name: profileDraft.name.trim(), bio: profileDraft.bio.trim(), website: profileDraft.website.trim() } : current);
+      setAccount(current => current ? { ...current, ...saved, ...profileDraft, name: profileDraft.name.trim(), bio: profileDraft.bio.trim(), website: profileDraft.website.trim() } : current);
       setProfileEditing(false);
     }, 'Profile saved.');
   };
@@ -302,22 +324,29 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const grid = (label: string, none: string) => !listReady ? (failure ? null : <GridSkeleton />) : gridItems.length ? <><MediaGrid items={gridItems} label={label} onOpen={item => setLightboxId(item.id)} />{more}</> : empty(none);
 
   // Phones hide the site header, so what only its menu reached opens from this one.
+  const menuLinks = <>
+    {tabs.filter(([key]) => !['feed', 'reels', 'people'].includes(key)).map(([key, label]) => <Link key={key} href={tabHref(key)} aria-current={view === key ? 'page' : undefined}>{label}</Link>)}
+    <Link href="/">SIR. NETWORK home</Link>
+    <Link href="/account?mode=settings">Settings</Link>
+    {me ? <LogoutButton /> : <a href={signInHref}>Sign in</a>}
+  </>;
   const phoneMenu = <details className={css.phoneMenu}>
     <summary className={css.iconButton} aria-label="More of SIR Social"><SocialIcon name="more" /></summary>
     <div className={css.phoneMenuPanel} onClick={event => { if ((event.target as HTMLElement).closest('a')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-      {tabs.filter(([key]) => !['feed', 'reels', 'people'].includes(key)).map(([key, label]) => <Link key={key} href={tabHref(key)} aria-current={view === key ? 'page' : undefined}>{label}</Link>)}
-      <Link href="/">SIR. NETWORK home</Link>
-      <Link href="/account?mode=settings">Settings</Link>
-      {me ? <LogoutButton /> : <a href={signInHref}>Sign in</a>}
+      {menuLinks}
     </div>
   </details>;
   const goBack = () => { if (window.history.length > 1) router.back(); else router.push('/social?view=feed'); };
   const ownProfile = view === 'profile' && Boolean(account) && account?.id === me?.id;
-  const barTitle = view === 'profile' ? account?.handle || profileHandle : view === 'post' ? 'Post' : view === 'scheduling' ? 'Scheduled' : tabs.find(([key]) => key === view)?.[1];
+  // The standard profile is shown while its name, bio and privacy are being edited: that form is part of it.
+  const cinematic = view === 'profile' && Boolean(executive && account && !account.blocked && account.can_view !== false && !(ownProfile && profileEditing));
+  // Every profile has the cinematic banner, with its own way back and menu.
+  const banner = view === 'profile' && Boolean(account);
+  const barTitle = view === 'profile' ? profileHandle : view === 'post' ? 'Post' : view === 'scheduling' ? 'Scheduled' : tabs.find(([key]) => key === view)?.[1];
   // The feed has its own bar; Reels, search and messages start with their own first row.
-  const phoneBar = ['feed', 'reels', 'people', 'messages'].includes(view) ? null : <div className={`${css.feedBar} ${css.phoneOnly}`}>
+  const phoneBar = banner || ['feed', 'reels', 'people', 'messages'].includes(view) ? null : <div className={`${css.feedBar} ${css.phoneOnly}`}>
     {ownProfile ? null : <button type="button" className={css.iconButton} onClick={goBack} aria-label="Back"><SocialIcon name="left" /></button>}
-    <strong>{barTitle}{view === 'profile' && account && isFounder(account.handle) ? <> <FounderBadge /></> : null}</strong>{phoneMenu}
+    <strong>{barTitle}</strong>{phoneMenu}
   </div>;
 
   const content = (() => {
@@ -347,10 +376,24 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       </li>)}</ul> : empty('No accounts match this search.')}
     </div>;
     if (view === 'messages') return me ? <SocialMessages me={me} recipient={(searchParams.get('to') || '').trim()} share={share} onNotice={setToast} /> : session.status === 'loading' ? loading : <div className={css.empty}><span>Sign in to read and send messages.</span><a className={`${css.profileButton} ${css.profileButtonPrimary}`} href={signInHref}>Sign in</a></div>;
-    if (view === 'profile') return <div className={css.wide}>
+    if (cinematic && executive && account) return <>
+      {retry}
+      <ExecutiveProfile data={executive} account={account} own={ownProfile} signedIn={Boolean(me)} busy={busy} tab={profileTab} onTab={setProfileTab} onBack={goBack} onFollow={() => follow(account)} onMessage={() => message(account)} onSignIn={signIn} onNotice={setToast}
+        menu={<>
+          {accountStories.length ? <button type="button" onClick={() => setStoryViewer({ groups: accountStories, start: 0 })}>View story</button> : null}
+          {profileHighlights.filter(highlight => highlight.items.length).map(highlight => <button type="button" key={highlight.id} onClick={() => openHighlight(highlight)}>Highlight: {highlight.title}</button>)}
+          {account.website && /^https?:\/\//i.test(account.website) ? <a href={account.website} target="_blank" rel="noreferrer">Website</a> : null}
+          {ownProfile ? <><button type="button" onClick={() => { resetDraft(); setProfileTab('posts'); setProfileEditing(true); }}>Name, bio and privacy</button><button type="button" onClick={() => setProfileTab('saved')}>Saved posts</button></>
+            : <button type="button" onClick={toggleProfileBlock}>Block @{account.handle}</button>}
+          <hr />
+          {menuLinks}
+        </>}
+        grid={grid(`${profileTab} from @${account.handle}`, profileTab === 'saved' ? 'No saved posts yet.' : profileTab === 'reels' ? 'No clips yet.' : profileTab === 'picks' ? 'Nothing here yet.' : 'No posts yet.')} />
+    </>;
+    if (view === 'profile') return <div className={banner ? undefined : css.wide}>
       {retry}
       {!accountReady ? (failure ? null : loading) : !account ? empty("This profile isn't available.") : <>
-        <ProfileHeader account={account} own={Boolean(account.is_me || account.id === me?.id)} editing={profileEditing} draft={profileDraft} tab={profileTab} busy={busy} highlights={profileHighlights}
+        <ProfileHeader account={account} own={Boolean(account.is_me || account.id === me?.id)} executive={Boolean(executive)} onBack={goBack} onNotice={setToast} menu={<>{ownProfile || account.blocked ? null : <><button type="button" onClick={toggleProfileBlock}>Block @{account.handle}</button><hr /></>}{menuLinks}</>} editing={profileEditing} draft={profileDraft} tab={profileTab} busy={busy} highlights={profileHighlights}
           hasStory={accountStories.length > 0} unseenStory={accountStories.some(group => group.unseen)} onStory={() => setStoryViewer({ groups: accountStories, start: 0 })}
           onEdit={() => { resetDraft(); setProfileEditing(value => !value); }} onSave={saveProfile} onCancel={() => { resetDraft(); setProfileEditing(false); }}
           onBlock={toggleProfileBlock} onFollow={() => follow(account)} onMessage={() => message(account)} onTabChange={setProfileTab} onHighlightOpen={openHighlight} onFieldChange={(field, value) => setProfileDraft(current => ({ ...current, [field]: value }))} />
@@ -390,7 +433,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   ];
   const activeBar = view === 'profile' && account && account.id === me?.id ? 'own' : view;
 
-  return <div className={`${styles.app} ${view === 'reels' ? styles.appReels : view === 'messages' ? styles.appMessages : ''}`}>
+  return <div className={`${styles.app} ${view === 'reels' ? styles.appReels : view === 'messages' ? styles.appMessages : banner ? `${styles.appBanner} ${cinematic ? styles.appCinematic : ''}` : ''}`}>
     <div className={styles.siteChrome}><SiteHeader session={session} returnTo={here} flush accountInMenu menuLabel="Social modules" menuItems={tabs.map(([key, label]) => ({ href: tabHref(key), label, active: view === key }))} /></div>
     <main className={styles.page} id="main" tabIndex={-1}>
       {phoneBar}
@@ -401,9 +444,10 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     <nav className={styles.moduleBar} aria-label="SIR Social navigation">{bar.map(item => item.href
       ? <Link key={item.view} href={item.href} aria-label={item.label} title={item.label} aria-current={activeBar === item.view ? 'page' : undefined}><SocialIcon name={item.icon} /></Link>
       : <button key={item.view} type="button" aria-label={item.label} title={item.label} onClick={() => create(view === 'reels' ? 'reel' : 'post')}><SocialIcon name={item.icon} /></button>)}</nav>
-    <div className={styles.siteChrome}><SiteNav active="social" session={session} returnTo={here} /></div>
+    <div className={cinematic ? undefined : styles.siteChrome}><SiteNav active="social" session={session} returnTo={here} /></div>
     <div className={styles.toast} role="status">{toast ? <span>{toast}</span> : null}</div>
-    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} onReport={onReport} onBlock={onBlock} /> : null}
+    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} /> : null}
+    {editingWelcome ? <WelcomeEditor item={editingWelcome} onClose={() => setEditingWelcome(null)} onSaved={change => { patchItem(editingWelcome.id, current => ({ ...current, ...change })); setEditingWelcome(null); setToast('Post saved.'); }} /> : null}
     {commentItem ? <CommentSheet key={commentItem.id} item={commentItem} me={me} signInHref={signInHref} onPosted={onPosted} onClose={() => setCommentsFor(null)} /> : null}
     {composer ? <SocialComposer initialMode={composer} onClose={() => setComposer(null)} onDone={created} /> : null}
     {storyViewer ? <StoryViewer groups={storyViewer.groups} start={storyViewer.start} me={me} paused={reporting !== null} onReport={onReport} onBlock={onBlock} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={async (story, body) => { await send(`/api/social/stories/${story.id}/reply`, { body }); }} /> : null}

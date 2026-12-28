@@ -8,6 +8,7 @@ import LegalLinks from '../_sir/LegalLinks';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import BlockedAccounts from './BlockedAccounts';
 import DeleteAccount from './DeleteAccount';
+import { loadPicture, uploadPicture } from '../social/profilePicture';
 import styles from './AccountCenter.module.css';
 
 type Profile = {
@@ -78,11 +79,8 @@ export default function AccountCenter({ returnTo }: { returnTo: string }) {
     if (!file) return;
     setBusy(kind); setError(''); setMessage('');
     try {
-      const body = new FormData(); body.set('file', file); body.set('kind', kind);
-      const response = await fetch('/api/users/me/avatar', { method: 'POST', credentials: 'include', body });
-      const result = await response.json().catch(() => ({})) as { error?: string; detail?: string };
-      if (!response.ok) throw new Error(result.error || result.detail || `Image upload failed (${response.status}).`);
-      await load(); setMessage(`${kind === 'avatar' ? 'Avatar' : 'Cover photo'} updated.`);
+      await uploadPicture(kind, await loadPicture(file));
+      await load(); setMessage(kind === 'avatar' ? 'Avatar updated.' : 'Cover photo saved. Only you can see it until you show it from Edit profile on SIR Social.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Image upload failed.'); } finally { setBusy(''); event.target.value = ''; }
   };
 

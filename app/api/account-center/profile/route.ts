@@ -4,6 +4,7 @@ import { accountCenterPayload } from '@/lib/account-center';
 import { checkPrivacyChoice, savePrivacyChoice } from '@/lib/account-privacy';
 import { dbBool, dbGet, dbRun, dbTransaction } from '@/lib/db';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
+import { hideCover } from '@/lib/profile-look-store';
 import { ensureIdentityUserForLegacy } from '@/lib/session-security';
 
 export const runtime = 'nodejs';
@@ -52,6 +53,8 @@ export async function PATCH(request: Request) {
       await dbRun('UPDATE identity_users SET full_name=?,updated_at=? WHERE id=?', [fullName, at, identity.id]);
       await dbRun('UPDATE users SET name=?,bio=?,website_url=?,avatar_url=? WHERE id=?', [fullName, bio, websiteUrl, avatarUrl, user.id]);
       await dbRun('INSERT INTO social_profiles(user_id,avatar_url,cover_url,bio,pronouns,website_url,category_label,is_private,allow_tagging,show_activity_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET avatar_url=excluded.avatar_url,cover_url=excluded.cover_url,bio=excluded.bio,pronouns=excluded.pronouns,website_url=excluded.website_url,category_label=excluded.category_label,is_private=excluded.is_private,allow_tagging=excluded.allow_tagging,show_activity_status=excluded.show_activity_status,updated_at=excluded.updated_at', [identity.id, avatarUrl, coverUrl, bio, pronouns || null, websiteUrl || null, category || null, dbBool(isPrivate), allowTagging, dbBool(showActivity), at]);
+      // Another cover is hidden until it is shown from the profile, even one that was shown before.
+      if (coverUrl !== String(current?.cover_url || '')) await hideCover(Number(user.id));
       await savePrivacyChoice(Number(user.id), isPrivate);
     });
     return NextResponse.json({ ok: true, account: await accountCenterPayload({ ...user, name: fullName, bio, website_url: websiteUrl, avatar_url: avatarUrl, is_private: isPrivate }, request) }, { headers: { 'Cache-Control': 'no-store' } });

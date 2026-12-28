@@ -9,6 +9,8 @@ import { removeCohostLinesFor } from '@/lib/live/cohost';
 import { removeTextContact } from '@/lib/live/slicktext';
 import { closeOpenCoinCheckouts } from '@/lib/monetization/coins';
 import { removeAbandonedAttachments } from '@/lib/contact';
+import { removeExecutiveSettings } from '@/lib/executive/store';
+import { removeLook } from '@/lib/profile-look-store';
 import { deleteAllStoredMedia } from '@/lib/social-storage';
 import { ensureSocietySchema } from '@/lib/society';
 import { endSocietyBilling } from '@/lib/society-stripe';
@@ -127,6 +129,8 @@ async function eraseAccount(user: UserRow) {
   const id = Number(user.id);
   const tables = await existingTables();
   await handOverCircles(id);
+  await removeExecutiveSettings(id);
+  await removeLook(id);
   for (const [table, statement] of ERASE) {
     if (!tables.has(table) || (statement.includes('prompt_reactor_items') && !tables.has('prompt_reactor_items'))) continue;
     await dbRun(statement, Array(statement.split('?').length - 1).fill(id));

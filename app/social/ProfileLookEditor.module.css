@@ -1,0 +1,42 @@
+.editor { display: grid; gap: 18px; }
+.editor fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.editor legend { margin-bottom: 10px; padding: 0; color: var(--paper); font-size: 15px; font-weight: 800; }
+.note, .hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.note { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.pictures { display: grid; gap: 14px; }
+.row { display: flex; align-items: center; gap: 14px; }
+.row b { display: block; margin-bottom: 8px; font-size: 14px; }
+.saved { margin: -4px 0 8px; color: var(--muted); font-size: 13px; }
+.thumb { position: relative; display: grid; flex: none; place-items: center; width: 68px; height: 68px; overflow: hidden; border-radius: 50%; background: #0c0c10; color: var(--paper); font-size: 20px; font-weight: 800; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.wide { width: 104px; height: 62px; border-radius: 10px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* `fieldset label`: stronger than the profile form's own label styles. */
+.editor fieldset :is(label, button).button { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; overflow: hidden; border: 1px solid #45454a; border-radius: 9px; background: #232327; color: var(--paper); font-size: 13px; font-weight: 700; cursor: pointer; }
+.editor fieldset .button.button:hover { background: #2d2d32; }
+.editor .button input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; cursor: pointer; }
+.editor .button:focus-within { outline: 2px solid var(--citron); outline-offset: 2px; }
+.adjust { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--line); }
+.editor fieldset label.check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--paper); font-size: 14px; font-weight: 600; }
+.editor .check input { flex: none; width: 20px; height: 20px; min-height: 0; accent-color: var(--citron); }
+.ranges { display: grid; gap: 4px; }
+.editor fieldset label.range { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; min-height: 44px; color: var(--paper); font-size: 13px; font-weight: 600; }
+.editor .range input { min-height: 0; padding: 0; border: 0; background: transparent; accent-color: var(--citron); }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.editor fieldset .modes label { position: relative; display: grid; align-content: start; gap: 4px; padding: 13px; border: 1px solid #45454a; border-radius: 11px; color: var(--paper); font-size: 14px; cursor: pointer; }
+.modes small { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+.editor :is(.modes, .swatches) input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+.editor :is(.modes, .swatches) label:focus-within { outline: 2px solid var(--paper); outline-offset: 2px; }
+.editor fieldset .modes label.on { border-color: var(--citron); background: #d7fc0512; }
+.shapes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+.shapes figure { margin: 0; }
+.shapes figcaption { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.shape { overflow: hidden; border-radius: 8px; background: #050506; }
+.shape > div { position: relative; overflow: hidden; transform-origin: 0 0; }
+.swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.editor fieldset .swatches label { position: relative; display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; cursor: pointer; }
+.swatch { position: relative; display: block; height: 50px; overflow: hidden; border: 2px solid #34343a; border-radius: 10px; }
+.editor fieldset .swatches label.on { color: var(--paper); }
+.swatches .on .swatch { border-color: var(--citron); }
+.editor .initials { max-width: 180px; }
+.editor .initials input { text-transform: uppercase; }

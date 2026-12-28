@@ -253,20 +253,11 @@
 .noticeNew .person { padding-left: 10px; }
 
 /* Profile */
-.profileHeader { display: grid; gap: 12px; padding: 4px 0 14px; }
-.profileHandle { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 900; letter-spacing: -.03em; line-height: 1.3; }
-.profileTop { display: flex; align-items: center; gap: clamp(16px, 6vw, 44px); }
-.profileAvatar { flex: none; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
-.profileAvatar:disabled { opacity: 1; cursor: default; }
-.profileStats { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 420px; margin: 0; text-align: center; }
-.profileStats div { display: flex; flex-direction: column-reverse; }
-.profileStats dt { color: var(--muted); font-size: 13px; }
-.profileStats dd { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.profileBio { display: grid; justify-items: start; gap: 2px; font-size: 14px; line-height: 1.42; }
-.profileBio strong { font-size: 15px; overflow-wrap: anywhere; }
-.profileBio p { max-width: 60ch; white-space: pre-wrap; }
-.profileBio a { max-width: 100%; overflow: hidden; color: var(--citron); font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.profileBio a:hover { text-decoration: underline; }
+.memberProfile { --cinema: #030205; }
+.memberBody { padding-top: 14px; }
+.profileAvatar { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font-size: 13px; font-weight: 700; text-shadow: 0 1px 6px #000; }
+.profileWebsite { max-width: 100%; overflow: hidden; color: var(--citron); font-size: 14px; font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.profileWebsite:hover { text-decoration: underline; }
 .profileActions { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; }
 .profileActions:has(> .more) { grid-template-columns: 1fr 1fr 44px; grid-auto-flow: row; }
 .profileButton { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: #2b2b2f; color: var(--paper); font-size: 14px; font-weight: 800; text-decoration: none; cursor: pointer; }
@@ -474,7 +465,7 @@
   .feedBar.phoneOnly { display: flex; }
   .iconButton.phoneOnly { display: grid; }
   /* The bar already shows the title. */
-  .viewTitle, .profileHandle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .viewTitle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .viewHead { justify-content: flex-end; }
   .phoneMenu { position: relative; display: block; flex: none; }
   .phoneMenu summary { list-style: none; }
@@ -494,7 +485,6 @@
   .footer { padding-inline: 12px; }
   .post > .commentPanel .commentScroll, .post > .commentPanel .commentBar { padding-inline: 12px; }
   .searchBar { margin: calc(10px + env(safe-area-inset-top, 0px)) 12px 0; }
-  .profileHeader { padding: 12px 12px 14px; }
   .profileEdit, .yourStats { margin-inline: 12px; }
   .yourStats dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .highlights { padding-inline: 12px; }

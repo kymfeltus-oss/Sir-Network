@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { listLiveCatalogVideos } from "@/lib/live/catalog";
-import { activePlayback, ensureLiveState } from "@/lib/live/state";
+import { relayUrl } from "@/lib/live/hls-relay";
+import { activePlayback, ensureLiveState, validPlaybackUrl } from "@/lib/live/state";
 import { societyLiveAccess, societyLockedBody } from "@/lib/live/society-gate";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
       active: state.is_live,
       status: state.is_live ? "LIVE" : featured ? "CATALOG" : "OFFLINE",
       title: featured?.title ?? state.concert_title,
-      ...(gate?.allowed === false ? {} : { playback_url: livePlayback ?? catalogPlayback, poster_url: featured?.thumbnailUrl ?? "" }),
+      ...(gate?.allowed === false ? {} : { playback_url: validPlaybackUrl(livePlayback) ? relayUrl(livePlayback) : catalogPlayback, poster_url: featured?.thumbnailUrl ?? "" }),
       record_id: featured?.id ?? null,
       source_type: featured?.sourceType ?? (state.is_live ? "hls" : ""),
       category: featured?.category ?? "",

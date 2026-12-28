@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent } from "react";
+import type { CSSProperties, PointerEvent, SyntheticEvent } from "react";
 import {
   normalizeGraphicsTheme,
   sortGraphicsForRender,
@@ -30,6 +30,18 @@ type GraphicsRendererProps = {
   onGraphicPointerUp?: (event: PointerEvent<HTMLDivElement>) => void;
   onGraphicPointerCancel?: (event: PointerEvent<HTMLDivElement>) => void;
 };
+
+const RENEW_MS = 60_000;
+
+/** A studio video's link runs out after a while. Its own address gives a new one, if this viewer may still have it. */
+function renewVideo({ target }: SyntheticEvent) {
+  if (!(target instanceof HTMLVideoElement) || !target.src.includes("/api/live/graphics/")) return;
+  if (Date.now() - Number(target.dataset.renewedAt ?? 0) < RENEW_MS) return;
+  target.dataset.renewedAt = String(Date.now());
+  const playing = !target.paused;
+  target.load();
+  if (playing) void target.play().catch(() => undefined);
+}
 
 function graphicPlacementStyle(graphic: GraphicsRenderModel): CSSProperties {
   if (graphic.positionAnchor === "FULLSCREEN" || graphic.layoutMode === "fullscreen" || graphic.layoutMode === "sanctuary_video") {
@@ -181,6 +193,7 @@ export default function GraphicsRenderer({
     <div
       className={`${styles.root} ${interactive ? styles.interactive : ""} ${phoneCompact ? styles.phoneCompact : ""} ${className}`}
       aria-label={visibleGraphics.length || motion ? "Active broadcast graphics" : undefined}
+      onErrorCapture={renewVideo}
     >
       {visibleGraphics.map((graphic) => graphic.layoutMode === "prompt_card" ? <PromptCard key={graphic.id} graphic={graphic} /> : (
         <AnyGraphic

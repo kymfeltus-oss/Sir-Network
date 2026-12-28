@@ -86,3 +86,12 @@
 }
 .appReels .page { padding: 0; }
 .appReels, .appReels .moduleBar { background: #000; }
+
+/* A profile: its banner starts at the top of a black page. */
+.appBanner { background: #030205; }
+@media (min-width: 701px) { .appBanner .page { padding-top: 0; } }
+/* On an executive profile phones get the site's own bar at the bottom in place of the module bar. */
+@media (max-width: 700px) {
+  .appCinematic { --global-bar: calc(62px + env(safe-area-inset-bottom, 0px)); --module-bar: 0px; }
+  .appCinematic .moduleBar { display: none; }
+}

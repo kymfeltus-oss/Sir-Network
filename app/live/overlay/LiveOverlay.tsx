@@ -458,9 +458,9 @@ export default function LiveOverlay({ feedState, stageRef, pictureRef, video, sh
     {coinsOpen && !native ? <div className={styles.backdrop} role="presentation" onClick={event => { if (event.target === event.currentTarget) setCoinsOpen(false); }}>
       <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="get-coins-title">
         <div className={styles.modalHeader}><strong id="get-coins-title">Get Coins</strong><button className={styles.closeButton} type="button" onClick={() => setCoinsOpen(false)}>Close</button></div>
-        <p>Coins pay for live gifts. Checkout opens securely on Stripe and brings you back to this stream; no payment is simulated here.</p>
+        <p>Coins pay for live gifts. Checkout opens securely on Stripe and brings you back to this stream.</p>
         <div className={styles.walletState}>{walletLoading && !wallet ? 'Checking wallet…' : wallet ? `Current balance: ${wallet.balance.toLocaleString()} coins` : walletNotice || 'Sign in to view your wallet balance.'}</div>
-        {purchasesEnabled === false ? <p className={styles.walletState}>Coin purchases are not configured yet. Existing legitimate wallet balances remain usable.</p> : null}
+        {purchasesEnabled === false ? <p className={styles.walletState}>Coin purchases are not available right now. Your balance still works.</p> : null}
         {coinsError ? <p className={styles.walletState} role="alert">{coinsError}</p> : null}
         {bundles.length ? <div className={styles.bundleList}>{bundles.map(bundle => <div className={styles.bundle} key={bundle.id}><span><b>{bundle.totalCoins.toLocaleString()} coins</b><small>{bundle.name}{bundle.bonusCoins ? ` · ${bundle.bonusCoins.toLocaleString()} bonus` : ''}</small></span>{canBuy
           ? <button className={styles.walletLink} type="button" onClick={() => void startCheckout(bundle)} disabled={Boolean(checkoutBusy)} aria-label={`Buy ${bundle.totalCoins.toLocaleString()} coins for ${money(bundle.priceCents, bundle.currency)}`}>{checkoutBusy === bundle.id ? 'Opening…' : money(bundle.priceCents, bundle.currency)}</button>

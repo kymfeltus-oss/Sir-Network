@@ -11,7 +11,8 @@
 .tool svg { width: 20px; height: 20px; }
 .back svg { width: 24px; height: 24px; }
 .menu .tool { width: 34px; }
-.wordmark { position: absolute; left: 50%; display: flex; align-items: center; gap: calc(17 * var(--u)); text-decoration: none; transform: translateX(-50%); }
+/* Beside the back button, clear of the face in the portrait. */
+.wordmark { display: flex; align-items: center; min-height: 44px; margin-left: 2px; gap: calc(17 * var(--u)); text-decoration: none; }
 .wordmark b { color: transparent; background: var(--gold-metal); -webkit-background-clip: text; background-clip: text; font-size: calc(53 * var(--u)); font-weight: 900; letter-spacing: -.05em; line-height: 1; }
 .wordmark i { display: inline-block; width: calc(12 * var(--u)); height: calc(12 * var(--u)); margin-left: calc(4 * var(--u)); background: #fb0475; }
 .wordmark span { color: #e3ac3e; font-size: calc(27 * var(--u)); font-weight: 500; letter-spacing: .32em; }

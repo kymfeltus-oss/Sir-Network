@@ -1,7 +1,7 @@
 import { dbAll, dbBool, dbInsert, dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { assertActiveLiveHost, getActiveLiveSession, getChatSettings, publishLiveEvent } from "@/lib/live/session";
-import { suspendedAccount } from "@/lib/suspension";
+import { hiddenAccount } from "@/lib/suspension";
 
 export type LiveChatMessage = { id: number; author: string; body: string; createdAt: string; sessionId?: string; pinned?: boolean };
 
@@ -13,7 +13,7 @@ export async function readLiveChat(): Promise<LiveChatMessage[]> {
   const rows = await dbAll<Record<string, unknown>>(
     `SELECT m.id,m.body,m.created,m.session_id,m.pinned,u.handle,u.name,m.created AS created_epoch
        FROM sir_live_chat_messages m LEFT JOIN users u ON u.id=m.user_id
-      WHERE m.session_id=? AND m.hidden=false AND NOT ${suspendedAccount('m.user_id')} ORDER BY m.created DESC LIMIT 50`,
+      WHERE m.session_id=? AND m.hidden=false AND NOT ${hiddenAccount('m.user_id')} ORDER BY m.created DESC LIMIT 50`,
     [session.id],
   );
   return rows.reverse().map((row) => ({
@@ -32,7 +32,7 @@ export async function readPinnedLiveChat(sessionId: string): Promise<LiveChatMes
   const row = await dbGet<Record<string, unknown>>(
     `SELECT m.id,m.body,m.created,m.session_id,u.handle,u.name
        FROM sir_live_chat_messages m LEFT JOIN users u ON u.id=m.user_id
-      WHERE m.session_id=? AND m.pinned=true AND m.hidden=false AND NOT ${suspendedAccount('m.user_id')} ORDER BY m.created DESC LIMIT 1`,
+      WHERE m.session_id=? AND m.pinned=true AND m.hidden=false AND NOT ${hiddenAccount('m.user_id')} ORDER BY m.created DESC LIMIT 1`,
     [sessionId],
   );
   if (!row) return null;

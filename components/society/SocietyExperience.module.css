@@ -1,7 +1,7 @@
 /* SIR Society: a full-bleed studio hero, a centred identity, pill tabs, then content on the open canvas.
    Lists are rows between hairlines; gold marks membership, citron marks the action. */
 .page { --edge: max(clamp(18px, 4vw, 48px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px), calc((100vw - 1120px) / 2)); --soft: #a9a9ae; --body: #d0d0d4; min-height: 100dvh; padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); background: var(--obsidian); color: var(--paper); }
-.main { display: block; }
+.main { display: block; border: 0; }
 .main:focus { outline: none; }
 .section { margin: 40px var(--edge) 0; }
 .footer { margin: 72px var(--edge) 0; border-top-color: var(--hair); }

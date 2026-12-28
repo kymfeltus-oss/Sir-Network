@@ -16,7 +16,7 @@ import {
 import { expireSocietyLiveGate } from '@/lib/live/gate-reset';
 import { stopRelay } from '@/lib/live/relay';
 import { createNotice, isBlocked, listThread, markThreadRead } from '@/lib/social';
-import { blockedPair, suspendedAccount } from '@/lib/suspension';
+import { blockedPair, hiddenAccount, suspendedAccount, testAccount } from '@/lib/suspension';
 
 export type SocietyTier = 'visitor' | 'free' | 'socialite' | 'premier' | 'founder' | 'admin';
 export const SOCIETY_TIER_RANK: Record<SocietyTier, number> = {
@@ -728,14 +728,14 @@ async function commentOutputs(postId: number, viewerId: number) {
       COALESCE(m.tier,'visitor') AS tier,COALESCE(m.tier_rank,0) AS tier_rank
      FROM society_post_comments c JOIN users u ON u.id=c.user_id
      LEFT JOIN society_memberships m ON m.user_id=u.id
-     WHERE c.post_id=? AND NOT ${removedByReport('society_comment', 'c.id')} AND NOT ${suspendedAccount('c.user_id')} AND NOT ${blockedPair('c.user_id')} ORDER BY c.id ASC`, [postId, viewerId, viewerId]
+     WHERE c.post_id=? AND NOT ${removedByReport('society_comment', 'c.id')} AND NOT ${hiddenAccount('c.user_id')} AND NOT ${blockedPair('c.user_id')} ORDER BY c.id ASC`, [postId, viewerId, viewerId]
   );
   return rows.map(row => ({ id:Number(row.id), body:String(row.body), created:Number(row.created), author:{ id:Number(row.user_id), name:String(row.name), handle:String(row.handle), avatar:String(row.avatar_url||''), tier:String(row.tier||'visitor'), tierRank:Number(row.tier_rank||0) } }));
 }
 
 async function pollOutput(postId: number, userId: number | null) {
   const [options, vote] = await Promise.all([
-    dbAll<DbRow>(`SELECT o.id,o.label,o.sort_order,COUNT(v.user_id) AS votes FROM society_poll_options o LEFT JOIN society_poll_votes v ON v.option_id=o.id WHERE o.post_id=? GROUP BY o.id ORDER BY o.sort_order ASC,o.id ASC`, [postId]),
+    dbAll<DbRow>(`SELECT o.id,o.label,o.sort_order,COUNT(v.user_id) AS votes FROM society_poll_options o LEFT JOIN society_poll_votes v ON v.option_id=o.id AND NOT ${testAccount('v.user_id')} WHERE o.post_id=? GROUP BY o.id ORDER BY o.sort_order ASC,o.id ASC`, [postId]),
     userId ? dbGet<{ option_id: number }>('SELECT option_id FROM society_poll_votes WHERE post_id=? AND user_id=?', [postId, userId]) : Promise.resolve(null)
   ]);
   return { options: options.map(o => ({ id:Number(o.id), label:String(o.label), votes:Number(o.votes||0) })), myVote: vote ? Number(vote.option_id) : null };
@@ -747,8 +747,8 @@ export async function listSocietyPosts(request: Request, user: UserRow | null, s
   const unlocks = await unlockedTargetKeys(user?.id || null, societyId);
   const rows = await dbAll<DbRow>(
     `SELECT p.*,pl.body,pl.media_id,c.slug AS collection_slug,
-      (SELECT COUNT(*) FROM society_post_likes l WHERE l.post_id=p.id) AS likes_count,
-      (SELECT COUNT(*) FROM society_post_comments pc WHERE pc.post_id=p.id AND NOT ${removedByReport('society_comment', 'pc.id')}) AS comments_count,
+      (SELECT COUNT(*) FROM society_post_likes l WHERE l.post_id=p.id AND NOT ${testAccount('l.user_id')}) AS likes_count,
+      (SELECT COUNT(*) FROM society_post_comments pc WHERE pc.post_id=p.id AND NOT ${removedByReport('society_comment', 'pc.id')} AND NOT ${hiddenAccount('pc.user_id')}) AS comments_count,
       CASE WHEN ?=0 THEN FALSE ELSE EXISTS(SELECT 1 FROM society_post_likes l WHERE l.post_id=p.id AND l.user_id=?) END AS liked_by_me,
       CASE WHEN ?=0 THEN FALSE ELSE EXISTS(SELECT 1 FROM society_post_saves s WHERE s.post_id=p.id AND s.user_id=?) END AS saved_by_me
      FROM society_posts p

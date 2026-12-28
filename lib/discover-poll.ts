@@ -2,6 +2,7 @@ import { now, type UserRow } from '@/lib/auth';
 import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, type DbRow } from '@/lib/db';
 import { ApiError } from '@/lib/http';
 import { findRecord, parseExtra } from '@/lib/sir';
+import { hiddenAccount } from '@/lib/suspension';
 import { pollPayload, socialItemWithPoll, withOwnerProfiles } from '@/lib/social';
 
 /**
@@ -105,7 +106,7 @@ async function adminPollOutput(row: PollRow, selected: number | null) {
   };
 }
 
-const POLL_SELECT = "SELECT r.id,r.title,r.body,r.extra,r.state,r.created,r.updated,u.id AS owner_id,u.handle AS owner_handle,u.name AS owner_name,u.avatar_url AS owner_avatar,(SELECT COUNT(*) FROM comments c WHERE c.record_id=r.id AND NOT c.hidden) AS comments FROM records r JOIN social_details d ON d.record_id=r.id JOIN users u ON u.id=r.owner WHERE r.kind='post' AND d.format='poll'";
+const POLL_SELECT = `SELECT r.id,r.title,r.body,r.extra,r.state,r.created,r.updated,u.id AS owner_id,u.handle AS owner_handle,u.name AS owner_name,u.avatar_url AS owner_avatar,(SELECT COUNT(*) FROM comments c WHERE c.record_id=r.id AND NOT c.hidden AND NOT ${hiddenAccount('c.owner')}) AS comments FROM records r JOIN social_details d ON d.record_id=r.id JOIN users u ON u.id=r.owner WHERE r.kind='post' AND d.format='poll'`;
 
 /** Every Discover poll, active or not, newest first, with vote totals. Admin only. */
 export async function listDiscoverPolls() {

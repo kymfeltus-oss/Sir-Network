@@ -1,7 +1,8 @@
 /* The admin workspace frame: midnight blue, lime actions, cyan for where you are, gold accents. Used by /admin, /analytics and the /owner production pages. */
 .page { --ground: #02050f; --lime: #c6ff1a; --gold: #ffd21f; --cyan: #00d0ff; --pink: #ff2fb3; --edge: #ffffff2e; --edge-strong: #ffffff5c; min-height: 100dvh; background: var(--ground); color: #fff; }
-.skip { position: fixed; top: 8px; left: 10px; z-index: 60; padding: 10px 14px; transform: translateY(-160%); background: #000; border: 2px solid var(--lime); font-weight: 700; text-decoration: none; }
-.skip:focus { transform: none; }
+/* Out of sight, notch included, until the keyboard reaches it. */
+.skip { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: max(10px, env(safe-area-inset-left, 0px)); z-index: 60; padding: 10px 14px; transform: translateY(calc(-100% - 16px - env(safe-area-inset-top, 0px))); opacity: 0; pointer-events: none; background: #000; border: 2px solid var(--lime); font-weight: 700; text-decoration: none; }
+.skip:focus-visible { transform: none; opacity: 1; pointer-events: auto; }
 
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 14px; height: calc(62px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 22px 0 0; background: var(--ground); border-bottom: 1px solid var(--edge); }
 .logo { display: flex; flex: none; align-items: flex-start; justify-content: center; gap: 9px; width: 244px; padding: 1px 0 3px; border-right: 2px solid var(--gold); text-decoration: none; }

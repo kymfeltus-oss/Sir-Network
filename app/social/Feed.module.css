@@ -314,29 +314,35 @@
 .lightboxPanel .actions { order: 2; }
 .lightboxPanel .footer { order: 1; max-height: 34%; overflow-y: auto; padding-top: 10px; }
 .lightboxPanel .commentPanel { order: 3; }
-.lightboxClose { position: fixed; top: 10px; right: 12px; z-index: 2; }
-.lightboxNav { position: fixed; top: 50%; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: #f7f6f2e0; color: var(--ink); transform: translateY(-50%); }
+.lightboxClose { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 3; }
+.lightboxBack { display: none; }
+.lightboxNav { position: fixed; top: 50%; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #f7f6f2e0; color: var(--ink); transform: translateY(-50%); }
 .lightboxNav svg { width: 20px; height: 20px; stroke-width: 2.4; }
 .lightboxPrevious { left: 16px; }
 .lightboxNext { right: 16px; }
 @media (max-width: 900px) {
-  .lightbox { display: block; padding: 0; overflow-y: auto; background: var(--district); }
-  .lightboxPanel { display: flex; flex-direction: column; width: min(100%, 470px); height: auto; min-height: 100%; margin: 0 auto; padding-top: 56px; border-radius: 0; background: var(--district); overflow: visible; }
+  .lightbox { display: block; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); overflow-y: auto; background: var(--district); }
+  .lightboxPanel { display: flex; flex-direction: column; width: min(100%, 470px); height: auto; min-height: 100%; margin: 0 auto; padding: calc(52px + env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-bottom, 0px); border-radius: 0; background: var(--district); overflow: visible; }
   .lightboxMedia { display: block; flex: none; overflow: visible; }
   .lightboxPanel > .post { flex: 1; }
   .lightboxPanel .postHead { border-bottom: 0; }
   .lightboxPanel .actions { order: 1; }
   .lightboxPanel .footer { order: 2; max-height: none; overflow: visible; padding-top: 0; }
-  .lightboxClose { top: 4px; right: 4px; border-radius: 50%; background: #101011d9; }
-  .lightboxNav { top: 26px; width: 36px; height: 36px; background: #2b2b2f; color: var(--paper); }
-  .lightboxPrevious { left: 12px; }
-  .lightboxNext { right: auto; left: 56px; }
+  /* One solid bar under the status bar: back, previous and next, close. The post scrolls beneath it. */
+  .lightbox::before { content: ''; position: fixed; top: 0; right: 0; left: 0; z-index: 2; height: calc(52px + env(safe-area-inset-top, 0px)); border-bottom: 1px solid var(--line); background: #101012; }
+  .lightboxClose, .lightboxBack { top: calc(4px + env(safe-area-inset-top, 0px)); }
+  .lightboxClose { right: max(4px, env(safe-area-inset-right, 0px)); }
+  .lightboxBack { position: fixed; left: max(4px, env(safe-area-inset-left, 0px)); z-index: 3; display: grid; }
+  .lightboxNav { top: calc(4px + env(safe-area-inset-top, 0px)); z-index: 3; background: transparent; color: var(--paper); transform: none; }
+  .lightboxNav svg { box-sizing: content-box; padding: 7px; border-radius: 50%; background: #2b2b2f; }
+  .lightboxPrevious { right: calc(50% + 2px); left: auto; }
+  .lightboxNext { right: auto; left: calc(50% + 2px); }
 }
 
 /* Reels: fills the screen above the bars; one 9:16 video per swipe */
 .reels { position: fixed; top: 0; right: 0; bottom: var(--bars); left: 0; z-index: 21; overflow-y: auto; background: #000; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
 .reels::-webkit-scrollbar { display: none; }
-.reelsTitle { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: 16px; z-index: 3; font-size: 22px; font-weight: 900; letter-spacing: -.04em; text-shadow: 0 1px 8px #000; pointer-events: none; }
+.reelsTitle { position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); z-index: 3; font-size: 22px; font-weight: 900; letter-spacing: -.04em; text-shadow: 0 1px 8px #000; pointer-events: none; }
 .reelsEmpty { display: grid; place-content: center; justify-items: center; gap: 14px; height: 100%; color: var(--muted); }
 .reel { display: grid; justify-content: center; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; }
 .reelBox { position: relative; height: 100%; min-height: 0; width: 100vw; }

@@ -3,7 +3,7 @@ import { currentUser } from '@/lib/auth';
 import { dbAll, dbGet, DatabaseUnavailableError } from '@/lib/db';
 import { executiveAccount } from '@/lib/executive/identity';
 import { authRequired, handleError } from '@/lib/http';
-import { blockedPair, hiddenAccount } from '@/lib/suspension';
+import { blockedPair, hiddenAccount, testAccount } from '@/lib/suspension';
 
 export const runtime = 'nodejs';
 
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following,
       EXISTS(SELECT 1 FROM social_follow_requests r WHERE r.requester=? AND r.target=u.id AND r.status='pending') AS requested,
       EXISTS(SELECT 1 FROM channels ch WHERE ch.owner=u.id) AS creator,
-      (SELECT COUNT(*) FROM follows f WHERE f.following_id=u.id) AS followers,
+      (SELECT COUNT(*) FROM follows f WHERE f.following_id=u.id AND NOT ${testAccount('f.follower_id')}) AS followers,
       (SELECT COUNT(*) FROM follows mutual WHERE mutual.following_id=u.id AND mutual.follower_id IN (SELECT following_id FROM follows WHERE follower_id=?)) AS mutuals
       FROM users u WHERE u.id<>? AND u.role<>'deleted' AND NOT ${hiddenAccount('u.id')} AND NOT ${blockedPair('u.id')}
       ${params.get('new') === '1' ? "AND NOT EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AND NOT EXISTS(SELECT 1 FROM social_follow_requests r WHERE r.requester=? AND r.target=u.id AND r.status='pending')" : ''}

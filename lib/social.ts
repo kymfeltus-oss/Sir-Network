@@ -7,7 +7,7 @@ import type { CatalogMediaRow } from './live/catalog-media';
 import { executiveUsesMedia } from './executive/store';
 import { lookUsesMedia } from './profile-look-store';
 import { mediaIdsOf, ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
-import { blockedPair, hiddenAccount } from './suspension';
+import { blockedPair, hiddenAccount, testAccount } from './suspension';
 import { pinnedWelcome, welcomeFields } from './welcome-post';
 
 export const SOCIAL_PAGE_LIMIT = 24;
@@ -400,7 +400,7 @@ export async function voteOnPoll(user: UserRow, recordId: number, choice: number
 }
 
 export async function pollPayload(user: UserRow | null, recordId: number, options: string[]) {
-  const votes = await dbAll<{ choice: number; count: number }>('SELECT choice,COUNT(*) AS count FROM social_votes WHERE record_id=? GROUP BY choice', [recordId]);
+  const votes = await dbAll<{ choice: number; count: number }>(`SELECT choice,COUNT(*) AS count FROM social_votes WHERE record_id=? AND NOT ${testAccount('social_votes.user_id')} GROUP BY choice`, [recordId]);
   const own = user ? await dbGet<{ choice: number }>('SELECT choice FROM social_votes WHERE record_id=? AND user_id=?', [recordId, user.id]) : null;
   return { options, votes: options.map((_, index) => Number(votes.find(vote => Number(vote.choice) === index)?.count || 0)), my_vote: own ? Number(own.choice) : null };
 }
@@ -462,9 +462,9 @@ export async function setMessageMode(user: UserRow, mode: MessageMode) {
 export async function analytics(user: UserRow) {
   const [posts, likes, comments, followers, views] = await Promise.all([
     dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM records WHERE owner=? AND kind=? AND state<>?', [user.id, 'post', 'archived']),
-    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind=?', [user.id, 'like']),
-    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM comments c JOIN records r ON r.id=c.record_id WHERE r.owner=? AND c.hidden=FALSE', [user.id]),
-    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM follows WHERE following_id=?', [user.id]),
+    dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind=? AND NOT ${testAccount('a.user_id')}`, [user.id, 'like']),
+    dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM comments c JOIN records r ON r.id=c.record_id WHERE r.owner=? AND c.hidden=FALSE AND NOT ${testAccount('c.owner')}`, [user.id]),
+    dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM follows WHERE following_id=? AND NOT ${testAccount('follows.follower_id')}`, [user.id]),
     dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM social_story_views v JOIN records r ON r.id=v.story_id WHERE r.owner=? AND NOT EXISTS (SELECT 1 FROM social_details d WHERE d.record_id=v.story_id AND d.format=\'text\')', [user.id])
   ]);
   return { posts: Number(posts?.count || 0), likes: Number(likes?.count || 0), comments: Number(comments?.count || 0), followers: Number(followers?.count || 0), story_views: Number(views?.count || 0) };

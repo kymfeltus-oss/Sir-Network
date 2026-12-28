@@ -1,6 +1,7 @@
 import 'server-only';
 
-import { dbBool, dbGet, type DbRow } from './db';
+import { dbGet, type DbRow } from './db';
+import { testAccount } from './suspension';
 import type { accountCard } from './social';
 
 /* The upper part of a profile: portrait, name, biography, counts and what the visitor may do. It works for any account
@@ -31,17 +32,16 @@ export async function optional<T>(name: string, read: () => Promise<T>, limit = 
 /** Likes from real people on what the account has published. */
 export async function likesReceived(userId: number) {
   const row = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id JOIN users u ON u.id=a.user_id
-      WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND a.kind='like' AND u.is_automated<>?`, [userId, dbBool(true)]);
+      WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND a.kind='like' AND NOT ${testAccount('u.id')}`, [userId]);
   return Number(row?.count || 0);
 }
 
 /** Real counts for the public: nothing an automated community account did is counted. */
 export async function profileMetrics(userId: number): Promise<ProfileMetrics> {
-  const automated = dbBool(true);
   const [followers, following, likes] = await Promise.all([
     dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids
-      JOIN users u ON u.id=ids.id WHERE u.is_automated<>?`, [userId, userId, automated]),
-    dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids', [userId, userId]),
+      JOIN users u ON u.id=ids.id WHERE NOT ${testAccount('u.id')}`, [userId, userId]),
+    dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids WHERE NOT ${testAccount('ids.id')}`, [userId, userId]),
     likesReceived(userId)
   ]);
   return { followers: Number(followers?.count || 0), following: Number(following?.count || 0), likes };

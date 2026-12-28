@@ -2,7 +2,7 @@ import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, databaseMode, type DbRow 
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
 import { mediaIdsOf, removeUnusedMedia } from './social-storage';
-import { hiddenAccount } from '@/lib/suspension';
+import { hiddenAccount, testAccount } from '@/lib/suspension';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -129,7 +129,7 @@ export async function listChannels(user: UserRow | null, q = '', scope: 'public'
   }
   const pageLimit = Math.min(50, Math.max(1, limit || 20));
   params.push(pageLimit + 1);
-  const rows = await dbAll<ChannelRow>(`SELECT ch.*, (SELECT COUNT(*) FROM channel_follows f WHERE f.channel_id=ch.id) + (SELECT COUNT(*) FROM follows f WHERE f.following_id=ch.owner) AS followers, (EXISTS (SELECT 1 FROM channel_follows f WHERE f.user_id=? AND f.channel_id=ch.id) OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=ch.owner)) AS following FROM channels ch WHERE ${where.join(' AND ')} ORDER BY ch.id DESC LIMIT ?`, [uid, uid, ...params]);
+  const rows = await dbAll<ChannelRow>(`SELECT ch.*, (SELECT COUNT(*) FROM channel_follows f WHERE f.channel_id=ch.id AND NOT ${testAccount('f.user_id')}) + (SELECT COUNT(*) FROM follows f WHERE f.following_id=ch.owner AND NOT ${testAccount('f.follower_id')}) AS followers, (EXISTS (SELECT 1 FROM channel_follows f WHERE f.user_id=? AND f.channel_id=ch.id) OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=ch.owner)) AS following FROM channels ch WHERE ${where.join(' AND ')} ORDER BY ch.id DESC LIMIT ?`, [uid, uid, ...params]);
   const items = rows.slice(0, pageLimit).map(row => channelOutput(row, uid));
   const hasMore = rows.length > pageLimit;
   return { items, next: hasMore ? Number(items.at(-1)?.id || 0) : null, has_more: hasMore, limit: pageLimit };
@@ -150,7 +150,7 @@ export function extraText(key: string) {
 }
 
 // Shared projection for record reads. Takes recordSelectParams(uid) before any WHERE params.
-const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT ${hiddenAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
+const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like' AND NOT ${testAccount('a.user_id')}) AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost' AND NOT ${testAccount('a.user_id')}) AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT ${hiddenAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
 const recordSelectParams = (uid: number) => [uid, uid, uid, uid, uid];
 
 export async function listRecords(user: UserRow | null, options: { kind?: string; kinds?: string[]; format?: string; excludeFormat?: string; scope?: string; q?: string; channelId?: number; owner?: number; state?: string; before?: number; limit?: number } = {}) {
@@ -364,8 +364,8 @@ export async function socialAccountPayload(target: DbRow, viewer: UserRow | null
   const followRequestPending = Boolean(viewerId && await dbGet('SELECT 1 AS ok FROM social_follow_requests WHERE requester=? AND target=? AND status=?', [viewerId, targetId, 'pending']));
   const privateAccount = Boolean(target.is_private);
   const posts = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM records r WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND COALESCE(${extraText('format')},'text')<>'story'`, [targetId]);
-  const followers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids', [targetId, targetId]);
-  const followingCount = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids', [targetId, targetId]);
+  const followers = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids WHERE NOT ${testAccount('ids.id')}`, [targetId, targetId]);
+  const followingCount = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids WHERE NOT ${testAccount('ids.id')}`, [targetId, targetId]);
   return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId, badge_label: String(target.badge_label || ''), is_automated: Boolean(target.is_automated), badge: target.is_automated ? '' : String(target.badge_label || '').trim() };
 }
 
@@ -392,10 +392,10 @@ export async function dashboardForUser(user: UserRow) {
   const channel = await getChannelForUser(user);
   const counts = await dbAll<{ kind: string; count: number }>('SELECT kind,COUNT(*) AS count FROM records WHERE owner=? GROUP BY kind', [user.id]);
   const balance = await dbGet<{ balance: number }>('SELECT COALESCE(SUM(amount),0) AS balance FROM ledger WHERE user_id=?', [user.id]);
-  const followers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM channel_follows WHERE channel_id=?', [channel?.id || 0]);
+  const followers = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM channel_follows WHERE channel_id=? AND NOT ${testAccount('channel_follows.user_id')}`, [channel?.id || 0]);
   const following = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM channel_follows WHERE user_id=?', [user.id]);
   const followingUsers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM follows WHERE follower_id=?', [user.id]);
-  const likes = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind='like'", [user.id]);
+  const likes = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM actions a JOIN records r ON r.id=a.record_id WHERE r.owner=? AND a.kind='like' AND NOT ${testAccount('a.user_id')}`, [user.id]);
   const ledger = await dbAll('SELECT amount,reference,created FROM ledger WHERE user_id=? ORDER BY id DESC LIMIT 100', [user.id]);
   const rsvps = await dbAll('SELECT r.id,r.title FROM records r JOIN actions a ON a.record_id=r.id WHERE a.user_id=? AND a.kind=\'rsvp\' AND r.state=\'published\'', [user.id]);
   const launchRsvp = Boolean(await dbGet('SELECT 1 AS ok FROM launch_rsvps WHERE user_id=?', [user.id]));

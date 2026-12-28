@@ -32,6 +32,9 @@
 }
 
 * { box-sizing: border-box; }
+/* A phone on its side: every page's content stays clear of the notch, whatever its size. The see-through border lets a
+   page's own background run on to the edge. Pages that already keep clear by themselves set it back to 0. */
+:where(main#main) { border: 0 solid transparent; border-right-width: env(safe-area-inset-right, 0px); border-left-width: env(safe-area-inset-left, 0px); }
 html {
   min-width: 320px;
   background: var(--district);

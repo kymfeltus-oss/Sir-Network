@@ -170,7 +170,7 @@ for (const [who, id] of [[fan, mine], [admin, mine], [bot, mine], [fan, hidden]]
 let counts = await profileMetrics(william.id);
 check('5: 2 people follow, 2 like: automated accounts and drafts are left out', counts.followers === 2 && counts.following === 1 && counts.likes === 2, counts);
 const card = await getProfileByHandle(william.handle, null);
-check('5: the standard profile counts as before', card.followers === 3, card.followers);
+check('5: the standard profile leaves them out too', card.followers === 2, card.followers);
 counts = await profileMetrics(fan.id);
 check('5: an account with nothing counts zero', counts.followers === 0 && counts.likes === 0, counts);
 check('5: his messages stay off unless he turns them on', (await show(william, fan)).json.header.viewer.can_message === false && !(await rows('SELECT 1 AS ok FROM message_preferences WHERE user_id=?', william.id)).length);

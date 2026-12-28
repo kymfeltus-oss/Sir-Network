@@ -383,6 +383,7 @@ export function PostLightbox({ items, openId, onOpen, onClose, ...card }: Omit<P
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   return <div className={css.lightbox} role="dialog" aria-modal="true" aria-label={item ? `Post from @${item.owner_handle || 'member'}` : 'Post'} tabIndex={-1} ref={dialog} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <button type="button" className={`${css.iconButton} ${css.lightboxBack}`} onClick={onClose} aria-label="Back"><SocialIcon name="left" /></button>
     <button type="button" className={`${css.iconButton} ${css.lightboxClose}`} onClick={onClose} aria-label="Close post"><SocialIcon name="close" /></button>
     {index > 0 ? <button type="button" className={`${css.lightboxNav} ${css.lightboxPrevious}`} onClick={() => go(-1)} aria-label="Previous post"><SocialIcon name="left" /></button> : null}
     {index + 1 < items.length ? <button type="button" className={`${css.lightboxNav} ${css.lightboxNext}`} onClick={() => go(1)} aria-label="Next post"><SocialIcon name="right" /></button> : null}

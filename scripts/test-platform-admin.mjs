@@ -4,7 +4,15 @@ import crypto from 'node:crypto';
 import { cleanUp, engine, load, request, rows, run, token } from './lib/direct.mjs';
 
 for (const name of ['ADMIN_EMAILS', 'SOCIETY_OWNER_HANDLE', 'SOCIETY_OWNER_EMAIL', 'PLATFORM_ADMIN_USER_ID', 'SIR_FOUNDER_CHANNEL_ID']) delete process.env[name];
-globalThis.fetch = async (url) => { throw new Error(`These tests make no outside requests: ${url}`); };
+for (const name of ['SKIP_TEST_EMAILS', 'NODE_ENV', 'VERCEL', 'VERCEL_ENV']) delete process.env[name];
+Object.assign(process.env, { RESEND_API_KEY: 'test', EMAIL_FROM: 'test@platform.test' });
+/** Emails are kept here instead of being sent. Nothing else may leave. */
+const mail = [];
+globalThis.fetch = async (url, init) => {
+  if (String(url) !== 'https://api.resend.com/emails') throw new Error(`These tests make no outside requests: ${url}`);
+  mail.push(JSON.parse(init.body)); return new Response('{}', { status: 200 });
+};
+const mailed = () => /code: (\d{6})/.exec(mail.at(-1)?.text)?.[1];
 let failures = 0, passes = 0;
 const check = (name, ok, got = '') => { if (ok) passes += 1; else failures += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  ${JSON.stringify(got)}`}`); };
 
@@ -81,8 +89,39 @@ const totp = (secret, at = Date.now()) => {
   return String((digest.readUInt32BE(from) & 0x7fffffff) % 1e6).padStart(6, '0');
 };
 const secret = started.json.secret;
+check('a code goes to the verified address, and the answer does not carry it', mail.length === 1 && mail[0].to[0] === 'kym@platform.test' && /^\d{6}$/.test(mailed()) && !started.raw.includes(mailed()) && !started.raw.includes('kym@platform.test'), started.raw);
+const save = (who, extra = {}) => security(who, { action: 'save', password: PASSWORD, secret, code: totp(secret), contact_code: mailed(), ...extra });
+const wrongCode = (code) => String((Number(code) + 1) % 1e6).padStart(6, '0');
+check('a session and the password alone cannot register an authenticator', (await save(kym, { contact_code: '' })).status === 400 && (await save(kym, { contact_code: undefined })).status === 400);
+check('nor with a guessed code', (await save(kym, { contact_code: wrongCode(mailed()) })).status === 400);
+check('nor can the emailed code without the password', (await save(kym, { password: 'wrong' })).status === 403);
+check('nor can Sir William with all of it', (await save(william)).status === 403);
+const identityId = (await rows('SELECT id FROM identity_users WHERE legacy_user_id=?', kym.id))[0].id;
+const { clearAuthRateLimit } = await load('lib/rate-limit.ts');
+/** The limit in memory is tested by itself below. Here the limits in the database are what must hold. */
+const relax = () => { for (const scope of ['platform-setup', 'platform-unlock']) clearAuthRateLimit(request('/api/platform/security'), scope, String(kym.id)); };
+relax();
+await run('UPDATE verification_challenges SET expires_at=1 WHERE user_id=?', identityId);
+check('an old code is refused', (await save(kym)).status === 410);
+const older = mailed();
+await security(kym, { action: 'start', password: PASSWORD });
+check('a new code replaces the last one', older === mailed() || (await save(kym, { contact_code: older })).status === 400);
+relax();
+for (let turn = 0; turn < 5; turn += 1) await save(kym, { contact_code: wrongCode(mailed()) });
+check('after five tries even the right code is refused', (await save(kym)).status === 410);
+relax();
+const sent = []; for (let turn = 0; turn < 5; turn += 1) sent.push((await security(kym, { action: 'start', password: PASSWORD })).status);
+check('no more than five codes an hour', sent.join() === '200,200,200,429,429' || sent.filter((status) => status === 200).length <= 4 && sent.at(-1) === 429, sent);
+await run('DELETE FROM verification_challenges WHERE user_id=?', identityId); relax();
+await run('UPDATE users SET email_verified_at=NULL WHERE id=?', kym.id);
+check('no verified address, no registration', (await security(kym, { action: 'start', password: PASSWORD })).status === 503);
+await run('UPDATE users SET email_verified_at=1 WHERE id=?', kym.id);
+await security(kym, { action: 'start', password: PASSWORD });
+check('the emailed code opens nothing at sign-in', (await call('auth/login/2fa', null, { method: 'POST', body: { challengeId: (await rows('SELECT challenge_id FROM verification_challenges WHERE user_id=? AND consumed_at IS NULL', identityId))[0].challenge_id, code: mailed(), method: 'email' } })).status === 410);
 check('nothing is saved before a code proves it', (await call('platform/security', kym)).json.status === 'setup');
-const saved = await security(kym, { action: 'save', password: PASSWORD, secret, code: totp(secret) });
+const saved = await save(kym);
+check('the emailed code works once', (await rows('SELECT 1 AS ok FROM verification_challenges WHERE user_id=? AND consumed_at IS NULL', identityId)).length === 0);
+relax();
 check('a code finishes it and gives ten recovery codes', saved.status === 200 && saved.json.recoveryCodes?.length === 10, saved.json);
 const [row] = await rows('SELECT * FROM user_two_factor WHERE user_id=?', kym.id);
 check('recovery codes are stored only as hashes', !saved.json.recoveryCodes.some((code) => JSON.stringify(row.recovery_codes).includes(code)));

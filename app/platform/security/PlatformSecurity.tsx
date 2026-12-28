@@ -5,7 +5,7 @@ import { useState, type FormEvent } from 'react';
 import styles from '@/app/admin/Admin.module.css';
 import type { PlatformStatus } from '@/components/owner/PlatformLock';
 
-type Setup = { secret: string; uri: string };
+type Setup = { secret: string; uri: string; sentTo: string };
 type Answer = Partial<Setup> & { status?: PlatformStatus; recoveryCodes?: string[]; recoveryCodesLeft?: number };
 
 async function send(body: object) {
@@ -23,6 +23,7 @@ export default function PlatformSecurity({ status: initial, codesLeft, next }: {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [contactCode, setContactCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,18 +45,21 @@ export default function PlatformSecurity({ status: initial, codesLeft, next }: {
     <ul className={styles.list}>{codes.map(item => <li key={item}><strong>{item}</strong></li>)}</ul>
     <div className={styles.catalogActions}><button className="sir-btn sir-btn-lime" type="button" onClick={() => setCodes(null)}>I have saved them</button></div>
   </section>;
-  else if (setup) content = <form className={styles.catalogForm} onSubmit={act({ action: 'save', password, secret: setup.secret, code }, showCodes)}>
+  else if (setup) content = <form className={styles.catalogForm} onSubmit={act({ action: 'save', password, secret: setup.secret, code, contact_code: contactCode }, showCodes)}>
     <div className={`${styles.catalogFormHeading} ${styles.catalogWide}`}><strong>Add it to your authenticator app</strong>
       <p>In the app choose to enter a key by hand, time based. On your phone you can <a href={setup.uri}>open it in the app</a> instead.</p>
       <p>Key: <strong>{setup.secret.match(/.{4}/g)?.join(' ')}</strong></p></div>
-    {codeField('6-digit code from the app', 7)}{submit('Turn on')}
+    {codeField('6-digit code from the app', 7)}
+    <label className={styles.catalogField}>{`6-digit code emailed to ${setup.sentTo}`}<input className={styles.catalogInput} inputMode="numeric" autoComplete="off" value={contactCode} onChange={event => setContactCode(event.target.value)} maxLength={7} required /></label>
+    {submit('Turn on')}
+    <div className={styles.catalogActions}><button className="sir-btn sir-btn-out" type="button" onClick={() => { setSetup(null); setCode(''); setContactCode(''); setError(''); }}>Start again</button></div>
   </form>;
   else if (status === 'verify') content = <form className={styles.catalogForm} onSubmit={act({ action: 'unlock', code }, answer => { setLeft(answer.recoveryCodesLeft ?? 0); setStatus('verified'); })}>
     <div className={`${styles.catalogFormHeading} ${styles.catalogWide}`}><strong>Enter a two-step code</strong><p>From your authenticator app, or an 8-digit recovery code. It opens the platform tools in this browser for four hours.</p></div>
     {codeField('Code', 9)}{submit('Unlock')}
   </form>;
-  else if (status === 'setup' || replacing) content = <form className={styles.catalogForm} onSubmit={act({ action: 'start', password }, answer => setSetup(answer as Setup))}>
-    <div className={`${styles.catalogFormHeading} ${styles.catalogWide}`}><strong>{replacing ? 'Replace your authenticator' : 'Set up two-step sign-in'}</strong><p>You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.</p></div>
+  else if (status === 'setup' || replacing) content = <form className={styles.catalogForm} onSubmit={act({ action: 'start', password }, answer => { setContactCode(''); setSetup(answer as Setup); })}>
+    <div className={`${styles.catalogFormHeading} ${styles.catalogWide}`}><strong>{replacing ? 'Replace your authenticator' : 'Set up two-step sign-in'}</strong><p>You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password. We also email you a code to make sure it is you.</p></div>
     {passwordField}{submit('Continue')}
   </form>;
   else content = <>

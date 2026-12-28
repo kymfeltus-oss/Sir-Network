@@ -71,6 +71,7 @@ const ACTIONS: Record<string, [string, Kind?]> = {
   'account.unsuspended': ['Lifted the suspension of *', 'account'],
   'platform.unlocked': ['Opened the platform tools with a two-step code'],
   'platform.unlocked_with_recovery_code': ['Opened the platform tools with a recovery code'],
+  'platform.two_step.code_sent': ['Asked for a code to register the platform authenticator'],
   'platform.two_step.saved': ['Set up the platform authenticator'],
   'platform.two_step.codes_replaced': ['Made new platform recovery codes'],
   'platform.two_step.reset': ['Reset the platform authenticator from the server'],

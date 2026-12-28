@@ -79,6 +79,29 @@ async function sendVerificationEmail(email: string, name: string, url: string) {
   }
 }
 
+/** Says what the code is for: whoever gets it unasked must know that someone is trying to take over the platform tools. */
+export async function sendAuthenticatorCodeEmail(email: string, code: string) {
+  if (emailVerificationTestBypassEnabled()) return;
+  requireEmailVerificationDelivery();
+  const about = 'Someone signed in to your account is registering an authenticator app for the SIR. NETWORK platform tools.';
+  const warning = 'It expires in 10 minutes. Never share it. If this was not you, do not use the code, and change your password now.';
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${resendApiKey()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: emailFrom(),
+      to: [email],
+      subject: 'SIR. NETWORK: confirm your new authenticator',
+      text: `${about}\n\nTo confirm it is you, enter this code: ${code}\n\n${warning}`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#111"><p style="font-size:12px;letter-spacing:.12em;font-weight:700;color:#e9005b">SIR. NETWORK</p><h1>Confirm your new authenticator</h1><p>${about}</p><p>To confirm it is you, enter this code:</p><p style="font-size:32px;letter-spacing:.28em;font-weight:800;color:#111">${escapeHtml(code)}</p><p style="color:#666;font-size:13px">${warning}</p></div>`
+    })
+  });
+  if (!response.ok) {
+    await response.text().catch(() => undefined);
+    throw new ApiError('The confirmation email could not be sent. Please try again shortly.', 503);
+  }
+}
+
 export async function sendVerificationCodeEmail(email: string, name: string, code: string) {
   if (emailVerificationTestBypassEnabled()) return;
   requireEmailVerificationDelivery();

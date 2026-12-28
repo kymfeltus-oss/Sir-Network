@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { ApiError, authRequired, handleError, readJson, text } from '@/lib/http';
 import { expiredPlatformAccessCookie, isPlatformAdmin, platformAccessCookie, platformStatus } from '@/lib/platform-admin';
-import { checkPlatformCode, newAuthenticator, recoveryCodesLeft, replaceRecoveryCodes, requirePassword, saveAuthenticator } from '@/lib/platform-two-step';
+import { checkPlatformCode, newAuthenticator, recoveryCodesLeft, replaceRecoveryCodes, requirePassword, saveAuthenticator, sendContactCode } from '@/lib/platform-two-step';
 import { enforceAuthRateLimit } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   } catch (error) { return handleError(error); }
 }
 
-/** start and save set up an authenticator, codes makes new recovery codes, unlock takes a code, lock ends access here. */
+/** start emails a code and save registers an authenticator with it, codes makes new recovery codes, unlock takes a code, lock ends access here. */
 export async function POST(request: Request) {
   try {
     const user = await administrator(request);
@@ -42,10 +42,10 @@ export async function POST(request: Request) {
     const status = await platformStatus(request, user);
     if (status === 'verify' || (status === 'setup' && action === 'codes')) throw new ApiError('Enter a two-step code first.', 403);
     requirePassword(user, text(data.password, 'password', 128));
-    if (action === 'start') return NextResponse.json(newAuthenticator(user), { headers: NO_STORE });
+    if (action === 'start') return NextResponse.json({ ...newAuthenticator(user), sentTo: await sendContactCode(user) }, { headers: NO_STORE });
     if (action === 'codes') return NextResponse.json({ status: 'verified', recoveryCodes: await replaceRecoveryCodes(user) }, { headers: NO_STORE });
     const secret = text(data.secret, 'secret', 32);
-    const recoveryCodes = await saveAuthenticator(user, secret, text(data.code, 'code', 12).replace(/\s/g, ''));
+    const recoveryCodes = await saveAuthenticator(user, secret, text(data.code, 'code', 12).replace(/\s/g, ''), text(data.contact_code, 'contact_code', 12).replace(/\s/g, ''));
     return NextResponse.json({ status: 'verified', recoveryCodes }, { headers: { ...NO_STORE, 'Set-Cookie': platformAccessCookie(user, secret) } });
   } catch (error) { return handleError(error); }
 }

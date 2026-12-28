@@ -3,11 +3,15 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { now, verifyPassword, type UserRow } from '@/lib/auth';
 import { dbBool, dbGet, dbRun, dbTransaction } from '@/lib/db';
+import { emailVerificationConfigured, sendAuthenticatorCodeEmail } from '@/lib/email-verification';
 import { ApiError } from '@/lib/http';
-import { recoveryCodeHash, verifyTotp } from '@/lib/login-security';
+import { challengeCodeHash, LOGIN_CHALLENGE_MAX_ATTEMPTS, LOGIN_CHALLENGE_TTL_SECONDS, randomNumericCode, recoveryCodeHash, verifyTotp } from '@/lib/login-security';
+import { ensureIdentityUserForLegacy } from '@/lib/session-security';
+import { maskSignupContact } from '@/lib/signup';
 
 /* The Platform Administrator's authenticator app and recovery codes, kept in the columns two-step sign-in already has.
-   Turning it on here does not change how the account signs in. Recovery, in order: a recovery code; then
+   Registering one takes the password and a fresh code sent to the account's verified email address, so a stolen session
+   or password is not enough. Turning it on here does not change how the account signs in. Recovery, in order: a recovery code; then
    scripts/reset-platform-two-step.mjs, which needs the production database. Support cannot reset it, and nor can any
    other account. */
 
@@ -44,12 +48,49 @@ function newCodes() {
   return [...codes];
 }
 
-/** Saves an authenticator once a code from it proves it works. */
-export async function saveAuthenticator(user: UserRow, secret: string, code: string) {
+/* Codes sent to the verified address are kept with the sign-in codes. No sign-in accepts this purpose. */
+const PURPOSE = 'new_device';
+const CODES_PER_HOUR = 5;
+
+/** Sends a code to the account's verified email address. An earlier one stops working. */
+export async function sendContactCode(user: UserRow) {
+  if (!user.email_verified_at || !user.email || !emailVerificationConfigured()) throw new ApiError('This account has no verified email address to send a code to, so an authenticator cannot be registered.', 503);
+  const identity = await ensureIdentityUserForLegacy(Number(user.id));
+  const challengeId = crypto.randomUUID();
+  const code = randomNumericCode();
+  await dbTransaction(async () => {
+    // Counted in the database, because the limits kept in memory differ from server to server.
+    const recent = await dbGet<{ n: number }>('SELECT COUNT(*) AS n FROM verification_challenges WHERE user_id=? AND purpose=? AND expires_at>?', [identity.id, PURPOSE, now() + LOGIN_CHALLENGE_TTL_SECONDS - 3600]);
+    if (Number(recent?.n || 0) >= CODES_PER_HOUR) throw new ApiError('Too many codes were sent. Try again in an hour.', 429);
+    await dbRun('UPDATE verification_challenges SET consumed_at=? WHERE user_id=? AND purpose=? AND consumed_at IS NULL', [now(), identity.id, PURPOSE]);
+    await dbRun('INSERT INTO verification_challenges(challenge_id,user_id,contact_target,channel,code_hash,purpose,attempts,expires_at) VALUES(?,?,?,?,?,?,?,?)', [challengeId, identity.id, user.email, 'email', challengeCodeHash(challengeId, code), PURPOSE, 0, now() + LOGIN_CHALLENGE_TTL_SECONDS]);
+    await note(user, 'platform.two_step.code_sent');
+  });
+  await sendAuthenticatorCodeEmail(String(user.email), code);
+  return maskSignupContact('email', String(user.email));
+}
+
+/** Checks the emailed code, counting the try first so that tries at the same moment all count. Returns the code's id. */
+async function checkContactCode(user: UserRow, code: string) {
+  const identity = await ensureIdentityUserForLegacy(Number(user.id));
+  const challenge = await dbGet<{ challenge_id: string; code_hash: string }>(
+    'UPDATE verification_challenges SET attempts=attempts+1 WHERE user_id=? AND purpose=? AND contact_target=? AND consumed_at IS NULL AND expires_at>? AND attempts<? RETURNING challenge_id,code_hash',
+    [identity.id, PURPOSE, user.email, now(), LOGIN_CHALLENGE_MAX_ATTEMPTS]
+  );
+  if (!challenge) throw new ApiError('The emailed code expired or was tried too often. Start the setup again.', 410);
+  if (!/^\d{6}$/.test(code) || challengeCodeHash(challenge.challenge_id, code) !== challenge.code_hash) throw new ApiError('The code from the email is not correct.', 400);
+  return challenge.challenge_id;
+}
+
+/** Saves an authenticator once the emailed code proves whose account it is and a code from the app proves it works. */
+export async function saveAuthenticator(user: UserRow, secret: string, code: string, contactCode: string) {
   if (!/^[A-Z2-7]{32}$/.test(secret)) throw new ApiError('Start the setup again.', 400);
-  if (!verifyTotp(secret, code)) throw new ApiError('That code is not correct. Check the time on your phone and try the next one.', 400);
+  const challengeId = await checkContactCode(user, contactCode);
+  if (!verifyTotp(secret, code)) throw new ApiError('The code from the app is not correct. Check the time on your phone and try the next one.', 400);
   const codes = newCodes();
   await dbTransaction(async () => {
+    const used = await dbGet('UPDATE verification_challenges SET consumed_at=? WHERE challenge_id=? AND consumed_at IS NULL RETURNING challenge_id', [now(), challengeId]);
+    if (!used) throw new ApiError('The emailed code was just used. Start the setup again.', 409);
     await dbRun(
       'INSERT INTO user_two_factor(user_id,enabled,totp_secret,email_enabled,sms_enabled,recovery_codes,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET totp_secret=excluded.totp_secret,recovery_codes=excluded.recovery_codes,updated_at=excluded.updated_at',
       [user.id, dbBool(false), secret, dbBool(Boolean(user.email_verified_at)), dbBool(Boolean(user.phone_verified_at)), JSON.stringify(codes.map(recoveryCodeHash)), Date.now()]

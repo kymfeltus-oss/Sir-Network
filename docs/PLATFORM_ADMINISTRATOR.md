@@ -17,7 +17,8 @@ New platform routes start with `requirePlatformAdmin(request)`. A route that sho
 
 ## Two-step sign-in
 
-`/platform/security` sets up an authenticator app and gives ten recovery codes, once. A code opens the platform tools in
+`/platform/security` sets up an authenticator app and gives ten recovery codes, once. That takes the password and a fresh
+code sent to the account's verified email address: a signed-in browser or the password alone cannot do it. A code opens the platform tools in
 one browser for four hours. Signing out, a new password or a new authenticator ends that.
 
 Lost phone: enter a recovery code, then choose Replace authenticator.

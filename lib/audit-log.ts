@@ -7,7 +7,7 @@ import { STREAM_PLATFORMS } from '@/lib/live/destination-platforms';
    from what members do on their own accounts, which shares the table. */
 
 /** What staff do. Every other action is a member's own. A new staff action must match one of these to be listed with them. */
-const ADMIN_ACTIONS = "(a.action LIKE 'live_catalog.%' OR a.action LIKE 'discover_poll.%' OR a.action LIKE 'stream_destination.%' OR a.action LIKE 'moderation.%' OR a.action LIKE '%_moderation.%' OR a.action LIKE 'founder.%' OR a.action LIKE 'broadcast.%' OR a.action LIKE 'admin.%' OR a.action IN ('launch.edit','account.suspended','account.unsuspended'))";
+const ADMIN_ACTIONS = "(a.action LIKE 'live_catalog.%' OR a.action LIKE 'discover_poll.%' OR a.action LIKE 'stream_destination.%' OR a.action LIKE 'moderation.%' OR a.action LIKE '%_moderation.%' OR a.action LIKE 'founder.%' OR a.action LIKE 'broadcast.%' OR a.action LIKE 'admin.%' OR a.action LIKE 'managed_%' OR a.action IN ('launch.edit','account.suspended','account.unsuspended'))";
 
 type AuditRow = DbRow & { id: number; actor: number | null; action: string; object_id: number | null; created: number; actor_handle: string | null; actor_role: string | null };
 export type AuditEntry = { id: number; actor: number | null; action: string; object_id: number | null; created: number; who: string; did: string };
@@ -71,6 +71,11 @@ const ACTIONS: Record<string, [string, Kind?]> = {
   'account.unsuspended': ['Lifted the suspension of *', 'account'],
   'founder.assign': ['Set the founder to *', 'channel'],
   'launch.edit': ['Edited the launch page'],
+  'managed_profile.save': ['Saved a draft of Sir William’s executive profile'],
+  'managed_profile.publish': ['Published Sir William’s executive profile'],
+  'managed_profile.unpublish': ['Took down Sir William’s executive profile'],
+  'managed_welcome.pin': ['Saved Sir William’s welcome post, pinned'],
+  'managed_welcome.unpin': ['Saved Sir William’s welcome post, not pinned'],
   'account.deleted': ['Deleted their own account'],
   'channel.save': ['Saved their channel'],
   'channel.follow': ['Followed *', 'channel'],

@@ -11,6 +11,10 @@
 .page section { display: grid; gap: 10px; padding: 22px 0; border-bottom: 1px solid var(--line); }
 .page label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
 .page input:not([type='file']) { flex: 1; width: 100%; min-width: 0; min-height: 46px; padding: 10px 13px; border: 1px solid #55555b; border-radius: 10px; background: #101011; color: var(--paper); font-size: 16px; }
+.page textarea { width: 100%; min-height: 200px; padding: 12px 13px; border: 1px solid #55555b; border-radius: 10px; background: #101011; color: var(--paper); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+.welcome section { border-bottom: 0; }
+.welcome button:disabled { opacity: .5; }
+.welcome [role='status'] { color: var(--muted); font-size: 14px; }
 .page audio { width: 100%; }
 .portrait { width: min(100%, 300px); border-radius: 10px; }
 .signature { width: min(100%, 260px); padding: 12px; border-radius: 10px; background: #1b1b1d; }

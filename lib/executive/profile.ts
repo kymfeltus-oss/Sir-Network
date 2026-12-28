@@ -93,7 +93,8 @@ export async function ownExecutiveProfile(user: UserRow) {
   return { identity, ...(await readExecutiveRow(Number(user.id))).settings };
 }
 
-async function change(user: UserRow, version: unknown, action: string, next: (settings: ExecutiveSettings) => Promise<Pick<ExecutiveSettings, 'draft' | 'published'>>) {
+/** `by` is who is signed in: the account itself, or whoever manages it (lib/executive/manager.ts). */
+async function change(user: UserRow, by: UserRow, version: unknown, action: string, next: (settings: ExecutiveSettings) => Promise<Pick<ExecutiveSettings, 'draft' | 'published'>>) {
   const identity = await requireExecutive(user);
   const id = Number(user.id);
   const { raw, settings } = await readExecutiveRow(id);
@@ -103,16 +104,16 @@ async function change(user: UserRow, version: unknown, action: string, next: (se
   await dbTransaction(async () => {
     if (!await writeExecutiveRow(id, raw, saved)) throw stale();
     // No object id: deleting a post looks for its number in this table.
-    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [id, action, null, now()]);
+    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [Number(by.id), `${Number(by.id) === id ? 'executive_profile' : 'managed_profile'}.${action}`, null, now()]);
   });
   return { identity, ...saved };
 }
 
-export const saveExecutiveDraft = (user: UserRow, version: unknown, content: unknown) =>
-  change(user, version, 'executive_profile.save', async settings => ({ draft: await changedContent(settings.draft, content, Number(user.id)), published: settings.published }));
+export const saveExecutiveDraft = (user: UserRow, version: unknown, content: unknown, by = user) =>
+  change(user, by, version, 'save', async settings => ({ draft: await changedContent(settings.draft, content, Number(user.id)), published: settings.published }));
 
-export const publishExecutiveProfile = (user: UserRow, version: unknown, published: boolean) =>
-  change(user, version, published ? 'executive_profile.publish' : 'executive_profile.unpublish', async ({ draft }) => ({ draft, published: published ? draft : null }));
+export const publishExecutiveProfile = (user: UserRow, version: unknown, published: boolean, by = user) =>
+  change(user, by, version, published ? 'publish' : 'unpublish', async ({ draft }) => ({ draft, published: published ? draft : null }));
 
 /** The published settings of the account behind a handle, as this visitor may see them. The handle only finds the
     account; whether it is an executive is decided from its id. Null means: show the standard profile. */

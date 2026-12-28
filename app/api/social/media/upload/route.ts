@@ -2,6 +2,7 @@ import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
+import { managedAccount, managesSirWilliam } from '@/lib/executive/manager';
 import { requireExecutive } from '@/lib/executive/profile';
 import { reserveUpload, reservedUpload } from '@/lib/social-storage';
 import { executiveUploadProblem } from '@/lib/social-upload';
@@ -16,9 +17,11 @@ export async function PUT(request: Request) {
   try {
     const user = authRequired(await currentUser(request));
     const data = await readJson(request);
-    const executive = data.purpose === 'executive';
-    if (executive) await requireExecutive(user);
-    return NextResponse.json(await reserveUpload(Number(user.id), String(data.type || ''), Number(data.bytes), executive ? executiveUploadProblem : undefined), { status: 201 });
+    // A file for the profile someone manages belongs to that profile's account.
+    const managed = data.purpose === 'managed-executive' ? await managedAccount(user) : null;
+    const executive = Boolean(managed) || data.purpose === 'executive';
+    if (executive && !managed) await requireExecutive(user);
+    return NextResponse.json(await reserveUpload(Number((managed || user).id), String(data.type || ''), Number(data.bytes), executive ? executiveUploadProblem : undefined), { status: 201 });
   } catch (error) { return handleError(error); }
 }
 
@@ -32,7 +35,8 @@ export async function POST(request: Request) {
       body,
       request,
       onBeforeGenerateToken: async pathname => {
-        const file = await reservedUpload(Number(user.id), pathname);
+        const file = await reservedUpload(Number(user.id), pathname)
+          || (await managesSirWilliam(user) ? await reservedUpload(Number((await managedAccount(user)).id), pathname) : null);
         if (!file) throw new ApiError('This upload is no longer available. Choose the file again.', 409);
         return { allowedContentTypes: [file.mime], maximumSizeInBytes: Number(file.bytes), validUntil: Date.now() + UPLOAD_MS, addRandomSuffix: false, allowOverwrite: false };
       }

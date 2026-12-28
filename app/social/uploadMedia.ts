@@ -1,12 +1,13 @@
 import { api } from './socialApi';
 import { executiveUploadProblem, uploadProblem } from '@/lib/social-upload';
 
-/** Sends one photo or video straight from the browser to the file store and answers with its media id. `executive` is
-    for an executive profile's own files, which may also be sound; the server checks the account. */
-export async function uploadMedia(file: File, onProgress: (loaded: number) => void, signal: AbortSignal, executive = false) {
-  const problem = (executive ? executiveUploadProblem : uploadProblem)(file.type, file.size);
+/** Sends one photo or video straight from the browser to the file store and answers with its media id. `purpose` is
+    for an executive profile's files, which may also be sound: one's own, or the one the account manages. The server
+    checks the account. */
+export async function uploadMedia(file: File, onProgress: (loaded: number) => void, signal: AbortSignal, purpose?: 'executive' | 'managed-executive') {
+  const problem = (purpose ? executiveUploadProblem : uploadProblem)(file.type, file.size);
   if (problem) throw new Error(`${file.name}: ${problem}`);
-  const { id, pathname } = await api<{ id: string; pathname: string }>('/api/social/media/upload', { method: 'PUT', body: JSON.stringify({ type: file.type, bytes: file.size, ...(executive ? { purpose: 'executive' } : {}) }), signal });
+  const { id, pathname } = await api<{ id: string; pathname: string }>('/api/social/media/upload', { method: 'PUT', body: JSON.stringify({ type: file.type, bytes: file.size, ...(purpose ? { purpose } : {}) }), signal });
   const { upload } = await import('@vercel/blob/client');
   try {
     await upload(pathname, file, {

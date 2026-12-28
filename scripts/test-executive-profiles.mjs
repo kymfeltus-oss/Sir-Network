@@ -573,6 +573,70 @@ check('17: settings saved before banners existed still work', answer.json.execut
 await publish(william, await versionOf(william), false);
 check('17: taking the profile down closes the banner', (await slot(william, 'banner', null)).status === 404);
 
+// 18. Kym manages Sir William's profile and welcome post, signed in as Kym. One way, nothing else of his, and the log names Kym.
+const managedRoute = await load('app/api/social/executive/managed/route.ts'), managedFile = (await load('app/api/social/executive/managed/media/[id]/route.ts')).GET, managedPost = await load('app/api/social/executive/managed/welcome/route.ts');
+const uploadPass = (await load('app/api/social/media/upload/route.ts')).POST;
+const mGet = who => call(managedRoute.GET, who), mPut = (who, version, content, more = {}) => call(managedRoute.PUT, who, { method: 'PUT', body: { version, content, ...more } }), mPublish = (who, version, published = true, more = {}) => call(managedRoute.POST, who, { method: 'POST', body: { version, published, ...more } });
+const mFile = (who, id) => call(managedFile, who, { params: { id } }), mWelcome = (who, body) => body ? call(managedPost.PUT, who, { method: 'PUT', body }) : call(managedPost.GET, who);
+const words = { title: 'WELCOME TO SIR. NETWORK.', body: "I'm Sir William.\n\nWelcome to the family.", pinned: true };
+const logged = async who => (await rows('SELECT action FROM audit WHERE actor=? ORDER BY id', who.id)).map(row => row.action);
+const everything = async who => [(await mGet(who)).status, (await mPut(who, 0, { headline: 'x' })).status, (await mPublish(who, 0)).status, (await mFile(who, art.william)).status, (await mWelcome(who)).status, (await mWelcome(who, words)).status, (await uploadAs(who, 'image/png', 'managed-executive')).status];
+await drafts(william, { headline: 'His own', portrait: null, signature: null, banner: art.william, collection: [] });
+const his = await settingsOf(william), posted = async () => Number((await rows("SELECT COUNT(*) AS n FROM records WHERE owner=? AND kind='post'", william.id))[0].n), postsBefore = await posted();
+check('18: signed out, everything answers 401', (await everything(null)).every(status => status === 401));
+for (const [name, who] of Object.entries({ admin, producer, otherOwner, fan, 'Sir William': william })) { const got = await everything(who); check(`18: ${name} can't use it`, got.every(status => status === 403), got); }
+for (const value of ['admin', 'member', '']) { await role(engineer, value); const got = await everything(engineer); check(`18: Kym's designation without the owner role ("${value}") opens nothing`, got.every(status => status === 403), got); }
+await role(engineer, 'owner');
+process.env[KYM] = String(kym.id); check('18: an owner who is not the verified Kym is refused', (await everything(engineer)).every(status => status === 403)); process.env[KYM] = String(engineer.id);
+await run("UPDATE identity_users SET account_status='suspended' WHERE legacy_user_id=?", engineer.id); check('18: suspended, Kym is refused', (await everything(engineer)).every(status => status === 403)); await run("UPDATE identity_users SET account_status='active' WHERE legacy_user_id=?", engineer.id);
+await role(william, 'admin'); check('18: while his identity is not verified, nothing can be changed for him', (await everything(engineer)).every(status => status === 409)); await role(william, 'owner');
+check('18: none of that changed anything', await settingsOf(william) === his && await posted() === postsBefore);
+
+const own18 = await settingsOf(engineer);
+answer = await mGet(engineer);
+check('18: Kym reads his draft', answer.status === 200 && answer.json.identity.slug === 'sir-william' && answer.json.draft.headline === 'His own', answer);
+for (const extra of [{ user_id: fan.id }, { account: fan.handle }, { slug: 'kym-feltus' }]) check(`18: another account can't be named (${Object.keys(extra)[0]})`, (await mPut(engineer, answer.json.version, { headline: 'x' }, extra)).status === 400 && (await mPublish(engineer, answer.json.version, true, extra)).status === 400);
+answer = await uploadAs(engineer, 'image/png', 'managed-executive');
+const [booked] = await rows('SELECT owner,pathname FROM social_files WHERE id=?', answer.json.id);
+check('18: a picture Kym uploads for him belongs to his account', answer.status === 201 && Number(booked.owner) === william.id, booked);
+const pass = who => call(uploadPass, who, { method: 'POST', body: { type: 'blob.generate-client-token', payload: { pathname: booked.pathname, callbackUrl: 'https://x.test', clientPayload: null, multipart: false } } });
+const passes = []; for (const who of [engineer, william, otherOwner, admin, fan]) passes.push((await pass(who)).json);
+check('18: only Kym and he can send that file', passes.slice(2).every(json => /no longer available/.test(JSON.stringify(json))) && passes.slice(0, 2).every(json => !/no longer available/.test(JSON.stringify(json))), passes);
+const face18 = answer.json.id, sign18 = await stored(william, 'image/png'), secret18 = await stored(william, 'image/png');
+check('18: a file no draft holds yet is closed to Kym', (await mFile(engineer, face18)).status === 404);
+let version18 = (await mGet(engineer)).json.version;
+check('18: Kym\'s own picture is refused for him', (await mPut(engineer, version18, { portrait: face })).status === 403);
+answer = await mPut(engineer, version18, { headline: 'Host of Sunday Night Live', portrait: face18, signature: sign18 });
+check('18: Kym saves his draft', answer.status === 200 && (await get(william)).json.draft.portrait === face18, answer);
+check('18: and sees its pictures, but no other file of his', (await mFile(engineer, face18)).status === 302 && (await mFile(engineer, sign18)).status === 302 && (await mFile(engineer, secret18)).status === 404 && await closedTo(secret18, [engineer]));
+check('18: the draft is not public yet', (await show(william, null)).json.executive === null);
+check('18: an old version is refused', (await mPut(engineer, version18, { headline: 'late' })).status === 409);
+check('18: Kym publishes it', (await mPublish(engineer, answer.json.version)).status === 200);
+answer = (await show(william, null)).json;
+check('18: visitors see it as his, in gold', answer.executive?.identity.designation === 'NETWORK OWNER' && answer.executive.headline === 'Host of Sunday Night Live' && (await slot(william, 'portrait', null)).location === `https://files.test/social/${(booked.pathname).replace('social/', '')}`, answer);
+check('18: his own editor still works', (await drafts(william, { headline: 'Changed by him' })).status === 200 && (await mGet(engineer)).json.draft.headline === 'Changed by him');
+check('18: he still can\'t open Kym\'s', (await put(william, await versionOf(william), { portrait: face })).status === 403 && await settingsOf(engineer) === own18);
+
+check('18: there is no welcome post yet', (await mWelcome(engineer)).json.post === null);
+for (const bad of [{ ...words, title: '' }, { ...words, body: '' }, { ...words, pinned: 'yes' }]) check('18: a welcome post needs its words and a yes or no', (await mWelcome(engineer, bad)).status === 400);
+answer = await mWelcome(engineer, words);
+const wid = answer.json.post?.id, [record] = await rows('SELECT owner,title,visibility,state FROM records WHERE id=?', wid);
+check('18: Kym posts and pins it as him', answer.status === 200 && answer.json.post.pinned && Number(record.owner) === william.id && record.visibility === 'public' && record.state === 'published' && await posted() === postsBefore + 1, [answer, record]);
+const his18 = async () => (await call((await load('app/api/social/accounts/[account]/posts/route.ts')).GET, null, { params: { account: william.handle } })).json.items;
+check('18: it comes first on his profile, with his look', (await his18())[0].id === wid && (await his18())[0].welcome?.pinned === true && (await his18())[0].welcome.designation === 'NETWORK OWNER');
+answer = await mWelcome(engineer, { ...words, body: 'New words' });
+check('18: saving again changes that post and adds none', answer.json.post.id === wid && answer.json.post.body === 'New words' && await posted() === postsBefore + 1, answer);
+check('18: Kym unpins and pins it', (await mWelcome(engineer, { ...words, pinned: false })).json.post.pinned === false && (await mWelcome(engineer, words)).json.post.pinned === true);
+const other18 = await post(william), one18 = await load('app/api/social/posts/[rid]/route.ts');
+const asHim = async (method, id) => (await call(one18[method], engineer, { method, body: method === 'PUT' ? { title: 'x', body: 'x', format: 'text' } : undefined, params: { rid: String(id) } })).status;
+check('18: no other post of his opens to Kym', await asHim('PUT', other18) >= 400 && await asHim('DELETE', other18) >= 400 && await asHim('PUT', wid) >= 400);
+const hers = await logged(engineer), theirs18 = await logged(william);
+check('18: the log names Kym for each change made for him', ['managed_profile.save', 'managed_profile.publish', 'managed_welcome.pin', 'managed_welcome.unpin'].every(action => hers.includes(action)) && !theirs18.some(action => action.startsWith('managed_')), hers);
+await uploadAs(fan, 'image/jpeg');
+await run('UPDATE social_files SET created=1 WHERE id=?', face18); await uploadAs(fan, 'image/jpeg');
+check('18: cleanup keeps the pictures Kym added for him', await kept(face18) && await kept(sign18));
+check('18: Kym takes his profile down, and only his', (await mPublish(engineer, (await mGet(engineer)).json.version, false)).status === 200 && (await show(william, null)).json.executive === null && await settingsOf(engineer) === own18);
+
 console.log(`\n${engine}: ${total - failures} of ${total} passed`);
 if (engine === 'sqlite') cleanUp();
 process.exit(failures ? 1 : 0);

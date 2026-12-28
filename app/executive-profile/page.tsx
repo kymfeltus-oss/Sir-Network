@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { currentUser } from '@/lib/auth';
 import { executiveIdentity } from '@/lib/executive/identity';
+import { managesSirWilliam } from '@/lib/executive/manager';
 import ExecutiveEditor from './ExecutiveEditor';
 
 export const runtime = 'nodejs';
@@ -15,5 +16,5 @@ export default async function ExecutiveProfilePage() {
   if (!user) redirect(`/account?mode=login&returnTo=${encodeURIComponent('/executive-profile')}`);
   const identity = await executiveIdentity(Number(user.id));
   if (!identity) notFound();
-  return <ExecutiveEditor handle={String(user.handle)} designation={identity.designation} platinum={identity.verification === 'platinum'} collectionTitle={identity.collection} />;
+  return <ExecutiveEditor handle={String(user.handle)} designation={identity.designation} platinum={identity.verification === 'platinum'} collectionTitle={identity.collection} manages={await managesSirWilliam(user)} />;
 }

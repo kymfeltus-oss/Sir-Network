@@ -66,8 +66,16 @@ export async function welcomeForFeed(user: UserRow) {
   return record;
 }
 
-/** Pins or unpins the welcome post. Only for Sir William's own account, and only one post can ever be it. */
-export async function setWelcomePost(user: UserRow, id: unknown, pinned: boolean) {
+/** The words of the welcome post and whether it is pinned, or null while there is none. */
+export async function currentWelcomePost() {
+  const welcome = await readWelcome();
+  const post = welcome && await dbGet<{ title: string; body: string }>('SELECT title,body FROM records WHERE id=?', [welcome.id]);
+  return post ? { id: welcome.id, title: String(post.title || ''), body: String(post.body || ''), pinned: welcome.pinned } : null;
+}
+
+/** Pins or unpins the welcome post. Only for Sir William's own account, and only one post can ever be it. `by` is who is
+    signed in: himself, or whoever manages his profile (lib/executive/manager.ts). */
+export async function setWelcomePost(user: UserRow, id: unknown, pinned: boolean, by = user) {
   const account = await executiveAccount('sir-william');
   if (!account || account.id !== Number(user.id)) throw new ApiError('Only Sir William can pin the welcome post.', 403);
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw new ApiError('Choose a post.', 400);
@@ -78,7 +86,7 @@ export async function setWelcomePost(user: UserRow, id: unknown, pinned: boolean
   await dbTransaction(async () => {
     await dbRun('INSERT INTO network_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [KEY, JSON.stringify({ id, pinned })]);
     // No object id: deleting a post looks for its number in this table.
-    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, pinned ? 'welcome_post.pin' : 'welcome_post.unpin', null, now()]);
+    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [by.id, `${Number(by.id) === Number(user.id) ? 'welcome_post' : 'managed_welcome'}.${pinned ? 'pin' : 'unpin'}`, null, now()]);
   });
   return { ok: true, id, pinned };
 }

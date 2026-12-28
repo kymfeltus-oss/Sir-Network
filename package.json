@@ -17,6 +17,7 @@
     "test:welcome": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-welcome-post.mjs",
     "test:delete": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-delete-and-follow.mjs",
     "test:social-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-social-privacy.mjs",
+    "test:platform": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-platform-admin.mjs",
     "test:executive": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-executive-profiles.mjs",
     "test:sprint2": "node scripts/test-sprint2.mjs",
     "test:prelaunch": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-prelaunch-defects.mjs",

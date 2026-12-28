@@ -20,6 +20,13 @@ export const SOCIETY_TIERS_REPORTED = [
   { key: 'founder', label: 'Founding' },
 ] as const;
 
+/** Revenue, sales and paying members. Sent only to the Platform Administrator. */
+export type BusinessMoney = {
+  society: { tiers: { tier: string; members: number; mrrCents: number }[]; cancelling: number; collectedCents: number };
+  coins: { giftCoins: number; giftsSent: number; gifters: number; netCents: number; purchases: number; bundles: { name: string; purchases: number; coins: number; netCents: number }[] };
+  payers: number;
+};
+
 /** Totals only. Nothing here names or identifies a member. */
 export type BusinessAnalytics = {
   range: AnalyticsRange;
@@ -51,9 +58,7 @@ export type BusinessAnalytics = {
   /** When visits, peaks, impressions and replay views began to be counted (epoch seconds). */
   trackingSince: number | null;
   growth: { members: number; signups: number; previousSignups: number | null; activeMembers: number; activeToday: number; activeMonth: number };
-  society: { tiers: { tier: string; members: number; mrrCents: number }[]; cancelling: number; collectedCents: number };
-  coins: { giftCoins: number; giftsSent: number; gifters: number; netCents: number; purchases: number; bundles: { name: string; purchases: number; coins: number; netCents: number }[] };
-  payers: number;
+  money?: BusinessMoney;
 };
 
 export type ReportMetric = { label: string; value: string; note: string; kind: 'measured' | 'minimum' | 'untracked' };
@@ -80,11 +85,8 @@ export function reportWindow(data: Pick<BusinessAnalytics, 'range' | 'from' | 't
 }
 
 export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
-  const { live, social, growth, society, coins } = data;
+  const { live, social, growth } = data;
   const actions = live.chats + live.reactions + live.gifts;
-  const mrr = society.tiers.reduce((sum, tier) => sum + tier.mrrCents, 0);
-  const paying = society.tiers.reduce((sum, tier) => sum + tier.members, 0);
-  const revenue = coins.netCents + society.collectedCents;
   const previous = growth.previousSignups;
   const change = previous ? (growth.signups - previous) / previous : null;
 
@@ -95,6 +97,18 @@ export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
     const since = start == null ? 'Counting has not started.' : `Counted since ${calendarDay(start)}.`;
     return total ? { label, value, note: `${note} ${since}`, kind: 'measured' } : { label, value: 'No data yet', note: since, kind: 'untracked' };
   };
+
+  const growthMetrics: ReportMetric[] = [
+    { label: 'DAU / MAU', value: growth.activeMonth ? percent(growth.activeToday / growth.activeMonth) : '0%', note: `As of today. ${count(growth.activeToday)} active in 24 hours, ${count(growth.activeMonth)} in 30 days.`, kind: 'measured' },
+    { label: 'Active members', value: count(growth.activeMembers), note: 'Signed-in members seen in this period.', kind: 'measured' },
+    { label: 'New signups', value: count(growth.signups), note: `${count(growth.members)} members in total.`, kind: 'measured' },
+    {
+      label: 'Signup growth rate',
+      value: change == null ? 'n/a' : `${change > 0 ? '+' : ''}${percent(change)}`,
+      note: previous == null ? 'All time has no earlier period to compare with.' : `${count(growth.signups)} against ${count(previous)} in the period before.`,
+      kind: 'measured',
+    },
+  ];
 
   return [
     {
@@ -130,47 +144,48 @@ export function buildAnalyticsReport(data: BusinessAnalytics): ReportSection[] {
         'Automated accounts, hosts in their own broadcast, and authors on their own posts are left out of engagement.',
       ],
     },
-    {
-      id: 'investor',
-      title: 'Investor Growth and Unit Economics',
-      summary: `${plural(growth.members, 'member')}, ${money(mrr)} monthly recurring revenue`,
-      metrics: [
-        { label: 'DAU / MAU', value: growth.activeMonth ? percent(growth.activeToday / growth.activeMonth) : '0%', note: `As of today. ${count(growth.activeToday)} active in 24 hours, ${count(growth.activeMonth)} in 30 days.`, kind: 'measured' },
-        { label: 'Active members', value: count(growth.activeMembers), note: 'Signed-in members seen in this period.', kind: 'measured' },
-        { label: 'New signups', value: count(growth.signups), note: `${count(growth.members)} members in total.`, kind: 'measured' },
-        {
-          label: 'Signup growth rate',
-          value: change == null ? 'n/a' : `${change > 0 ? '+' : ''}${percent(change)}`,
-          note: previous == null ? 'All time has no earlier period to compare with.' : `${count(growth.signups)} against ${count(previous)} in the period before.`,
-          kind: 'measured',
-        },
-        { label: 'SIR Society MRR', value: money(mrr), note: `As of today. ${plural(paying, 'paying member')}, ${count(society.cancelling)} set to cancel.`, kind: 'measured' },
-        { label: 'ARPPU', value: money(data.payers ? revenue / data.payers : 0), note: `${money(revenue)} from ${plural(data.payers, 'paying user')} in this period.`, kind: 'measured' },
-        { label: 'Live gift volume', value: `${count(coins.giftCoins)} coins`, note: `${plural(coins.giftsSent, 'gift')} from ${plural(coins.gifters, 'member')}.`, kind: 'measured' },
-        { label: 'Coin bundle sales', value: money(coins.netCents), note: `${plural(coins.purchases, 'purchase')}, after refunds and chargebacks.`, kind: 'measured' },
-        { label: 'Society payments', value: money(society.collectedCents), note: 'Collected in this period, before any refunds.', kind: 'measured' },
-      ],
-      tables: [
-        {
-          title: 'SIR Society MRR by tier (as of today)',
-          columns: ['Tier', 'Paying members', 'MRR', 'Share of MRR'],
-          rows: [
-            ...society.tiers.map(row => [SOCIETY_TIERS_REPORTED.find(tier => tier.key === row.tier)?.label ?? row.tier, count(row.members), money(row.mrrCents), mrr ? percent(row.mrrCents / mrr) : '0%']),
-            ['Total', count(paying), money(mrr), mrr ? '100%' : '0%'],
-          ],
-          empty: '',
-        },
-        {
-          title: 'Coin bundle sales',
-          columns: ['Bundle', 'Purchases', 'Coins', 'Net sales'],
-          rows: coins.bundles.map(row => [row.name, count(row.purchases), count(row.coins), money(row.netCents)]),
-          empty: 'No coin bundles sold in this period.',
-        },
-      ],
-      notes: [
-        'MRR counts Stripe subscriptions that are active or being retried, at the checkout price or else the tier list price. Trials are left out, and annual plans count as one twelfth.',
-        'ARPPU is coin bundle sales plus Society payments, divided by the people who paid. Gifts are paid for with coins already sold, so they are not added again.',
-      ],
-    },
+    data.money
+      ? investorSection(growth, growthMetrics, data.money)
+      : { id: 'growth', title: 'Audience Growth', summary: `${plural(growth.members, 'member')}`, metrics: growthMetrics, tables: [], notes: [] },
   ];
+}
+
+function investorSection(growth: BusinessAnalytics['growth'], growthMetrics: ReportMetric[], { society, coins, payers }: BusinessMoney): ReportSection {
+  const mrr = society.tiers.reduce((sum, tier) => sum + tier.mrrCents, 0);
+  const paying = society.tiers.reduce((sum, tier) => sum + tier.members, 0);
+  const revenue = coins.netCents + society.collectedCents;
+  return {
+    id: 'investor',
+    title: 'Investor Growth and Unit Economics',
+    summary: `${plural(growth.members, 'member')}, ${money(mrr)} monthly recurring revenue`,
+    metrics: [
+      ...growthMetrics,
+      { label: 'SIR Society MRR', value: money(mrr), note: `As of today. ${plural(paying, 'paying member')}, ${count(society.cancelling)} set to cancel.`, kind: 'measured' },
+      { label: 'ARPPU', value: money(payers ? revenue / payers : 0), note: `${money(revenue)} from ${plural(payers, 'paying user')} in this period.`, kind: 'measured' },
+      { label: 'Live gift volume', value: `${count(coins.giftCoins)} coins`, note: `${plural(coins.giftsSent, 'gift')} from ${plural(coins.gifters, 'member')}.`, kind: 'measured' },
+      { label: 'Coin bundle sales', value: money(coins.netCents), note: `${plural(coins.purchases, 'purchase')}, after refunds and chargebacks.`, kind: 'measured' },
+      { label: 'Society payments', value: money(society.collectedCents), note: 'Collected in this period, before any refunds.', kind: 'measured' },
+    ],
+    tables: [
+      {
+        title: 'SIR Society MRR by tier (as of today)',
+        columns: ['Tier', 'Paying members', 'MRR', 'Share of MRR'],
+        rows: [
+          ...society.tiers.map(row => [SOCIETY_TIERS_REPORTED.find(tier => tier.key === row.tier)?.label ?? row.tier, count(row.members), money(row.mrrCents), mrr ? percent(row.mrrCents / mrr) : '0%']),
+          ['Total', count(paying), money(mrr), mrr ? '100%' : '0%'],
+        ],
+        empty: '',
+      },
+      {
+        title: 'Coin bundle sales',
+        columns: ['Bundle', 'Purchases', 'Coins', 'Net sales'],
+        rows: coins.bundles.map(row => [row.name, count(row.purchases), count(row.coins), money(row.netCents)]),
+        empty: 'No coin bundles sold in this period.',
+      },
+    ],
+    notes: [
+      'MRR counts Stripe subscriptions that are active or being retried, at the checkout price or else the tier list price. Trials are left out, and annual plans count as one twelfth.',
+      'ARPPU is coin bundle sales plus Society payments, divided by the people who paid. Gifts are paid for with coins already sold, so they are not added again.',
+    ],
+  };
 }

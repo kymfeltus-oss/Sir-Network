@@ -18,8 +18,8 @@ async function call(url: string, body?: object) {
   return data;
 }
 
-/** Every report from members, with what an administrator can do about it. */
-export default function ModerationPanel({ refreshToken, onChange }: { refreshToken: number; onChange: () => void }) {
+/** Every report from members, with what this account can do about it. Only the Platform Administrator can suspend. */
+export default function ModerationPanel({ canSuspend, refreshToken, onChange }: { canSuspend: boolean; refreshToken: number; onChange: () => void }) {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [showSettled, setShowSettled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export default function ModerationPanel({ refreshToken, onChange }: { refreshTok
   const load = useCallback(async () => {
     try { setQueue(await call('/api/admin/moderation')); setError(''); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Reports could not be loaded.'); }
   }, []);
-  useEffect(() => { void load(); }, [load, refreshToken]);
+  useEffect(() => { void load(); }, [load, refreshToken, canSuspend]);
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setError(''); setMessage('');
@@ -57,7 +57,7 @@ export default function ModerationPanel({ refreshToken, onChange }: { refreshTok
         {report.removed ? null : <button className={`${styles.catalogAction} ${styles.catalogDanger}`} type="button" disabled={busy} onClick={() => settle(report, 'remove')}>Remove {nounFor(report.type)}</button>}
         <button className={styles.catalogAction} type="button" disabled={busy} onClick={() => settle(report, 'dismiss')}>Dismiss report</button>
       </> : null}
-      {report.author.staff ? null : <button className={`${styles.catalogAction} ${report.author.suspended ? '' : styles.catalogDanger}`} type="button" disabled={busy} onClick={() => suspend(report.author, !report.author.suspended)}>{report.author.suspended ? 'Lift suspension' : 'Suspend user'}</button>}
+      {report.author.staff || !canSuspend ? null : <button className={`${styles.catalogAction} ${report.author.suspended ? '' : styles.catalogDanger}`} type="button" disabled={busy} onClick={() => suspend(report.author, !report.author.suspended)}>{report.author.suspended ? 'Lift suspension' : 'Suspend user'}</button>}
       {report.postId && !report.removed && !report.author.suspended ? <Link className={styles.catalogAction} href={`/social/post/${report.postId}`} target="_blank">Open post</Link> : null}
     </div>
   </li>;

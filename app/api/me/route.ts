@@ -3,6 +3,7 @@ import { currentUser, userOutput } from '@/lib/auth';
 import { DatabaseUnavailableError } from '@/lib/db';
 import { authRequired } from '@/lib/http';
 import { capabilities, getBrandForUser, getChannelForUser } from '@/lib/sir';
+import { isPlatformAdmin } from '@/lib/platform-admin';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
     const user = authRequired(await currentUser(request));
     const [channel, brand] = await Promise.all([getChannelForUser(user), getBrandForUser(user)]);
     return NextResponse.json({
-      user: userOutput(user),
+      user: { ...userOutput(user), platform_admin: isPlatformAdmin(user) },
       channel: channel ? { ...channel } : null,
       brand: brand ? { ...brand } : null,
       onboarding_required: !user.onboarding_completed,

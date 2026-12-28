@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-export type SirUser = { id: number; handle: string; name: string; admin?: boolean; role?: string; avatar_url?: string; private?: boolean };
+export type SirUser = { id: number; handle: string; name: string; admin?: boolean; role?: string; avatar_url?: string; private?: boolean; platform_admin?: boolean };
 export type SirSession = { status: 'loading' | 'signed-in' | 'signed-out'; user: SirUser | null };
 type MeResponse = { user?: SirUser | null };
 
@@ -35,6 +35,9 @@ export function canProduce(user: SirUser | null) {
   const role = String(user?.role || '').toLowerCase();
   return Boolean(user?.admin) || ['admin', 'owner', 'producer'].includes(role);
 }
+
+/** Frontend visibility hint only; requirePlatformAdmin() decides on the server. */
+export const isPlatformAdministrator = (user: SirUser | null) => user?.platform_admin === true;
 
 /** Frontend visibility hint only; /api/admin enforces the admin flag server-side. */
 export function canAdmin(user: SirUser | null) {

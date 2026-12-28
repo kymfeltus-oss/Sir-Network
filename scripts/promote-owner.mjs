@@ -1,13 +1,16 @@
 import postgres from 'postgres';
 
+/* Gives an account the owner role: production, content and moderation. It does not make anyone the Platform
+   Administrator; only the PLATFORM_ADMIN_USER_ID server setting does. OWNER_EMAIL must name the account. */
+
 const databaseUrl = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
-const ownerEmail = String(process.env.OWNER_EMAIL || 'williamgmccrayiii@gmail.com').trim().toLowerCase();
+const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
 
 if (!databaseUrl) {
   console.error('BLOCKED: DATABASE_URL is not configured; no account promotion was attempted.');
   process.exitCode = 2;
 } else if (!ownerEmail || !ownerEmail.includes('@')) {
-  console.error('BLOCKED: OWNER_EMAIL must be a valid email address.');
+  console.error('BLOCKED: set OWNER_EMAIL to the email address of the account to promote.');
   process.exitCode = 2;
 } else {
   const sql = postgres(databaseUrl, { max: 1 });

@@ -2,18 +2,18 @@ import { NextResponse } from 'next/server';
 import { readDesk, setDeskStatus } from '@/lib/contact';
 import { CONTACT_STATUSES, type ContactKind, type ContactStatus } from '@/lib/contact-types';
 import { ApiError, handleError, readJson } from '@/lib/http';
-import { ownerResponse, requireOwner } from '@/lib/live/auth';
+import { platformResponse, requirePlatformAdmin } from '@/lib/platform-admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const isStatus = (value: unknown): value is ContactStatus => typeof value === 'string' && Object.hasOwn(CONTACT_STATUSES, value);
 
-/** The Street Committee Desk: messages and leads sent from /support. */
+/** The Street Committee Desk: messages and leads sent from /support, with names and addresses. Platform Administrator only. */
 export async function GET(request: Request) {
   try {
-    const access = await requireOwner(request);
-    if (!access.ok) return ownerResponse(access);
+    const access = await requirePlatformAdmin(request);
+    if (!access.ok) return platformResponse(access);
     const params = new URL(request.url).searchParams;
     const status = params.get('status');
     const kind = params.get('kind');
@@ -25,8 +25,8 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const access = await requireOwner(request);
-    if (!access.ok) return ownerResponse(access);
+    const access = await requirePlatformAdmin(request);
+    if (!access.ok) return platformResponse(access);
     const { id, status } = await readJson(request);
     if (!Number.isSafeInteger(id) || !isStatus(status)) throw new ApiError('Choose New, Reviewing, Verified or Archived.', 400);
     await setDeskStatus(Number(id), status);

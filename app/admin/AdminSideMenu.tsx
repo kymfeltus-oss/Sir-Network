@@ -1,13 +1,13 @@
 'use client';
 
-import { ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Inbox, Layers, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Inbox, Layers, LockKeyhole, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import LogoutButton from '../_sir/LogoutButton';
 import styles from './AdminSideMenu.module.css';
 
-/** `id` marks the page a link belongs to. Links into a section of a page have none: the page itself is what is current. */
-type MenuLink = { id?: string; href: string; label: string; icon: LucideIcon; button?: true };
+/** `platform` links are for the Platform Administrator. `id` marks the page a link belongs to. Links into a section of a page have none: the page itself is what is current. */
+type MenuLink = { id?: string; href: string; label: string; icon: LucideIcon; button?: true; platform?: true };
 type MenuGroup = { id: string; label: string; icon: LucideIcon; links: MenuLink[]; more?: { label: string; links: MenuLink[] } };
 
 const GROUPS: MenuGroup[] = [
@@ -16,8 +16,8 @@ const GROUPS: MenuGroup[] = [
       { id: 'videos', href: '/admin', label: 'Live Hub Videos', icon: SquarePlay },
       { href: '/admin?add=video', label: 'Add Video', icon: Plus, button: true },
       { href: '/admin/overview#discover-polls', label: 'Discover Polls', icon: Vote },
-      { href: '/admin/overview#reports', label: 'Reports & Audit Logs', icon: FileText },
-      { href: '/admin/overview#street-committee-desk', label: 'Street Committee Desk', icon: Inbox },
+      { href: '/admin/overview#reports', label: 'Reports', icon: FileText },
+      { href: '/admin/overview#street-committee-desk', label: 'Street Committee Desk', icon: Inbox, platform: true },
       { href: '/admin/overview#stream-destinations', label: 'Stream Destinations', icon: Share2 },
     ],
   },
@@ -25,7 +25,7 @@ const GROUPS: MenuGroup[] = [
     id: 'production', label: 'Production Dashboard', icon: Radio, links: [
       { id: 'cockpit', href: '/owner/cockpit', label: 'Live Production', icon: Radio },
       { href: '/owner/cockpit#live-operations', label: 'Live Operations', icon: Settings },
-      { href: '/owner/cockpit#street-committee-desk', label: 'Street Committee Desk', icon: Inbox },
+      { href: '/owner/cockpit#street-committee-desk', label: 'Street Committee Desk', icon: Inbox, platform: true },
       { id: 'broadcast', href: '/owner/control', label: 'Broadcast Manager', icon: Video },
       { id: 'graphics', href: '/owner/graphics', label: 'Graphics Studio', icon: ImageIcon },
     ],
@@ -38,16 +38,16 @@ const GROUPS: MenuGroup[] = [
     },
   },
   {
-    id: 'analytics-group', label: 'Analytics & Revenue', icon: ChartNoAxesColumn, links: [
+    id: 'analytics-group', label: 'Analytics', icon: ChartNoAxesColumn, links: [
       { href: '/analytics#analytics-sponsor', label: 'Audience & Engagement', icon: UsersRound },
-      { href: '/owner/cockpit#earnings', label: 'Revenue & Earnings', icon: Coins },
-      { id: 'analytics', href: '/analytics', label: 'Sponsor & Investor Reports', icon: Handshake },
+      { href: '/owner/cockpit#earnings', label: 'Live Earnings', icon: Coins },
+      { id: 'analytics', href: '/analytics', label: 'Sponsor & Investor Reports', icon: Handshake, platform: true },
     ],
   },
 ];
 
 /** The left menu of every admin and production page. */
-export default function AdminSideMenu({ active, signedIn = true }: { active: string; signedIn?: boolean }) {
+export default function AdminSideMenu({ active, signedIn = true, platform = false }: { active: string; signedIn?: boolean; platform?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [closed, setClosed] = useState<string[]>([]);
   const toggle = (id: string) => setClosed(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
@@ -63,11 +63,12 @@ export default function AdminSideMenu({ active, signedIn = true }: { active: str
         return <div key={id} className={styles.group} data-group={id}>
           <button type="button" aria-expanded={open} aria-controls={`menu-${id}`} onClick={() => toggle(id)}><Icon aria-hidden="true" />{label}<ChevronDown className={styles.chevron} aria-hidden="true" /></button>
           <div className={styles.links} id={`menu-${id}`} hidden={!open}>
-            {links.map(link)}
+            {links.filter(item => platform || !item.platform).map(link)}
             {more ? <div role="group" aria-label={more.label}><p className={styles.subheading} aria-hidden="true">{more.label}</p>{more.links.map(link)}</div> : null}
           </div>
         </div>;
       })}
+      {platform ? <div className={styles.group}>{link({ id: 'platform', href: '/platform/security', label: 'Platform Security', icon: LockKeyhole })}</div> : null}
       <div className={styles.group}>{link({ href: '/live', label: 'View Live Room', icon: ExternalLink })}</div>
       {signedIn ? <div className={`${styles.group} ${styles.logout}`}><LogOut aria-hidden="true" /><LogoutButton /></div> : null}
     </nav>

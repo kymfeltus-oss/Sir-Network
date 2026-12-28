@@ -57,20 +57,24 @@ export async function reportContent(request: Request, user: UserRow, kind: Conte
   await dbInsert('INSERT INTO content_reports(kind,target_id,owner,reporter,reason,created) VALUES(?,?,?,?,?,?)', [kind, targetId, owner, user.id, reason, now()]);
 }
 
+/** Reported direct messages are private correspondence, so only the Platform Administrator is shown them. */
+const reportTypes = (withMessages: boolean) => REPORT_TYPES.filter(type => withMessages || type !== 'message');
+
 /** How many reports wait for a decision. */
-export async function countOpenReports() {
+export async function countOpenReports(withMessages: boolean) {
   await ensureReportTables();
-  const counts = await Promise.all(REPORT_TYPES.map(type => {
+  const counts = await Promise.all(reportTypes(withMessages).map(type => {
     const { reports, target, open, content } = SOURCES[type];
     return dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM ${reports} p JOIN ${content} c ON c.id=p.${target} WHERE p.status='open'${open}`);
   }));
   return counts.reduce((sum, row) => sum + Number(row?.count || 0), 0);
 }
 
-/** Every report, open ones first, with what was reported and who wrote it. */
-export async function moderationQueue() {
+/** Every report, open ones first, with what was reported and who wrote it. `platform` adds reported direct messages and
+    the suspended accounts. */
+export async function moderationQueue(platform: boolean) {
   await ensureReportTables();
-  const lists = await Promise.all(REPORT_TYPES.map(async type => {
+  const lists = await Promise.all(reportTypes(platform).map(async type => {
     const { reports, target, open, content, owner, body, removed } = SOURCES[type];
     const rows = await dbAll<DbRow>(`SELECT p.id,p.${target} AS target_id,p.reason,p.created,p.status,${body} AS body,CASE WHEN ${removed} THEN 1 ELSE 0 END AS removed,${type === 'comment' ? 'c.record_id' : type === 'post' ? 'c.id' : type === 'message' ? 'c.shared_record_id' : 'NULL'} AS post_id,
         u.id AS author_id,u.handle AS author_handle,u.name AS author_name,CASE WHEN ${suspendedAccount('u.id')} THEN 1 ELSE 0 END AS suspended,CASE WHEN u.admin OR u.role IN ('owner','admin') THEN 1 ELSE 0 END AS staff,r.handle AS reporter_handle
@@ -82,7 +86,7 @@ export async function moderationQueue() {
       author: { id: Number(row.author_id), handle: String(row.author_handle), name: String(row.author_name), suspended: Boolean(Number(row.suspended)), staff: Boolean(Number(row.staff)) }
     }));
   }));
-  const suspended = await dbAll<DbRow>(`SELECT u.id,u.handle,u.name FROM users u WHERE ${suspendedAccount('u.id')} ORDER BY u.handle LIMIT 200`);
+  const suspended = !platform ? [] : await dbAll<DbRow>(`SELECT u.id,u.handle,u.name FROM users u WHERE ${suspendedAccount('u.id')} ORDER BY u.handle LIMIT 200`);
   return {
     reports: lists.flat().sort((left, right) => Number(right.status === 'open') - Number(left.status === 'open') || right.created - left.created),
     suspended: suspended.map(row => ({ id: Number(row.id), handle: String(row.handle), name: String(row.name) }))
@@ -106,7 +110,7 @@ export async function settleReport(admin: UserRow, type: ReportType, reportId: n
   });
 }
 
-/** Suspends an account, or lifts it. Suspending signs it out everywhere; lib/auth.ts then refuses it a new session. */
+/** Suspends an account, or lifts it. Only the Platform Administrator may (the route checks). Suspending signs it out everywhere; lib/auth.ts then refuses it a new session. */
 export async function setSuspended(admin: UserRow, userId: number, suspended: boolean) {
   const target = await dbGet<UserRow>("SELECT * FROM users WHERE id=? AND role<>'deleted'", [userId]);
   if (!target) throw new ApiError('Account unavailable.', 404);

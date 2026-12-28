@@ -1,15 +1,15 @@
 import { NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/admin';
 import { now } from '@/lib/auth';
 import { DatabaseUnavailableError, dbGet, dbRun } from '@/lib/db';
 import { handleError, readJson } from '@/lib/http';
+import { platformResponse, requirePlatformAdmin } from '@/lib/platform-admin';
 
 export const runtime = 'nodejs';
 
 export async function PUT(request: Request) {
   try {
-    const access = await requireAdmin(request);
-    if ('response' in access) return access.response;
+    const access = await requirePlatformAdmin(request);
+    if (!access.ok) return platformResponse(access);
     if (String(process.env.SIR_FOUNDER_CHANNEL_ID || '').trim()) {
       return NextResponse.json(
         { detail: 'Founder assignment is controlled by the server environment.' },

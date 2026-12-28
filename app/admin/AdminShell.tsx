@@ -4,14 +4,14 @@ import { CirclePlay, Crown, Layers, Radio, Search, Settings, UsersRound, Wallet,
 import Link from 'next/link';
 import { useEffect, type ReactNode } from 'react';
 import ProfileCircle from '../_sir/ProfileCircle';
-import { canAdmin, useSirSession } from '../_sir/session';
+import { canAdmin, isPlatformAdministrator, useSirSession } from '../_sir/session';
 import AdminSideMenu from './AdminSideMenu';
 import styles from './AdminShell.module.css';
 
 /** Pages for administrators only. The rest are also open to producers and are authorized on the server before they
-    render (app/owner/layout.tsx, app/analytics/page.tsx), so they are shown as is. */
+    render (app/owner/layout.tsx, app/analytics/page.tsx, app/platform/security/page.tsx), so they are shown as is. */
 const ADMIN_ONLY = { videos: '/admin', overview: '/admin/overview' };
-const PRODUCTION = { analytics: '/analytics', cockpit: '/owner/cockpit', broadcast: '/owner/control', graphics: '/owner/graphics', countdown: '/owner/countdown', background: '/owner/background' };
+const PRODUCTION = { analytics: '/analytics', cockpit: '/owner/cockpit', broadcast: '/owner/control', graphics: '/owner/graphics', countdown: '/owner/countdown', background: '/owner/background', platform: '/platform/security' };
 export type AdminSection = keyof typeof ADMIN_ONLY | keyof typeof PRODUCTION;
 const RETURN_TO: Record<AdminSection, string> = { ...ADMIN_ONLY, ...PRODUCTION };
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -76,7 +76,7 @@ export default function AdminShell({ active, children }: { active: AdminSection;
       </div>
     </header>
     <div className={styles.body}>
-      <AdminSideMenu active={active} signedIn={Boolean(session.user)} />
+      <AdminSideMenu active={active} signedIn={Boolean(session.user)} platform={isPlatformAdministrator(session.user)} />
       <main className={styles.main} id="main" tabIndex={-1}>{content}</main>
     </div>
   </div>;

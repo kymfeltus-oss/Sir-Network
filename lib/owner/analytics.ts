@@ -2,7 +2,7 @@ import { now } from '@/lib/auth';
 import { dbAll, dbBool, dbGet, type DbRow } from '@/lib/db';
 import { audienceTrackingReady, audienceTrackingStart } from '@/lib/live/audience';
 import { SHARED_BYPASS_EMAIL } from '@/lib/monetization/config';
-import { SOCIETY_TIERS_REPORTED, analyticsRange, type AnalyticsRange, type BusinessAnalytics } from '@/lib/owner/analytics-report';
+import { SOCIETY_TIERS_REPORTED, analyticsRange, type AnalyticsRange, type BusinessAnalytics, type BusinessMoney } from '@/lib/owner/analytics-report';
 import { ensureSocietySchema } from '@/lib/society';
 
 /* Read-only aggregates for the Sponsor, Advertiser and Investor report. Every statement returns totals, never a member
@@ -16,7 +16,8 @@ const number = (value: unknown) => Number(value ?? 0) || 0;
 const MEMBER = 'u.is_automated=? AND LOWER(u.email)<>?';
 const memberParams = () => [dbBool(false), SHARED_BYPASS_EMAIL];
 
-export async function businessAnalytics(range: AnalyticsRange): Promise<BusinessAnalytics> {
+/** `money` adds revenue, sales, gift coins and paying members. Without it they are not even read. */
+export async function businessAnalytics(range: AnalyticsRange, money: boolean): Promise<BusinessAnalytics> {
   await ensureSocietySchema();
   if (!await audienceTrackingReady()) throw new Error('Audience tracking tables could not be prepared.');
   const to = now();
@@ -28,13 +29,14 @@ export async function businessAnalytics(range: AnalyticsRange): Promise<Business
   const live = await liveTotals(since * 1000, trackingSince);
   const social = await socialTotals(since);
   const growth = await growthTotals(to, from, days);
+  const audience = { range, from, to, live, social, growth, trackingSince };
+  if (!money) return audience;
   const society = await societyTotals();
   const coins = await coinTotals(since);
   const paid = await paymentTotals(since);
   return {
-    range, from, to, live, social, growth, coins, trackingSince,
-    society: { ...society, collectedCents: paid.societyCents },
-    payers: paid.payers,
+    ...audience,
+    money: { society: { ...society, collectedCents: paid.societyCents }, coins, payers: paid.payers },
   };
 }
 
@@ -164,7 +166,7 @@ async function growthTotals(to: number, from: number | null, days: number | null
   };
 }
 
-async function societyTotals(): Promise<Omit<BusinessAnalytics['society'], 'collectedCents'>> {
+async function societyTotals(): Promise<Omit<BusinessMoney['society'], 'collectedCents'>> {
   // What a member pays each month: the price of the checkout that started this level, else the level's list price.
   const rows = await dbAll<DbRow>(
     `SELECT tier,COUNT(*) AS members,SUM(monthly) AS mrr,SUM(cancelling) AS cancelling FROM (
@@ -188,7 +190,7 @@ async function societyTotals(): Promise<Omit<BusinessAnalytics['society'], 'coll
 /** A purchase's price less the share of its coins taken back by refunds and chargebacks. */
 const NET_CENTS = 'p.price_cents*1.0*(p.coins-p.reversed_coins)/p.coins';
 
-async function coinTotals(since: number): Promise<BusinessAnalytics['coins']> {
+async function coinTotals(since: number): Promise<BusinessMoney['coins']> {
   const gifts = await dbGet<DbRow>(
     `SELECT COALESCE(SUM(g.coins_total),0) AS coins,COALESCE(SUM(g.quantity),0) AS gifts,COUNT(DISTINCT g.sender_user_id) AS gifters
        FROM live_gift_events g JOIN users u ON u.id=g.sender_user_id WHERE g.created>=? AND ${MEMBER}`, [since * 1000, ...memberParams()]);

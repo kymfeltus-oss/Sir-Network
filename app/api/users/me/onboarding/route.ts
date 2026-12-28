@@ -13,9 +13,11 @@ export async function PATCH(request: Request) {
     const bio = text(data.bio, 'bio', 150, false);
     const website = safeUrl(text(data.website_url, 'website_url', 500, false));
     const interests = data.interests;
-    const role = data.role === undefined ? 'member' : data.role;
+    const chosen = data.role === undefined ? 'member' : data.role;
     if (!Array.isArray(interests) || interests.length > 20 || interests.some(item => typeof item !== 'string' || !item.trim() || item.trim().length > 50)) throw new Error('Interests must be a list of up to 20 labels.');
-    if (role !== 'member' && role !== 'creator') throw new Error('Choose a valid account role.');
+    if (chosen !== 'member' && chosen !== 'creator') throw new Error('Choose a valid account role.');
+    // Onboarding chooses between member and creator only. A staff account keeps its role.
+    const role = ['owner', 'admin', 'producer'].includes(String(user.role || '').toLowerCase()) ? user.role : chosen;
     const complete = bool(data.complete, 'complete');
     const cleaned = [...new Set(interests.map(item => String(item).trim()))];
     const completionValue = databaseMode() === 'postgres' ? complete : complete ? 1 : 0;

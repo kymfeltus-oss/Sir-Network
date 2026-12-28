@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/lib/auth';
+import { isPlatformAdmin, platformStatus } from '@/lib/platform-admin';
 import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
 import { isNativeAppShell, NATIVE_MEMBERSHIP_MESSAGE } from '@/lib/native-shell';
 import {
@@ -16,6 +17,7 @@ import {
   listBenefits,
   listSocietyCollections,
   listSocietyMembers,
+  listSocietyMemberNames,
   listSocietyPosts,
   listSocietyThreads,
   massMessageSociety,
@@ -51,7 +53,11 @@ export async function GET(request: Request, context: Context) {
     const path = parts((await context.params).path || []);
     const society = await defaultSociety();
     const user = await currentUser(request);
-    if (path.length === 0 || path[0] === 'state') return NextResponse.json(await societyState(request), { headers: { 'Cache-Control': 'no-store' } });
+    if (path.length === 0 || path[0] === 'state') {
+      // How payments are set up is a platform setting: staff and the creator do not get it.
+      const { paymentsSetup, ...state } = await societyState(request);
+      return NextResponse.json({ ...state, ...(isPlatformAdmin(user) && paymentsSetup ? { paymentsSetup } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (path[0] === 'page' && (path[1] === 'banner' || path[1] === 'avatar') && path.length === 2) {
       // Public front-page artwork (the banner and profile photo the creator uploaded).
       return societyMediaResponse(request, await societyPageImage(society.id, path[1]));
@@ -66,7 +72,8 @@ export async function GET(request: Request, context: Context) {
     }
     if (path[0] === 'members' && path.length === 1) {
       requireSocietyCreator(await societyViewerContext(request, user, society.id));
-      return NextResponse.json({ items: await listSocietyMembers(society.id) }, { headers: { 'Cache-Control': 'no-store' } });
+      const platform = await platformStatus(request, user);
+      return NextResponse.json({ platform, items: await (platform === 'verified' ? listSocietyMembers : listSocietyMemberNames)(society.id) }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (path[0] === 'messages' && path.length <= 2) {
       return NextResponse.json(await societyMessages(request, authRequired(user), society.id, path[1] ? id(path[1]) : undefined), { headers: { 'Cache-Control': 'no-store' } });

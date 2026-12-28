@@ -110,7 +110,7 @@ async function localTestUser() {
   if (localTestUserCache) return localTestUserCache;
   const existing = await dbGet<UserRow>('SELECT * FROM users WHERE email=?', [LOCAL_TEST_USER_EMAIL]);
   if (existing) {
-    await dbRun('UPDATE users SET admin=TRUE,role=?,onboarding_completed=TRUE,email_verified_at=COALESCE(email_verified_at,?) WHERE id=?', ['owner', now(), existing.id]);
+    // Staff for this local server only. Writing it down would give the account its access back in whatever database is connected.
     localTestUserCache = { ...existing, admin: 1, role: 'owner', onboarding_completed: 1, email_verified_at: existing.email_verified_at || now() };
     return localTestUserCache;
   }

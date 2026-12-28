@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CONTACT_CATEGORIES, CONTACT_STATUSES, type ContactKind, type ContactStatus, type DeskMessage, type DeskPage } from "@/lib/contact-types";
+import PlatformLock, { type PlatformStatus } from "./PlatformLock";
 import styles from "./StreetCommitteeDesk.module.css";
 
 type StatusFilter = ContactStatus | "all";
@@ -14,20 +15,23 @@ const received = (message: DeskMessage) => {
 };
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
+const LOCKS: Record<string, PlatformStatus> = { TWO_STEP_SETUP: "setup", TWO_STEP_REQUIRED: "verify" };
+
 async function call<T>(url: string, init?: RequestInit) {
   const response = await fetch(url, { credentials: "include", cache: "no-store", ...init });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(data?.detail || data?.error || "The desk is unavailable.");
+  if (!response.ok || !data) throw Object.assign(new Error(data?.detail || data?.error || "The desk is unavailable."), { lock: LOCKS[data?.code] });
   return data as T;
 }
 
-/* The private inbox for messages and tips sent from /support. The same panel is in the Admin Hub and the cockpit. */
+/* The private inbox for messages and tips sent from /support. Only the Platform Administrator has it, in the Admin Hub and the cockpit. */
 export default function StreetCommitteeDesk() {
   const [status, setStatus] = useState<StatusFilter>("new");
   const [kind, setKind] = useState<ContactKind | "all">("all");
   const [page, setPage] = useState<DeskPage | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [lock, setLock] = useState<PlatformStatus>();
   const latest = useRef(0);
 
   const load = useCallback(async (before = 0) => {
@@ -40,7 +44,9 @@ export default function StreetCommitteeDesk() {
       const next = await call<DeskPage>(`/api/owner/desk?${params}`);
       if (turn === latest.current) setPage((current) => (before && current ? { ...next, items: [...current.items, ...next.items] } : next));
     } catch (error) {
-      if (turn === latest.current) setMessage({ text: error instanceof Error ? error.message : "The desk is unavailable.", error: true });
+      if (turn !== latest.current) return;
+      setLock((error as { lock?: PlatformStatus }).lock);
+      setMessage({ text: error instanceof Error ? error.message : "The desk is unavailable.", error: true });
     }
   }, [status, kind]);
 
@@ -63,6 +69,8 @@ export default function StreetCommitteeDesk() {
 
   const total = page ? Object.values(page.counts).reduce((sum, count) => sum + count, 0) : null;
   const filters: [StatusFilter, string, number | null][] = [...Object.entries(CONTACT_STATUSES).map(([key, label]) => [key, label, page?.counts[key as ContactStatus] ?? null] as [StatusFilter, string, number | null]), ["all", "All", total]];
+
+  if (lock) return <section id="street-committee-desk" className={styles.panel}><h2>Street Committee Desk</h2><PlatformLock status={lock} what="The desk" next="/owner/cockpit" /></section>;
 
   return (
     <section id="street-committee-desk" className={styles.panel} aria-labelledby="street-committee-heading">

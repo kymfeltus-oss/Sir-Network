@@ -1069,8 +1069,8 @@ export function societyMediaResponse(request:Request,media:{mime:string;bytes:nu
 }
 
 export async function listBenefits(societyId:number){
-  const rows=await dbAll<DbRow>('SELECT b.*,u.name,u.handle FROM society_benefit_fulfillments b JOIN users u ON u.id=b.user_id WHERE b.society_id=? ORDER BY CASE b.status WHEN \'pending\' THEN 0 WHEN \'in_progress\' THEN 1 WHEN \'shipped\' THEN 2 ELSE 3 END,b.id ASC',[societyId]);
-  return rows.map(r=>({id:Number(r.id),member:{name:String(r.name),handle:String(r.handle)},tier:String(r.tier),benefitLabel:String(r.benefit_label),status:String(r.status),dueAt:r.due_at?Number(r.due_at):null,updated:Number(r.updated)}));
+  const rows=await dbAll<DbRow>('SELECT b.*,u.name FROM society_benefit_fulfillments b JOIN users u ON u.id=b.user_id WHERE b.society_id=? ORDER BY CASE b.status WHEN \'pending\' THEN 0 WHEN \'in_progress\' THEN 1 WHEN \'shipped\' THEN 2 ELSE 3 END,b.id ASC',[societyId]);
+  return rows.map(r=>({id:Number(r.id),member:{name:String(r.name)},tier:String(r.tier),benefitLabel:String(r.benefit_label),status:String(r.status),dueAt:r.due_at?Number(r.due_at):null,updated:Number(r.updated)}));
 }
 
 export async function advanceBenefit(id:number){
@@ -1228,7 +1228,14 @@ export async function leaveSociety(user:UserRow,societyId:number){
   return {kind:'none' as const};
 }
 
-/** The creator's member list (Patreon's Audience page): every current and former member, with billing state. */
+/** Current members as the creator and staff see them: name and level. The id only addresses a message to them. */
+export async function listSocietyMemberNames(societyId:number){
+  await applyDueMembershipChanges(true);
+  const rows=await dbAll<DbRow>('SELECT u.id,u.name,m.tier,m.tier_rank,m.status FROM society_memberships m JOIN users u ON u.id=m.user_id WHERE m.society_id=? AND u.id<>? ORDER BY m.tier_rank DESC,u.name ASC',[societyId,await societyOwnerId(societyId)]);
+  return rows.map(r=>({id:Number(r.id),name:String(r.name),kind:membershipKind(r),tierRank:membershipKind(r)==='paid'?Number(r.tier_rank||0):0})).filter(r=>r.kind!=='none');
+}
+
+/** Every current and former member, with billing state and what they have paid. For the Platform Administrator only. */
 export async function listSocietyMembers(societyId:number){
   await applyDueMembershipChanges(true);
   const ownerId=await societyOwnerId(societyId);

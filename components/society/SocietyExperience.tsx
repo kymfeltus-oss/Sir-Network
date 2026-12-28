@@ -1,5 +1,6 @@
 'use client';
 
+import PlatformLock, { type PlatformStatus } from '@/components/owner/PlatformLock';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Crown, Gem } from 'lucide-react';
 import { SiteFooter, SiteHeader, SiteNav, type SiteBrandLogo, type SiteMenuItem } from '@/app/_sir/SiteShell';
@@ -537,21 +538,39 @@ function PaymentsSetup({checks,ready,names}:{checks:PaymentsCheck[];ready:boolea
 
 const MEMBER_FILTERS:[string,string][]=[['current','Current'],['paid','Paid'],['cancelling','Cancelling'],['downgrading','Downgrading'],['declined','Payment declined'],['former','Former']];
 
+type MemberName = {id:number;name:string;kind:'paid'|'free';tierRank:number};
+
+/** The creator and staff see names and levels. The server sends billing details to the Platform Administrator alone. */
+function MembersPanel(props:{state:State;names:Names;onMessage:(id:number)=>void;setNotice:(v:string)=>void}){
+  const {names,onMessage,setNotice}=props;
+  const [data,setData]=useState<{platform:PlatformStatus;items:unknown[]}|null>(null);
+  useEffect(()=>{jsonFetch('/api/society/members').then(d=>setData({platform:d.platform,items:d.items||[]})).catch(e=>{setData({platform:'none',items:[]});setNotice(errorText(e,'Members could not load.'))})},[]);
+  if(!data)return <p className={styles.empty}>Loading members…</p>;
+  if(data.platform==='verified')return <MemberBilling {...props} items={data.items as MemberRow[]}/>;
+  const items=data.items as MemberName[];
+  return <div>
+    <PlatformLock className={styles.hint} status={data.platform} what="Billing details and the export" next="/society"/>
+    <div className={styles.memberStats}><div><b>{items.length}</b><span>Members</span></div></div>
+    <div className={styles.memberTable}>{items.length===0&&<p className={styles.empty}>No members here yet.</p>}{items.map(m=><div key={m.id}><span><b>{m.name}</b></span><span>{m.kind==='paid'?names[m.tierRank]:'Free'}</span><button onClick={()=>onMessage(m.id)}>Message</button></div>)}</div>
+  </div>;
+}
+
 /** Patreon's audience page: who belongs, at what level, their billing state and what they have paid. */
-function MembersPanel({state,names,onMessage,setNotice}:{state:State;names:Names;onMessage:(id:number)=>void;setNotice:(v:string)=>void}){
-  const [items,setItems]=useState<MemberRow[]|null>(null);
+function MemberBilling({items,state,names,onMessage,setNotice}:{items:MemberRow[];state:State;names:Names;onMessage:(id:number)=>void;setNotice:(v:string)=>void}){
   const [filter,setFilter]=useState('current');
-  useEffect(()=>{jsonFetch('/api/society/members').then(d=>setItems(d.items||[])).catch(e=>{setItems([]);setNotice(errorText(e,'Members could not load.'))})},[]);
-  if(!items)return <p className={styles.empty}>Loading members…</p>;
-  const shown=items.filter(m=>filter==='current'?m.kind!=='none':filter==='paid'?m.kind==='paid':m.state===filter);
+  const inFilter=(list:MemberRow[])=>list.filter(m=>filter==='current'?m.kind!=='none':filter==='paid'?m.kind==='paid':m.state===filter);
+  const shown=inFilter(items);
   const paidMembers=items.filter(m=>m.kind==='paid');
   const monthly=paidMembers.reduce((sum,m)=>{const t=state.tiers.find(x=>x.tierRank===m.tierRank);if(!t)return sum;return sum+(m.billingInterval==='annual'&&t.annualCents!=null?Math.round(t.annualCents/12):t.amountCents)},0);
   const level=(m:MemberRow)=>m.kind==='paid'?`${names[m.tierRank]}${m.billingInterval==='annual'?' (annual)':''}`:m.kind==='free'?'Free':'—';
   const status=(m:MemberRow)=>({active:m.currentPeriodEnd?`Renews ${day(m.currentPeriodEnd)}`:'Active',cancelling:`Ends ${day(m.currentPeriodEnd)}`,downgrading:`To ${m.scheduledRank!=null?names[m.scheduledRank]:''} on ${day(m.scheduledAt)}`,declined:'Payment declined, retrying',free:'Free member',former:'Former member'}[m.state]);
-  function exportCsv(){
+  async function exportCsv(){
+    // The server hands over the rows for a file, and logs it.
+    let rowsOut:MemberRow[];
+    try{rowsOut=inFilter((await jsonFetch('/api/platform/exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'society_members'})})).items)}catch(e){setNotice(errorText(e,'The export did not work.'));return}
     // A leading = + - @ would run as a formula in a spreadsheet; prefix it so names stay text.
     const cell=(v:string)=>{const safe=/^[=+\-@]/.test(v)?`'${v}`:v;return /[",\n]/.test(safe)?`"${safe.replace(/"/g,'""')}"`:safe};
-    const rows=[['Name','Handle','Level','Status','Joined','Lifetime paid (USD)'],...shown.map(m=>[m.name,`@${m.handle}`,level(m),status(m),new Date(m.joined*1000).toISOString().slice(0,10),(m.lifetimeCents/100).toFixed(2)])];
+    const rows=[['Name','Handle','Level','Status','Joined','Lifetime paid (USD)'],...rowsOut.map(m=>[m.name,`@${m.handle}`,level(m),status(m),new Date(m.joined*1000).toISOString().slice(0,10),(m.lifetimeCents/100).toFixed(2)])];
     const url=URL.createObjectURL(new Blob([rows.map(r=>r.map(cell).join(',')).join('\n')],{type:'text/csv'}));
     const a=document.createElement('a');a.href=url;a.download=`sir-society-members-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);
   }

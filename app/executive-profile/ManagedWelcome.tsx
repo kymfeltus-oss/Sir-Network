@@ -33,6 +33,11 @@ export default function ManagedWelcome({ published }: { published: boolean }) {
     if (!post && !window.confirm('Post this publicly as Sir William and pin it?')) return;
     void store(post ? post.pinned : true, post ? 'Saved.' : 'Posted and pinned.');
   };
+  const remove = async () => {
+    if (!window.confirm("Delete Sir William's welcome post? It disappears for everyone, with its likes and comments. This can't be undone.")) return;
+    setBusy(true); setError(''); setNotice('');
+    try { await api(API, { method: 'DELETE' }); setPost(null); setNotice('Deleted.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'The welcome post could not be deleted.'); } finally { setBusy(false); }
+  };
   const changed = !post || post.title !== title.trim() || post.body !== body.trim();
 
   return <form className={css.welcome} onSubmit={submit}>
@@ -47,6 +52,7 @@ export default function ManagedWelcome({ published }: { published: boolean }) {
         <div className={css.row}>
           <button type="submit" disabled={busy || !changed || !title.trim() || !body.trim() || (!post && !published)}>{busy ? 'Saving…' : post ? 'Save changes' : 'Post and pin'}</button>
           {post ? <button type="button" disabled={busy || changed} onClick={() => void store(!post.pinned, post.pinned ? 'Unpinned.' : 'Pinned.')}>{post.pinned ? 'Unpin' : 'Pin'}</button> : null}
+          {post ? <button type="button" disabled={busy} onClick={() => void remove()}>Delete</button> : null}
           <span role="status">{notice}</span>
         </div>
       </> : null}

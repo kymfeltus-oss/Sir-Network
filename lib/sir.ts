@@ -1,9 +1,8 @@
 import { dbAll, dbGet, dbInsert, dbRun, dbTransaction, databaseMode, type DbRow } from './db';
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
-import { officialBadgeText } from './official-social.mjs';
 import { mediaIdsOf, removeUnusedMedia } from './social-storage';
-import { suspendedAccount } from '@/lib/suspension';
+import { hiddenAccount } from '@/lib/suspension';
 
 export const LAUNCH = {
   title: 'SIR. NETWORK — Culture in Motion',
@@ -111,7 +110,7 @@ export async function listChannels(user: UserRow | null, q = '', scope: 'public'
   const uid = user?.id || 0;
   const where = [
     'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=ch.owner) OR (b.blocked_id=? AND b.user_id=ch.owner))',
-    `NOT ${suspendedAccount('ch.owner')}`
+    `NOT ${hiddenAccount('ch.owner')}`
   ];
   const params: unknown[] = [uid, uid];
   if (scope === 'following') {
@@ -151,7 +150,7 @@ export function extraText(key: string) {
 }
 
 // Shared projection for record reads. Takes recordSelectParams(uid) before any WHERE params.
-const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT ${suspendedAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
+const RECORD_SELECT = `SELECT r.*,u.name AS owner_name,u.handle AS owner_handle,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='like') AS likes,(SELECT COUNT(*) FROM actions a WHERE a.record_id=r.id AND a.kind='repost') AS reposts,(SELECT COUNT(*) FROM comments m WHERE m.record_id=r.id AND NOT m.hidden AND NOT ${hiddenAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner))) AS comments,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='like') AS liked,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='save') AS saved,EXISTS(SELECT 1 FROM actions a WHERE a.record_id=r.id AND a.user_id=? AND a.kind='repost') AS reposted FROM records r JOIN users u ON u.id=r.owner`;
 const recordSelectParams = (uid: number) => [uid, uid, uid, uid, uid];
 
 export async function listRecords(user: UserRow | null, options: { kind?: string; kinds?: string[]; format?: string; excludeFormat?: string; scope?: string; q?: string; channelId?: number; owner?: number; state?: string; before?: number; limit?: number } = {}) {
@@ -161,7 +160,7 @@ export async function listRecords(user: UserRow | null, options: { kind?: string
   const where = [
     'r.state <> \'archived\'',
     'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=r.owner) OR (b.blocked_id=? AND b.user_id=r.owner))',
-    `NOT ${suspendedAccount('r.owner')}`
+    `NOT ${hiddenAccount('r.owner')}`
   ];
   const params: unknown[] = [uid, uid];
   if (kind) {
@@ -274,7 +273,8 @@ export function commentOutput(row: CommentRow) {
   };
 }
 
-export async function deleteOwnedRecord(recordId: number, user: UserRow, expectedKind?: string) {
+/** `log` is what the activity log says, when somebody who manages it for the owner deletes it (lib/executive/manager.ts). */
+export async function deleteOwnedRecord(recordId: number, user: UserRow, expectedKind?: string, log = { actor: Number(user.id), action: 'owner.delete' }) {
   if (!Number.isSafeInteger(recordId) || recordId < 1) throw new ApiError('Invalid content.', 400);
   const record = await dbGet<{ id: number; owner: number; kind: string; state: string; extra: unknown }>('SELECT id,owner,kind,state,extra FROM records WHERE id=?', [recordId]);
   if (!record) throw new ApiError('Content unavailable.', 404);
@@ -283,15 +283,16 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
   if (record.state === 'hidden') throw new ApiError('Moderator-enforced content cannot be deleted by the owner.', 403);
   if (record.state === 'archived') return { id: recordId, deleted: false, archived: true };
 
+  // The log keeps every kind of number in object_id, members' too, so only entries about a post count.
   const evidence = await dbGet(
-    'SELECT 1 AS present FROM reports WHERE record_id=? UNION ALL SELECT 1 AS present FROM audit WHERE object_id=? LIMIT 1',
+    "SELECT 1 AS present FROM reports WHERE record_id=? UNION ALL SELECT 1 AS present FROM audit WHERE object_id=? AND (action LIKE 'moderation.%' OR action LIKE 'discover_poll.%') LIMIT 1",
     [recordId, recordId]
   );
 
   const result = await dbTransaction(async () => {
     if (evidence) {
       await dbRun('UPDATE records SET state=?,updated=? WHERE id=? AND owner=?', ['archived', now(), recordId, user.id]);
-      await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete.archived', recordId, now()]);
+      await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [log.actor, `${log.action}.archived`, recordId, now()]);
       return { id: recordId, deleted: false, archived: true };
     }
 
@@ -304,7 +305,7 @@ export async function deleteOwnedRecord(recordId: number, user: UserRow, expecte
     await dbRun('DELETE FROM social_votes WHERE record_id=?', [recordId]);
     await dbRun('DELETE FROM social_details WHERE record_id=?', [recordId]);
     await dbRun('DELETE FROM records WHERE id=? AND owner=?', [recordId, user.id]);
-    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [user.id, 'owner.delete', recordId, now()]);
+    await dbRun('INSERT INTO audit(actor,action,object_id,created) VALUES(?,?,?,?)', [log.actor, log.action, recordId, now()]);
     return { id: recordId, deleted: true, archived: false };
   });
   // An archived post is kept as evidence, with its files.
@@ -332,7 +333,7 @@ export async function findRecord(id: number, user: UserRow | null) {
   if (direct.kind === 'collab') return uid && Number(parseExtra(direct.extra).target) === uid ? recordOutput(direct, user) : null;
   if (!PUBLIC_KINDS.includes(direct.kind) || direct.state !== 'published') return null;
   if (uid && await dbGet('SELECT 1 AS ok FROM blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)', [uid, direct.owner, direct.owner, uid])) return null;
-  const ownerPrivacy = await dbGet<{ is_private: boolean; suspended: number }>(`SELECT is_private,CASE WHEN ${suspendedAccount('users.id')} THEN 1 ELSE 0 END AS suspended FROM users WHERE id=?`, [direct.owner]);
+  const ownerPrivacy = await dbGet<{ is_private: boolean; suspended: number }>(`SELECT is_private,CASE WHEN ${hiddenAccount('users.id')} THEN 1 ELSE 0 END AS suspended FROM users WHERE id=?`, [direct.owner]);
   if (Number(ownerPrivacy?.suspended)) return null;
   if (ownerPrivacy?.is_private && (!uid || !await dbGet('SELECT 1 AS ok FROM follows WHERE follower_id=? AND following_id=?', [uid, direct.owner]))) return null;
   if (direct.visibility === 'circle') {
@@ -365,7 +366,7 @@ export async function socialAccountPayload(target: DbRow, viewer: UserRow | null
   const posts = await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM records r WHERE r.owner=? AND r.state='published' AND r.kind IN ('post','article','live') AND COALESCE(${extraText('format')},'text')<>'story'`, [targetId]);
   const followers = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT follower_id AS id FROM follows WHERE following_id=? UNION SELECT f.user_id AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE ch.owner=?) ids', [targetId, targetId]);
   const followingCount = await dbGet<{ count: number }>('SELECT COUNT(*) AS count FROM (SELECT following_id AS id FROM follows WHERE follower_id=? UNION SELECT ch.owner AS id FROM channel_follows f JOIN channels ch ON ch.id=f.channel_id WHERE f.user_id=?) ids', [targetId, targetId]);
-  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId, badge_label: String(target.badge_label || ''), is_automated: Boolean(target.is_automated), badge: officialBadgeText(target.badge_label, target.is_automated) };
+  return { id: targetId, handle: String(target.handle || ''), name: String(target.name || ''), avatar: String(target.avatar_url || ''), bio: String(target.bio || ''), website: String(target.website_url || ''), location: '', category: '', note: '', official: false, private: privateAccount, posts: Number(posts?.count || 0), followers: Number(followers?.count || 0), following_count: Number(followingCount?.count || 0), following, follow_request_pending: followRequestPending, can_view: !blocked && (!privateAccount || following || viewerId === targetId), is_me: Boolean(viewerId && viewerId === targetId), channel_id: channelId, badge_label: String(target.badge_label || ''), is_automated: Boolean(target.is_automated), badge: target.is_automated ? '' : String(target.badge_label || '').trim() };
 }
 
 export async function launchForUser(user: UserRow | null) {

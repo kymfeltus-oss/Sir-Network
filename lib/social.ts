@@ -1,14 +1,13 @@
 import crypto from 'node:crypto';
-import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, officialSocialDb, type DbRow } from './db';
+import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from './db';
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
-import { commentOutput, extraText, findRecord, listRecords, parseExtra, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
+import { commentOutput, extraText, findRecord, listRecords, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
 import type { CatalogMediaRow } from './live/catalog-media';
 import { executiveUsesMedia } from './executive/store';
 import { lookUsesMedia } from './profile-look-store';
 import { mediaIdsOf, ownsStoredMedia, removeUnusedMedia, storedMedia, storedMediaLink } from './social-storage';
-import { CYCLE_COMMENT_TEMPLATES, CYCLE_POST_TEMPLATES, CYCLE_STORY_TEMPLATES, insertOfficialRecord, officialArtDataUri } from './official-social.mjs';
-import { blockedPair, suspendedAccount } from './suspension';
+import { blockedPair, hiddenAccount } from './suspension';
 import { pinnedWelcome, welcomeFields } from './welcome-post';
 
 export const SOCIAL_PAGE_LIMIT = 24;
@@ -118,7 +117,7 @@ export async function searchAccounts(viewer: UserRow | null, query: string, befo
   const where = [
     'NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=u.id) OR (b.blocked_id=? AND b.user_id=u.id))',
     "u.role<>'deleted'",
-    `NOT ${suspendedAccount('u.id')}`
+    `NOT ${hiddenAccount('u.id')}`
   ];
   const params: unknown[] = [uid, uid];
   const q = query.trim().slice(0, 100);
@@ -156,7 +155,7 @@ export async function notifyMentions(body: string, actor: UserRow, objectId: num
 
 export async function listNotices(user: UserRow, unreadOnly = false, before = 0, limit = 30) {
   const pageLimit = boundedLimit(limit, 30);
-  const where = ['n.recipient=?', `NOT ${blockedPair('n.actor')}`];
+  const where = ['n.recipient=?', `NOT ${blockedPair('n.actor')}`, `NOT ${hiddenAccount('n.actor')}`];
   const params: unknown[] = [user.id, user.id, user.id];
   if (unreadOnly) where.push('n.read_at IS NULL');
   if (before) { where.push('n.id<?'); params.push(before); }
@@ -166,7 +165,7 @@ export async function listNotices(user: UserRow, unreadOnly = false, before = 0,
     id: Number(row.id), kind: String(row.kind), object_id: Number(row.object_id), created: Number(row.created), read: row.read_at != null,
     actor: { id: Number(row.actor_id), handle: String(row.actor_handle || ''), name: String(row.actor_name || ''), avatar: String(row.actor_avatar || '') }
   }));
-  return { items, unread: Number((await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL AND NOT ${blockedPair('actor')}`, [user.id, user.id, user.id]))?.count || 0), next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit };
+  return { items, unread: Number((await dbGet<{ count: number }>(`SELECT COUNT(*) AS count FROM social_notices WHERE recipient=? AND read_at IS NULL AND NOT ${blockedPair('actor')} AND NOT ${hiddenAccount('actor')}`, [user.id, user.id, user.id]))?.count || 0), next: rows.length > pageLimit ? Number(items.at(-1)?.id || 0) : null, has_more: rows.length > pageLimit };
 }
 
 export async function markNoticesRead(user: UserRow, ids: number[] = []) {
@@ -414,7 +413,7 @@ export async function createCircle(user: UserRow, name: string, description: str
 }
 
 export async function listCircles(user: UserRow) {
-  const rows = await dbAll<DbRow>(`SELECT c.id,c.owner,c.name,c.description,c.visibility,c.created,(SELECT COUNT(*) FROM social_circle_members m WHERE m.circle_id=c.id) AS members,EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?) AS joined FROM social_circles c WHERE c.visibility='public' OR c.owner=? OR EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?) ORDER BY c.id DESC`, [user.id, user.id, user.id]);
+  const rows = await dbAll<DbRow>(`SELECT c.id,c.owner,c.name,c.description,c.visibility,c.created,(SELECT COUNT(*) FROM social_circle_members m WHERE m.circle_id=c.id) AS members,EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?) AS joined FROM social_circles c WHERE (c.visibility='public' OR c.owner=? OR EXISTS(SELECT 1 FROM social_circle_members m WHERE m.circle_id=c.id AND m.user_id=?)) AND NOT ${hiddenAccount('c.owner')} ORDER BY c.id DESC`, [user.id, user.id, user.id]);
   return rows.map(row => ({ id: Number(row.id), owner: Number(row.owner), name: String(row.name), description: String(row.description), visibility: String(row.visibility), members: Number(row.members), joined: Boolean(row.joined), created: Number(row.created) }));
 }
 
@@ -476,89 +475,8 @@ export async function storyArchive(user: UserRow) {
   return rows.map(row => recordOutput(row, user));
 }
 
-export type AutomatedCycleSummary = { postsCreated: number; storiesCreated: number; commentsCreated: number; likesCreated: number; accounts: string[] };
-
-function shuffled<T>(items: readonly T[], random: () => number) {
-  const copy = [...items];
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const pick = Math.floor(random() * (index + 1));
-    [copy[index], copy[pick]] = [copy[pick], copy[index]];
-  }
-  return copy;
-}
-
-/**
- * One run of the automated community workflow (app/api/social/automated-cycle).
- *
- * - Content: 1–3 random is_automated accounts each publish a feed post or a 24-hour Story from the curated templates in
- *   official-social.mjs, skipping any template an automated account used in the last 48 hours.
- * - Engagement: one automated account likes or comments on one recent post by a member. Only published, public,
- *   non-circle posts by public (non-private) human accounts qualify; never an item that account already liked, saved,
- *   reposted or commented on, never across a block, and never a follow or a DM.
- * Everything is an ordinary row (records, social_details, actions, comments, social_notices) owned by the seeded account.
- */
-export async function runAutomatedSocialCycle(random: () => number = Math.random): Promise<AutomatedCycleSummary> {
-  const summary: AutomatedCycleSummary = { postsCreated: 0, storiesCreated: 0, commentsCreated: 0, likesCreated: 0, accounts: [] };
-  const accounts = await dbAll<{ id: number; handle: string }>('SELECT id,handle FROM users WHERE is_automated=? ORDER BY id', [dbBool(true)]);
-  if (!accounts.length) return summary;
-  const at = now();
-  const recent = await dbAll<{ extra: unknown }>('SELECT r.extra FROM records r JOIN users u ON u.id=r.owner WHERE u.is_automated=? AND r.created>?', [dbBool(true), at - 48 * 3600]);
-  const used = new Set(recent.map(row => String(parseExtra(row.extra).template || '')).filter(Boolean));
-  const posts = shuffled(CYCLE_POST_TEMPLATES.filter(template => !used.has(template.key)), random);
-  const stories = shuffled(CYCLE_STORY_TEMPLATES.filter(template => !used.has(template.key)), random);
-  const db = officialSocialDb();
-
-  await dbTransaction(async () => {
-    for (const [index, author] of shuffled(accounts, random).slice(0, 1 + Math.floor(random() * 3)).entries()) {
-      const preferStory = random() < 0.35;
-      const story = preferStory ? stories.shift() : undefined;
-      const post = story ? undefined : posts.shift();
-      const fallbackStory = !story && !post ? stories.shift() : undefined;
-      const storyTemplate = story || fallbackStory;
-      if (storyTemplate) {
-        await insertOfficialRecord(db, Number(author.id), { body: storyTemplate.body, format: 'story', media: officialArtDataUri(author.handle, storyTemplate.art, 'story', at + index), created: at, template: storyTemplate.key });
-        summary.storiesCreated += 1;
-      } else if (post) {
-        const media = post.art ? officialArtDataUri(author.handle, post.art, 'post', at + index) : '';
-        await insertOfficialRecord(db, Number(author.id), { title: post.title, body: post.body, format: post.format || 'text', media, options: post.options, created: at, template: post.key });
-        summary.postsCreated += 1;
-      } else continue; // Every template was used in the last 48 hours.
-      summary.accounts.push(author.handle);
-    }
-  });
-
-  const engager = accounts[Math.floor(random() * accounts.length)];
-  const candidates = await dbAll<{ id: number; owner: number }>(
-    `SELECT r.id,r.owner FROM records r JOIN users o ON o.id=r.owner LEFT JOIN social_details d ON d.record_id=r.id
-     WHERE r.kind='post' AND r.state='published' AND r.visibility='public' AND r.created>? AND r.owner<>?
-       AND o.is_automated=? AND o.is_private=? AND d.circle_id IS NULL AND COALESCE(d.format,'text')<>'story'
-       AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.user_id=? AND a.record_id=r.id)
-       AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.owner=? AND c.record_id=r.id)
-       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=r.owner AND b.blocked_id=?) OR (b.user_id=? AND b.blocked_id=r.owner))
-     ORDER BY r.created DESC LIMIT 20`,
-    [at - 7 * 86400, engager.id, dbBool(false), dbBool(false), engager.id, engager.id, engager.id, engager.id]
-  );
-  const target = candidates.length ? candidates[Math.floor(random() * candidates.length)] : null;
-  if (target) {
-    const recentBodies = new Set((await dbAll<{ body: string }>('SELECT body FROM comments WHERE owner=? AND created>?', [engager.id, at - 48 * 3600])).map(row => String(row.body)));
-    const comment = random() < 0.5 ? shuffled(CYCLE_COMMENT_TEMPLATES.filter(body => !recentBodies.has(body)), random)[0] : undefined;
-    if (comment) {
-      await dbInsert('INSERT INTO comments(record_id,owner,body,created) VALUES(?,?,?,?)', [target.id, engager.id, comment, at]);
-      await createNotice(Number(target.owner), Number(engager.id), 'comment', Number(target.id));
-      summary.commentsCreated += 1;
-    } else {
-      await dbRun('INSERT INTO actions(user_id,record_id,kind,created) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [engager.id, target.id, 'like', at]);
-      await createNotice(Number(target.owner), Number(engager.id), 'like', Number(target.id));
-      summary.likesCreated += 1;
-    }
-    if (!summary.accounts.includes(engager.handle)) summary.accounts.push(engager.handle);
-  }
-  return summary;
-}
-
 // ---------------------------------------------------------------------------------------------------------------
-// Profile and post pages (/social/[handle], /social/post/[id]). Same tables and access rules as the feed:
-// automated and human accounts go through exactly the same code.
+// Profile and post pages (/social/[handle], /social/post/[id]). Same tables and access rules as the feed.
 
 /** Static segments under /social that shadow a handle of the same name. Profile links use /social/@handle for these. */
 export const RESERVED_SOCIAL_SEGMENTS = ['post', 'profile'] as const;
@@ -577,7 +495,7 @@ export async function getProfileByHandle(handle: string, viewer: UserRow | null)
   // (Signup still accepts them; blocking them belongs in a separate lib/auth.ts pass.)
   if (!clean || (RESERVED_SOCIAL_SEGMENTS as readonly string[]).includes(clean.toLowerCase())) return null;
   await ensureDatabaseSchema();
-  const target = await dbGet(`SELECT * FROM users WHERE LOWER(handle)=LOWER(?) AND role<>'deleted' AND NOT ${suspendedAccount('users.id')}`, [clean]);
+  const target = await dbGet(`SELECT * FROM users WHERE LOWER(handle)=LOWER(?) AND role<>'deleted' AND NOT ${hiddenAccount('users.id')}`, [clean]);
   return target ? accountCard(target, viewer) : null;
 }
 
@@ -614,7 +532,7 @@ export async function getPostById(postId: number, viewer: UserRow | null) {
   if (!record || record.kind !== 'post') return null;
   const [item] = await hydrateCards(viewer, [record]);
   const uid = Number(viewer?.id || 0);
-  const rows = await dbAll<CommentWithAvatarRow>(`${COMMENT_SELECT} WHERE m.record_id=? AND NOT m.hidden AND NOT ${suspendedAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner)) ORDER BY m.id ASC LIMIT 200`, [record.id, uid, uid]);
+  const rows = await dbAll<CommentWithAvatarRow>(`${COMMENT_SELECT} WHERE m.record_id=? AND NOT m.hidden AND NOT ${hiddenAccount('m.owner')} AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id=? AND b.blocked_id=m.owner) OR (b.blocked_id=? AND b.user_id=m.owner)) ORDER BY m.id ASC LIMIT 200`, [record.id, uid, uid]);
   return { ...item, comment_items: rows.map(commentWithAvatar) };
 }
 

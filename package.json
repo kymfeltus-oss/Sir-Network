@@ -15,6 +15,7 @@
     "test:social": "node scripts/test-social-sqlite.mjs",
     "test:social-postgres": "node scripts/test-social-postgres.mjs",
     "test:welcome": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-welcome-post.mjs",
+    "test:delete": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-delete-and-follow.mjs",
     "test:social-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-social-privacy.mjs",
     "test:executive": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-executive-profiles.mjs",
     "test:sprint2": "node scripts/test-sprint2.mjs",

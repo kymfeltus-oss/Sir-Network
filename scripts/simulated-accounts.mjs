@@ -1,25 +1,17 @@
 #!/usr/bin/env node
 /**
- * Operator tool for SIR Network's official and automated community accounts (users.is_automated).
+ * Deletes the simulated accounts made before launch (users.is_automated). The app no longer creates them or shows them.
  *
- *   node scripts/official-social-accounts.mjs status
- *   node scripts/official-social-accounts.mjs remove [--confirm] [--allow-reprovision]
- *   node scripts/official-social-accounts.mjs set-password <handle>
+ *   node scripts/simulated-accounts.mjs            lists them and what would go with them; changes nothing
+ *   node scripts/simulated-accounts.mjs remove --confirm
  *
  * Uses PostgreSQL when DATABASE_URL (or POSTGRES_URL) is set, otherwise local SQLite (SIR_DB or data/sir.sqlite3).
- *
- * remove: deletes every is_automated account and everything attached to it (its posts, Stories, comments, likes,
- *   circles and messages, plus members' comments, likes, votes and reports on its posts) in foreign-key order, in one
- *   transaction. On PostgreSQL it refuses to run without --confirm. The provisioning marker stays, so `npm run
- *   db:migrate` does not bring the accounts back; add --allow-reprovision to clear it too.
- * set-password: lets the team sign in to one automated account. The password comes from SIR_OFFICIAL_ACCOUNT_PASSWORD
- *   or a hidden prompt, and is hashed in the lib/auth.ts format. It is never printed or stored in plain text.
+ * remove deletes the accounts and everything attached to them (posts, Stories, comments, likes, circles, messages, and
+ * members' comments, likes, votes and reports on their posts) in one transaction: all of it, or nothing.
  */
 import path from 'node:path';
-import readline from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import postgres from 'postgres';
-import { OFFICIAL_SEED_MARKER, passwordHash } from '../lib/official-social.mjs';
 
 const [command = 'status', ...args] = process.argv.slice(2);
 const url = process.env.DATABASE_URL || process.env.DATABASE_URL_DATABASE_URL || process.env.DATABASE_URL_POSTGRES_URL || process.env.POSTGRES_URL;
@@ -54,47 +46,32 @@ async function transaction(fn) {
   try { const result = await fn(null); sqlite.exec('COMMIT'); return result; } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
 }
 
-function hiddenPrompt(question) {
-  return new Promise(resolve => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    rl._writeToOutput = text => { if (text.includes(question)) process.stdout.write(text); };
-    rl.question(question, answer => { rl.close(); process.stdout.write('\n'); resolve(answer); });
-  });
-}
-
 async function main() {
   console.log(`Database: ${engine}`);
   if (!(await all('SELECT 1 AS ok FROM users LIMIT 1').then(() => true).catch(() => false))) throw new Error('users table not found.');
-  const accounts = await all(`SELECT id,handle,badge_label FROM users WHERE ${automated} ORDER BY id`);
+  const accounts = await all(`SELECT id,handle,name FROM users WHERE ${automated} ORDER BY id`);
   const ids = accounts.map(row => Number(row.id)).filter(id => Number.isSafeInteger(id) && id > 0);
 
+  if (!['status', 'remove'].includes(command)) throw new Error('Usage: status | remove --confirm');
+  console.log(`Simulated accounts: ${accounts.length}${accounts.map(row => `\n  @${row.handle} (${row.name})`).join('')}`);
   if (command === 'status') {
-    const marker = await all('SELECT value FROM network_settings WHERE key=?', [OFFICIAL_SEED_MARKER]);
-    console.log(`Provisioning marker: ${marker.length ? 'present' : 'absent'}`);
-    console.log(`Automated accounts: ${accounts.length}${accounts.length ? `\n${accounts.map(row => `  @${row.handle} (${row.badge_label || 'no label'})`).join('\n')}` : ''}`);
-    if (ids.length) {
-      const [records] = await all(`SELECT COUNT(*) AS count FROM records WHERE owner IN (${ids.join(',')})`);
-      const [comments] = await all(`SELECT COUNT(*) AS count FROM comments WHERE owner IN (${ids.join(',')})`);
-      console.log(`Posts and Stories: ${Number(records.count)}, comments: ${Number(comments.count)}`);
-    }
+    if (!ids.length) return;
+    const list = ids.join(','), theirs = `SELECT id FROM records WHERE owner IN (${list})`;
+    const count = async (what, statement) => console.log(`  ${what}: ${Number((await all(`SELECT COUNT(*) AS count FROM ${statement}`))[0].count)}`);
+    console.log('Would be deleted with them:');
+    await count('their posts and Stories', `records WHERE owner IN (${list})`);
+    await count('their comments', `comments WHERE owner IN (${list})`);
+    await count('their circles', `social_circles WHERE owner IN (${list})`);
+    await count("members' comments on their posts", `comments WHERE record_id IN (${theirs}) AND owner NOT IN (${list})`);
+    await count("members' likes, saves and reposts of their posts", `actions WHERE record_id IN (${theirs}) AND user_id NOT IN (${list})`);
+    await count("members' votes on their polls", `social_votes WHERE record_id IN (${theirs}) AND user_id NOT IN (${list})`);
+    await count('messages between them and members', `direct_messages WHERE (sender IN (${list})) <> (recipient IN (${list}))`);
+    await count('members in their circles', `social_circle_members WHERE circle_id IN (SELECT id FROM social_circles WHERE owner IN (${list})) AND user_id NOT IN (${list})`);
     return;
   }
-
-  if (command === 'set-password') {
-    const handle = String(args[0] || '').replace(/^@/, '').toLowerCase();
-    const target = accounts.find(row => String(row.handle).toLowerCase() === handle);
-    if (!target) throw new Error(`@${handle || '?'} is not an automated account.`);
-    const password = process.env.SIR_OFFICIAL_ACCOUNT_PASSWORD || await hiddenPrompt(`New password for @${target.handle}: `);
-    if (String(password).length < 12) throw new Error('Use at least 12 characters.');
-    await run('UPDATE users SET password=? WHERE id=?', [passwordHash(password), target.id]);
-    console.log(`Password set for @${target.handle}.`);
-    return;
-  }
-
-  if (command !== 'remove') throw new Error('Usage: status | remove [--confirm] [--allow-reprovision] | set-password <handle>');
-  if (engine === 'postgres' && !args.includes('--confirm')) throw new Error(`Refusing to delete ${ids.length} automated accounts from PostgreSQL without --confirm.`);
+  if (!args.includes('--confirm')) throw new Error(`Refusing to delete ${ids.length} accounts without --confirm.`);
   if (!ids.length) {
-    console.log('No automated accounts to remove.');
+    console.log('Nothing to remove.');
   } else {
     const users = ids.join(',');
     const records = `SELECT id FROM records WHERE owner IN (${users})`;
@@ -130,13 +107,7 @@ async function main() {
         if (changes) console.log(`  ${table}: ${changes} removed`);
       }
     });
-    console.log(`Removed ${ids.length} automated accounts and their content.`);
-  }
-  if (args.includes('--allow-reprovision')) {
-    await run('DELETE FROM network_settings WHERE key=?', [OFFICIAL_SEED_MARKER]);
-    console.log('Provisioning marker cleared: the next db:migrate (or local SQLite start) provisions the accounts again.');
-  } else {
-    console.log('Provisioning marker kept: db:migrate will not recreate the accounts.');
+    console.log(`Removed ${ids.length} simulated accounts and their content.`);
   }
 }
 

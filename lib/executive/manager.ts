@@ -42,6 +42,15 @@ export async function managedMedia(user: UserRow, id: string) {
 
 export const managedWelcome = async (user: UserRow) => { await managedAccount(user); return { post: await currentWelcomePost() }; };
 
+/** Deletes the welcome post. */
+export async function deleteManagedWelcome(user: UserRow) {
+  const account = await managedAccount(user);
+  const existing = await currentWelcomePost();
+  if (!existing) throw new ApiError('There is no welcome post.', 404);
+  await deleteOwnedRecord(existing.id, account, 'post', { actor: Number(user.id), action: 'managed_welcome.delete' });
+  return { post: null };
+}
+
 /** Writes the welcome post as his, or changes the one there is, and pins or unpins it. */
 export async function saveManagedWelcome(user: UserRow, data: { title: string; body: string; pinned: boolean }) {
   const account = await managedAccount(user);
@@ -55,7 +64,7 @@ export async function saveManagedWelcome(user: UserRow, data: { title: string; b
     const { id } = await createLivePost(account, { title: data.title, body: data.body, format: 'text', visibility: 'public', state: 'published' });
     try { await setWelcomePost(account, id, data.pinned, user); } catch (error) {
       // Somebody else marked one at the same moment. This copy must not stay behind as an ordinary post.
-      await deleteOwnedRecord(id, account, 'post');
+      await deleteOwnedRecord(id, account, 'post', { actor: Number(user.id), action: 'managed_welcome.delete' });
       throw error;
     }
   }

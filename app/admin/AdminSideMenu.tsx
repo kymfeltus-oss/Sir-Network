@@ -1,6 +1,6 @@
 'use client';
 
-import { Bot, ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Inbox, Layers, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, CirclePlay, Coins, ExternalLink, FileText, Handshake, House, Image as ImageIcon, Inbox, Layers, LogOut, Menu, Plus, Radio, Settings, Share2, SlidersHorizontal, SquarePlay, Timer, UsersRound, Video, Vote, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import LogoutButton from '../_sir/LogoutButton';
@@ -19,7 +19,6 @@ const GROUPS: MenuGroup[] = [
       { href: '/admin/overview#reports', label: 'Reports & Audit Logs', icon: FileText },
       { href: '/admin/overview#street-committee-desk', label: 'Street Committee Desk', icon: Inbox },
       { href: '/admin/overview#stream-destinations', label: 'Stream Destinations', icon: Share2 },
-      { href: '/owner/cockpit#community-automation', label: 'Community Automation', icon: Bot },
     ],
   },
   {

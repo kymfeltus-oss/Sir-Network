@@ -53,7 +53,7 @@ export function StoriesTray({ me, mine, groups, ready, onOpen, onAdd }: { me: Fe
   </nav>;
 }
 
-export function StoryViewer({ groups, start, me, paused: covered, onReport, onBlock, onClose, onSeen, onReply }: SafetyActions & { groups: StoryGroup[]; start: number; me: FeedUser | null; paused: boolean; onClose: () => void; onSeen: (story: FeedItem) => void; onReply: (story: FeedItem, body: string) => Promise<void> }) {
+export function StoryViewer({ groups, start, me, paused: covered, onDelete, onReport, onBlock, onClose, onSeen, onReply }: SafetyActions & { groups: StoryGroup[]; start: number; me: FeedUser | null; paused: boolean; onClose: () => void; onSeen: (story: FeedItem) => void; onReply: (story: FeedItem, body: string) => Promise<void> }) {
   const [position, setPosition] = useState({ group: start, story: 0, direction: 0 });
   const [reply, setReply] = useState('');
   const [replyFocus, setReplyFocus] = useState(false);
@@ -134,7 +134,7 @@ export function StoryViewer({ groups, start, me, paused: covered, onReport, onBl
             <Link className={css.handleLink} href={profileHref(group.handle)}>{group.handle}</Link>
             {isFounder(group.handle) ? <FounderBadge /> : null}
             <time className={css.viewerTime} dateTime={story.created ? new Date(story.created * 1000).toISOString() : undefined} title={fullDate(story.created)}>{relativeTime(story.created)}</time>
-            {me?.id === story.owner ? <span className={css.pushRight} /> : <div className={css.pushRight} onPointerDown={event => event.stopPropagation()}><Menu onToggle={setMenuOpen}>{close => <SafetyItems item={story} handle={group.handle} onReport={onReport} onBlock={onBlock} close={close} />}</Menu></div>}
+            <div className={css.pushRight} onPointerDown={event => event.stopPropagation()}><Menu onToggle={setMenuOpen}>{close => <SafetyItems item={story} own={me?.id === story.owner} handle={group.handle} onDelete={onDelete} onReport={onReport} onBlock={onBlock} close={close} />}</Menu></div>
             <button type="button" className={css.iconButton} onClick={onClose} aria-label="Close Stories"><SocialIcon name="close" /></button>
           </div>
         </div>
@@ -170,6 +170,9 @@ function Caption({ item, full }: { item: FeedItem; full: boolean }) {
   </p>;
 }
 
+/** What a post is called where it is deleted. */
+export const postNoun = (item: FeedItem) => { const { format } = postMedia(item); return format === 'story' || format === 'poll' || format === 'reel' ? format : 'post'; };
+
 /** The three-dot menu. It closes when the page is pressed anywhere else. */
 function Menu({ children, onToggle }: { children: (close: () => void) => ReactNode; onToggle?: (open: boolean) => void }) {
   const menu = useRef<HTMLDetailsElement>(null);
@@ -185,7 +188,8 @@ function Menu({ children, onToggle }: { children: (close: () => void) => ReactNo
   </details>;
 }
 
-function SafetyItems({ item, handle, onReport, onBlock, close }: SafetyActions & { item: FeedItem; handle: string; close: () => void }) {
+function SafetyItems({ item, own, handle, onDelete, onReport, onBlock, close }: SafetyActions & { item: FeedItem; own: boolean; handle: string; close: () => void }) {
+  if (own) return <button type="button" className={css.dangerItem} onClick={() => { close(); onDelete(item); }}>Delete {postNoun(item)}</button>;
   return <>
     <button type="button" className={css.dangerItem} onClick={() => { close(); onReport(item); }}>Report {postMedia(item).format === 'story' ? 'story' : 'post'}</button>
     <button type="button" className={css.dangerItem} onClick={() => { close(); onBlock({ id: item.owner, handle }); }}>Block @{handle}</button>
@@ -195,7 +199,7 @@ function SafetyItems({ item, handle, onReport, onBlock, close }: SafetyActions &
 /** What Sir William can do with his welcome post. */
 export type WelcomeAction = (item: FeedItem, action: 'edit' | 'pin' | 'unpin') => void;
 
-export function PostMenu({ item, me, signInHref, onAction, onShare, onReport, onBlock, onWelcome }: SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onShare: (item: FeedItem) => void; onWelcome?: WelcomeAction }) {
+export function PostMenu({ item, me, signInHref, onAction, onShare, onDelete, onReport, onBlock, onWelcome }: SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onShare: (item: FeedItem) => void; onWelcome?: WelcomeAction }) {
   const [copied, setCopied] = useState(false);
   const copy = async (close: () => void) => {
     try { await navigator.clipboard.writeText(new URL(postHref(item.id), window.location.origin).href); setCopied(true); window.setTimeout(() => { close(); setCopied(false); }, 900); } catch { close(); }
@@ -209,7 +213,7 @@ export function PostMenu({ item, me, signInHref, onAction, onShare, onReport, on
     <button type="button" onClick={() => { close(); onShare(item); }}>Send in a message</button>
     <Link href={postHref(item.id)}>Go to post</Link>
     <button type="button" onClick={() => void copy(close)}>{copied ? 'Link copied' : 'Copy link'}</button>
-    {me?.id === item.owner ? null : <SafetyItems item={item} handle={item.owner_handle || 'member'} onReport={onReport} onBlock={onBlock} close={close} />}
+    <SafetyItems item={item} own={me?.id === item.owner} handle={item.owner_handle || 'member'} onDelete={onDelete} onReport={onReport} onBlock={onBlock} close={close} />
   </>}</Menu>;
 }
 
@@ -229,7 +233,7 @@ export function PostHeader({ item, menu }: { item: FeedItem; menu?: ReactNode })
 
 type PostCardProps = SafetyActions & { item: FeedItem; me: FeedUser | null; signInHref: string; onAction: PostAction; onVote: (item: FeedItem, choice: number) => void | Promise<void>; onShare: (item: FeedItem) => void; onComments: (item: FeedItem) => void; onPosted: (item: FeedItem) => void; onWelcome?: WelcomeAction };
 
-export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onReport, onBlock, onComments, onPosted, onWelcome, detail = false, hideMedia = false, eager = false }: PostCardProps & { detail?: boolean; hideMedia?: boolean; eager?: boolean }) {
+export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onDelete, onReport, onBlock, onComments, onPosted, onWelcome, detail = false, hideMedia = false, eager = false }: PostCardProps & { detail?: boolean; hideMedia?: boolean; eager?: boolean }) {
   const { format, ids } = postMedia(item);
   const options = item.social?.options || [];
   const handle = item.owner_handle || 'member';
@@ -243,7 +247,7 @@ export function PostCard({ item, me, signInHref, onAction, onVote, onShare, onRe
   const action = (icon: SocialIconName, label: string, onClick: (event: MouseEvent<HTMLElement>) => void, state = '', pressed?: boolean) => <button type="button" className={`${css.iconButton} ${state}`} aria-label={label} aria-pressed={pressed} onClick={onClick}><SocialIcon name={icon} /></button>;
 
   return <article ref={me?.id === item.owner ? undefined : impressionRef(item.id)} className={css.post} aria-label={`Post from @${handle}`}>
-    <PostHeader item={item} menu={<PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} />} />
+    <PostHeader item={item} menu={<PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onDelete={onDelete} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} />} />
     {hideMedia ? null : <PostMedia item={item} me={me} signInHref={signInHref} eager={eager} onLike={() => onAction(item, 'like', true)} onVote={choice => onVote(item, choice)} />}
     <div className={css.actions}>
       {action('heart', item.liked ? 'Unlike' : 'Like', () => me ? onAction(item, 'like') : signIn(), item.liked ? css.liked : '', Boolean(item.liked))}

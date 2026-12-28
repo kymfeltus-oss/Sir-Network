@@ -60,11 +60,16 @@ async function greetingField(value: unknown, userId: number): Promise<ExecutiveG
   return { media: await mediaField(data.media, 'The greeting', Object.keys(EXECUTIVE_AUDIO_TYPES), userId), title: line(data.title, 'The greeting title', 80), duration, peaks: data.peaks as number[] };
 }
 
-/** Collections hold posts anyone may see, so picking a post never opens a private or members-only one. */
-async function collectionField(value: unknown) {
+/** Collections hold posts anyone may see, so picking a post never opens a private or members-only one. One picked before
+    that has since been deleted or closed drops out, so the rest can still be saved. */
+async function collectionField(value: unknown, current: number[]) {
   if (!Array.isArray(value) || value.length > MAX_PICKS || value.some(id => !Number.isSafeInteger(id) || id < 1) || new Set(value).size !== value.length) throw new ApiError(`Choose up to ${MAX_PICKS} different posts.`, 400);
-  for (const id of value as number[]) if (!isPick(await findRecord(id, null))) throw new ApiError('Only published posts that everyone can see can be added.', 400);
-  return value as number[];
+  const picks: number[] = [];
+  for (const id of value as number[]) {
+    if (isPick(await findRecord(id, null))) picks.push(id);
+    else if (!current.includes(id)) throw new ApiError('Only published posts that everyone can see can be added.', 400);
+  }
+  return picks;
 }
 
 const isPick = (record: Awaited<ReturnType<typeof findRecord>>) => Boolean(record && record.kind === 'post' && record.extra.format !== 'story');
@@ -77,7 +82,7 @@ async function changedContent(current: ExecutiveContent, input: unknown, userId:
     signature: data.signature === undefined ? current.signature : data.signature === null ? null : await mediaField(data.signature, 'The signature', SIGNATURE_TYPES, userId),
     banner: data.banner === undefined ? current.banner : data.banner === null ? null : await mediaField(data.banner, 'The banner', PICTURE_TYPES, userId),
     greeting: data.greeting === undefined ? current.greeting : data.greeting === null ? null : await greetingField(data.greeting, userId),
-    collection: data.collection === undefined ? current.collection : await collectionField(data.collection)
+    collection: data.collection === undefined ? current.collection : await collectionField(data.collection, current.collection)
   };
 }
 

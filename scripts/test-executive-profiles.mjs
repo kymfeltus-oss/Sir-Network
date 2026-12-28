@@ -629,9 +629,17 @@ check('18: saving again changes that post and adds none', answer.json.post.id ==
 check('18: Kym unpins and pins it', (await mWelcome(engineer, { ...words, pinned: false })).json.post.pinned === false && (await mWelcome(engineer, words)).json.post.pinned === true);
 const other18 = await post(william), one18 = await load('app/api/social/posts/[rid]/route.ts');
 const asHim = async (method, id) => (await call(one18[method], engineer, { method, body: method === 'PUT' ? { title: 'x', body: 'x', format: 'text' } : undefined, params: { rid: String(id) } })).status;
+const dropped18 = await post(fan), stays18 = await post(fan);
+await drafts(william, { collection: [dropped18, stays18] }); await run("UPDATE records SET state='archived' WHERE id=?", dropped18);
+answer = await drafts(william, { headline: 'Saved', collection: [dropped18, stays18] });
+check('18: a pick that was deleted drops out instead of blocking a save', answer.status === 200 && answer.json.draft.collection.join() === String(stays18), answer);
 check('18: no other post of his opens to Kym', await asHim('PUT', other18) >= 400 && await asHim('DELETE', other18) >= 400 && await asHim('PUT', wid) >= 400);
 const hers = await logged(engineer), theirs18 = await logged(william);
 check('18: the log names Kym for each change made for him', ['managed_profile.save', 'managed_profile.publish', 'managed_welcome.pin', 'managed_welcome.unpin'].every(action => hers.includes(action)) && !theirs18.some(action => action.startsWith('managed_')), hers);
+for (const [name, who, code] of [['signed out', null, 401], ['another owner', otherOwner, 403], ['he, here', william, 403]]) check(`18: ${name}: can't delete the welcome post this way`, (await call(managedPost.DELETE, who, { method: 'DELETE' })).status === code);
+answer = await call(managedPost.DELETE, engineer, { method: 'DELETE' });
+check('18: Kym deletes the welcome post, and the log names Kym', answer.status === 200 && answer.json.post === null && !(await rows('SELECT 1 AS ok FROM records WHERE id=?', wid)).length && (await logged(engineer)).includes('managed_welcome.delete') && !(await logged(william)).includes('owner.delete'), answer);
+check('18: a new one can be posted after that', (await mWelcome(engineer, words)).json.post?.id !== wid);
 await uploadAs(fan, 'image/jpeg');
 await run('UPDATE social_files SET created=1 WHERE id=?', face18); await uploadAs(fan, 'image/jpeg');
 check('18: cleanup keeps the pictures Kym added for him', await kept(face18) && await kept(sign18));

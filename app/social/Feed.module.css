@@ -239,6 +239,11 @@
 .searchBar svg { flex: none; width: 18px; height: 18px; }
 .searchBar input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--paper); font-size: 16px; outline: none; }
 .exploreTabs { margin: 8px 0 2px; }
+.suggestions { padding: 4px 0 12px; border-bottom: 1px solid var(--line); color: var(--paper); }
+.suggestions h2 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+.suggestions > [role='alert'] { margin: 0; padding: 4px 12px; color: #ff8aa4; font-size: 13px; }
+.suggestions .viewHead { justify-content: space-between; }
+.suggestions .person > span:first-child > span { color: #151515; }
 .people { display: grid; margin: 0; padding: 0; list-style: none; }
 .people li { display: flex; align-items: center; gap: 12px; min-height: 68px; }
 .people li > .profileButton { flex: none; width: auto; min-width: 104px; }

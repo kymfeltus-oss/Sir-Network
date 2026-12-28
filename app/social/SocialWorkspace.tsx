@@ -1,12 +1,13 @@
 'use client';
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSirSession } from '../_sir/session';
 import { SiteFooter, SiteHeader, SiteNav } from '../_sir/SiteShell';
 import LogoutButton from '../_sir/LogoutButton';
-import { GridSkeleton, MediaGrid, PostCard, PostLightbox, PostSkeleton, ProfileHeader, StoriesTray, StoryViewer, groupStories, type WelcomeAction } from './FeedParts';
+import { GridSkeleton, MediaGrid, PostCard, PostLightbox, PostSkeleton, ProfileHeader, StoriesTray, StoryViewer, groupStories, postNoun, type WelcomeAction } from './FeedParts';
+import FollowSuggestions from './FollowSuggestions';
 import { WelcomeEditor } from './WelcomePost';
 import { CommentSheet } from './SocialComments';
 import SocialComposer, { type ComposerMode, type ComposerResult } from './SocialComposer';
@@ -225,6 +226,27 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
   const onPosted = (item: FeedItem) => patchItem(item.id, current => ({ ...current, comments: Number(current.comments || 0) + 1 }));
   const onShare = (item: FeedItem) => { if (me) router.push(`/social/dm?share=${item.id}`); else signIn(); };
   const onReport = (item: FeedItem) => { if (me) setReporting(item); else signIn(); };
+  const forget = (id: number) => {
+    const without = <T extends { id: number }>(entries: T[]) => entries.filter(entry => entry.id !== id);
+    setLightboxId(null); setStoryViewer(null); setCommentsFor(null);
+    setList(current => ({ ...current, items: without(current.items) }));
+    setStories(without);
+    setDrafts(current => current && without(current));
+    setSchedule(current => current && without(current));
+    setProfileHighlights(current => current.map(entry => ({ ...entry, items: without(entry.items) })));
+  };
+  // Every kind of post, draft and scheduled post is deleted the same way. The server lets only its owner do it.
+  const deletePost = (id: number, noun: string) => {
+    if (!window.confirm(`Delete this ${noun}? ${noun === 'draft' || noun === 'scheduled post' ? '' : 'It disappears for everyone, with its likes and comments. '}This can't be undone.`)) return;
+    void run(async () => {
+      await api(`/api/records/${id}`, { method: 'DELETE' });
+      forget(id);
+      if (view === 'post' && me) router.replace(profileHref(me.handle));
+      // The profile's own counts and picks change with it.
+      if (view === 'profile') { void api<FeedProfile>(accountPath).then(setAccount).catch(() => undefined); void loadExecutive(accountPath).then(setExecutive).catch(() => undefined); }
+    }, `${noun[0].toUpperCase()}${noun.slice(1)} deleted.`);
+  };
+  const onDelete = (item: FeedItem) => deletePost(item.id, postNoun(item));
   // Blocking takes everything of theirs off the screen at once; the server leaves it out of every later read.
   const onBlock = (person: { id: number; handle: string }) => {
     if (!me) { signIn(); return; }
@@ -249,7 +271,7 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
     if (action === 'edit') { setEditingWelcome(item); return; }
     void run(async () => { await send('/api/social/welcome', { id: item.id, pinned: action === 'pin' }); setLightboxId(null); await loadView(); if (view === 'profile') await loadList(); }, action === 'pin' ? 'Welcome post pinned.' : 'Welcome post unpinned.');
   };
-  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onReport, onBlock, onWelcome, onComments: (item: FeedItem) => setCommentsFor(item.id) };
+  const card = { me, signInHref, onAction, onVote, onShare, onPosted, onDelete, onReport, onBlock, onWelcome, onComments: (item: FeedItem) => setCommentsFor(item.id) };
 
   const follow = (person: FeedPerson) => {
     if (!me) { signIn(); return; }
@@ -355,12 +377,12 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       <div className={css.feedBar}><Link className={`${css.iconButton} ${css.phoneOnly}`} href="/" aria-label="Back to SIR. NETWORK"><SocialIcon name="left" /></Link><strong>SIR Social</strong><Link className={css.iconButton} href="/social?view=activity" aria-label="Activity"><SocialIcon name="activity" /></Link><Link className={css.iconButton} href="/social/dm" aria-label="Direct messages"><SocialIcon name="share" /></Link>{phoneMenu}</div>
       {tray}
       {retry}
-      {!listReady ? (failure ? null : <><PostSkeleton /><PostSkeleton /></>) : items.length ? items.map((item, index) => <PostCard key={item.id} item={item} eager={index < 2} {...card} />) : empty('Your feed is empty. Create the first post.')}
+      {!listReady ? (failure ? null : <><PostSkeleton /><PostSkeleton /></>) : items.length ? items.map((item, index) => <Fragment key={item.id}><PostCard item={item} eager={index < 2} {...card} />{me && index === Math.min(1, items.length - 1) ? <FollowSuggestions me={me} /> : null}</Fragment>) : <>{empty('Your feed is empty. Create the first post.')}{me ? <FollowSuggestions me={me} /> : null}</>}
       {more}
     </div>;
     if (view === 'reels') return <div className={css.reels} tabIndex={0} role="region" aria-label="Reels">
       <h1 className={css.reelsTitle}>Reels</h1>
-      {!listReady ? <div className={css.reelsEmpty}>{retry || loading}</div> : items.length ? <SocialReels items={items} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} onComments={card.onComments} /> : <div className={css.reelsEmpty}><p>No Reels yet.</p><button type="button" className={`${css.profileButton} ${css.profileButtonPrimary}`} onClick={() => create('reel')}>Create a Reel</button></div>}
+      {!listReady ? <div className={css.reelsEmpty}>{retry || loading}</div> : items.length ? <SocialReels items={items} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onDelete={onDelete} onReport={onReport} onBlock={onBlock} onComments={card.onComments} /> : <div className={css.reelsEmpty}><p>No Reels yet.</p><button type="button" className={`${css.profileButton} ${css.profileButtonPrimary}`} onClick={() => create('reel')}>Create a Reel</button></div>}
       {more}
     </div>;
     if (view === 'people') return <div className={css.wide}>
@@ -418,8 +440,8 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       <aside className={styles.side}><form className={`${styles.panel} ${styles.form}`} onSubmit={event => { event.preventDefault(); void run(async () => { await send('/api/social/circles', circleForm); setCircleForm({ name: '', description: '', visibility: 'public' }); await loadView(); }, 'Circle created.'); }}><div className={styles.eyebrow}>CREATE A CIRCLE</div><label className={styles.field}>Name<input value={circleForm.name} onChange={event => setCircleForm({ ...circleForm, name: event.target.value })} required /></label><label className={styles.field}>Description<textarea value={circleForm.description} onChange={event => setCircleForm({ ...circleForm, description: event.target.value })} /></label><label className={styles.field}>Visibility<select value={circleForm.visibility} onChange={event => setCircleForm({ ...circleForm, visibility: event.target.value })}><option value="public">Public</option><option value="private">Private</option></select></label><button className={`${styles.button} ${styles.buttonLime}`} disabled={busy}>Create circle</button></form></aside></div>;
     if (view === 'highlights') return <div className={styles.layout}><section className={styles.main}><h1 className={css.viewTitle}>Highlights</h1>{retry}<div className={styles.circleList}>{!highlights ? (failure ? null : loading) : highlights.length ? highlights.map(item => <div className={styles.circle} key={item.id}><h3>{item.title}</h3><small>{item.items} Stories · {dateLabel(item.created)}</small></div>) : empty('No highlights yet. Create one from your Stories.')}</div></section>
       <aside className={styles.side}><form className={`${styles.panel} ${styles.form}`} onSubmit={event => { event.preventDefault(); void run(async () => { await send('/api/social/highlights', { title: highlightTitle, story_ids: selectedStories }); setHighlightTitle(''); setSelectedStories([]); await loadView(); }, 'Highlight saved.'); }}><div className={styles.eyebrow}>NEW HIGHLIGHT</div><label className={styles.field}>Title<input value={highlightTitle} onChange={event => setHighlightTitle(event.target.value)} required /></label><p className={styles.muted}>Choose from your active Stories.</p>{(myStories?.stories || []).map(story => <label className={styles.row} key={story.id}><input type="checkbox" checked={selectedStories.includes(story.id)} onChange={event => setSelectedStories(event.target.checked ? [...selectedStories, story.id] : selectedStories.filter(id => id !== story.id))} />{story.title || story.body?.slice(0, 40) || `Story from ${dateLabel(story.created)}`}</label>)}<button className={`${styles.button} ${styles.buttonLime}`} disabled={busy || !selectedStories.length}>Create highlight</button></form></aside></div>;
-    if (view === 'drafts') return <div className={css.column}><h1 className={css.viewTitle}>Drafts</h1>{retry}{!drafts ? (failure ? null : loading) : drafts.length ? drafts.map(draft => <div className={styles.circle} key={draft.id}><div className={styles.split}><h3>{draft.title || 'Untitled draft'}</h3><span className={styles.eyebrow}>{String(draft.extra?.format || 'text')}</span></div><p>{draft.body || 'Empty draft.'}</p><small>Saved {dateLabel(draft.updated || draft.created)}</small></div>) : empty('No drafts yet. Save one from Create to finish it later.')}</div>;
-    if (view === 'scheduling') return <div className={css.column}><h1 className={css.viewTitle}>Scheduled</h1>{retry}{!schedule ? (failure ? null : loading) : schedule.length ? schedule.map(item => <div className={styles.circle} key={item.id}><div className={styles.split}><h3>{item.title || 'Untitled'}</h3><span>{item.status}</span></div><p>{item.body || 'No caption.'}</p><small>{dateLabel(item.due)}</small></div>) : empty('No scheduled posts. Choose “Publish later” in Create.')}</div>;
+    if (view === 'drafts') return <div className={css.column}><h1 className={css.viewTitle}>Drafts</h1>{retry}{!drafts ? (failure ? null : loading) : drafts.length ? drafts.map(draft => <div className={styles.circle} key={draft.id}><div className={styles.split}><h3>{draft.title || 'Untitled draft'}</h3><span className={styles.eyebrow}>{String(draft.extra?.format || 'text')}</span></div><p>{draft.body || 'Empty draft.'}</p><div className={styles.split}><small>Saved {dateLabel(draft.updated || draft.created)}</small><button type="button" className={css.textButton} disabled={busy} onClick={() => deletePost(draft.id, 'draft')} aria-label={`Delete draft: ${draft.title || 'Untitled draft'}`}>Delete</button></div></div>) : empty('No drafts yet. Save one from Create to finish it later.')}</div>;
+    if (view === 'scheduling') return <div className={css.column}><h1 className={css.viewTitle}>Scheduled</h1>{retry}{!schedule ? (failure ? null : loading) : schedule.length ? schedule.map(item => <div className={styles.circle} key={item.id}><div className={styles.split}><h3>{item.title || 'Untitled'}</h3><span>{item.status}</span></div><p>{item.body || 'No caption.'}</p><div className={styles.split}><small>{dateLabel(item.due)}</small><button type="button" className={css.textButton} disabled={busy} onClick={() => deletePost(item.id, item.status === 'pending' ? 'scheduled post' : 'post')} aria-label={`Delete: ${item.title || 'Untitled'}`}>Delete</button></div></div>) : empty('No scheduled posts. Choose “Publish later” in Create.')}</div>;
     return null;
   })();
 
@@ -446,11 +468,11 @@ export default function SocialWorkspace({ profileHandle, postId, inbox = false }
       : <button key={item.view} type="button" aria-label={item.label} title={item.label} onClick={() => create(view === 'reels' ? 'reel' : 'post')}><SocialIcon name={item.icon} /></button>)}</nav>
     <div className={cinematic ? undefined : styles.siteChrome}><SiteNav active="social" session={session} returnTo={here} /></div>
     <div className={styles.toast} role="status">{toast ? <span>{toast}</span> : null}</div>
-    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} /> : null}
+    {lightboxId !== null ? <PostLightbox items={gridItems} openId={lightboxId} onOpen={setLightboxId} onClose={() => setLightboxId(null)} me={me} signInHref={signInHref} onAction={onAction} onVote={onVote} onShare={onShare} onPosted={onPosted} onDelete={onDelete} onReport={onReport} onBlock={onBlock} onWelcome={onWelcome} /> : null}
     {editingWelcome ? <WelcomeEditor item={editingWelcome} onClose={() => setEditingWelcome(null)} onSaved={change => { patchItem(editingWelcome.id, current => ({ ...current, ...change })); setEditingWelcome(null); setToast('Post saved.'); }} /> : null}
     {commentItem ? <CommentSheet key={commentItem.id} item={commentItem} me={me} signInHref={signInHref} onPosted={onPosted} onClose={() => setCommentsFor(null)} /> : null}
     {composer ? <SocialComposer initialMode={composer} onClose={() => setComposer(null)} onDone={created} /> : null}
-    {storyViewer ? <StoryViewer groups={storyViewer.groups} start={storyViewer.start} me={me} paused={reporting !== null} onReport={onReport} onBlock={onBlock} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={async (story, body) => { await send(`/api/social/stories/${story.id}/reply`, { body }); }} /> : null}
+    {storyViewer ? <StoryViewer groups={storyViewer.groups} start={storyViewer.start} me={me} paused={reporting !== null} onDelete={onDelete} onReport={onReport} onBlock={onBlock} onClose={() => setStoryViewer(null)} onSeen={markStorySeen} onReply={async (story, body) => { await send(`/api/social/stories/${story.id}/reply`, { body }); }} /> : null}
     {reporting ? <ReportDialog what={postMedia(reporting).format === 'story' ? 'story' : 'post'} send={reason => send(`/api/records/${reporting.id}/report`, { reason })} onClose={() => setReporting(null)} /> : null}
   </div>;
 }

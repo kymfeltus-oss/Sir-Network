@@ -23,7 +23,8 @@ export type StoryGroup = { owner: number; handle: string; name: string; avatar: 
 export type ProfileTab = 'posts' | 'reels' | 'saved' | 'replays' | 'picks';
 export type ProfileHighlight = { id: number; title: string; items: FeedItem[] };
 /** Someone whose content is on screen, as far as reporting and blocking them needs. */
-export type SafetyActions = { onReport: (item: FeedItem) => void; onBlock: (person: { id: number; handle: string }) => void };
+/** What the three-dot menu offers: deleting one's own post, or reporting and blocking somebody else's. */
+export type SafetyActions = { onDelete: (item: FeedItem) => void; onReport: (item: FeedItem) => void; onBlock: (person: { id: number; handle: string }) => void };
 export type PostAction = (item: FeedItem, kind: 'like' | 'save' | 'repost', desired?: boolean) => void;
 
 /** Sir William's account: the same handle lib/discover-poll.ts reads for Discover (that module is server-only). */

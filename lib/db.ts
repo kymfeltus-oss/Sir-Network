@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import path from 'node:path';
 import fs from 'node:fs';
-import { seedOfficialSocialAccounts as seedOfficialSocial, type OfficialDb } from './official-social.mjs';
 
 export type DbRow = Record<string, unknown>;
 
@@ -542,7 +541,7 @@ WHEN NEW.is_private = 0
 BEGIN
   UPDATE users SET is_private = 1 WHERE id = NEW.id;
 END`);
-  // Official and automated community accounts: is_automated marks them, badge_label is what visitors see.
+  // is_automated marks the simulated accounts made before launch, which members never see (lib/suspension.ts).
   const userColumns = new Set((database.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(column => column.name));
   if (!userColumns.has('is_automated')) database.exec('ALTER TABLE users ADD COLUMN is_automated INTEGER NOT NULL DEFAULT 0');
   if (!userColumns.has('badge_label')) database.exec('ALTER TABLE users ADD COLUMN badge_label TEXT');
@@ -1166,37 +1165,8 @@ async function applyDatabaseSchema() {
     getSqlite();
     ensureSqliteSocialColumns();
     ensureLivePlatformSqliteSchema(getSqlite());
-    // Local SQLite provisions the official accounts here; PostgreSQL does it in `npm run db:migrate`.
-    await (sqliteSeeding ??= seedOfficialSocialAccounts().catch(error => {
-      console.error('Official social account seeding failed:', error instanceof Error ? error.message : error);
-    }));
   }
   schemaReady = true;
-}
-
-let sqliteSeeding: Promise<unknown> | null = null;
-
-/** The `?`-placeholder adapter official-social.mjs runs against, backed by the active engine. */
-export function officialSocialDb(): OfficialDb {
-  return {
-    get: (statement, params = []) => dbGet(statement, params),
-    all: (statement, params = []) => dbAll(statement, params),
-    run: async (statement, params = []) => {
-      const result = await dbRun(statement, params) as { changes?: number | bigint; count?: number } | undefined;
-      return { changes: Number(result?.changes ?? result?.count ?? 0) };
-    },
-    insert: (statement, params = []) => dbInsert(statement, params),
-    bool: dbBool
-  };
-}
-
-/**
- * Provision SIR Network's official and automated community accounts (ordinary users rows with is_automated and a
- * badge_label) and their starter content, once. Idempotent: a network_settings marker makes every later run a no-op.
- * Called from local SQLite setup above; scripts/migrate-postgres.mjs runs the same official-social.mjs code.
- */
-export async function seedOfficialSocialAccounts() {
-  return dbTransaction(() => seedOfficialSocial(officialSocialDb()));
 }
 
 export function databaseMode() {

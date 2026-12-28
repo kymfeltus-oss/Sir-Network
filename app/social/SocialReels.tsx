@@ -8,7 +8,7 @@ import { SocialIcon } from './SocialIcons';
 import css from './Feed.module.css';
 
 /** Full-screen vertical feed: one 9:16 Reel per swipe, actions down the right side. */
-export default function SocialReels({ items, me, signInHref, onAction, onComments, onShare, onReport, onBlock }: SafetyActions & { items: FeedItem[]; me: FeedUser | null; signInHref: string; onAction: PostAction; onComments: (item: FeedItem) => void; onShare: (item: FeedItem) => void }) {
+export default function SocialReels({ items, me, signInHref, onAction, onComments, onShare, onDelete, onReport, onBlock }: SafetyActions & { items: FeedItem[]; me: FeedUser | null; signInHref: string; onAction: PostAction; onComments: (item: FeedItem) => void; onShare: (item: FeedItem) => void }) {
   const signIn = () => { window.location.href = signInHref; };
   return <>{items.map(item => {
     const handle = item.owner_handle || 'member';
@@ -26,7 +26,7 @@ export default function SocialReels({ items, me, signInHref, onAction, onComment
           <button type="button" aria-label="Comments" onClick={() => onComments(item)}><SocialIcon name="comment" /><span>{Number(item.comments || 0).toLocaleString()}</span></button>
           <button type="button" aria-label="Send in a message" onClick={() => onShare(item)}><SocialIcon name="share" /></button>
           <button type="button" className={item.saved ? css.saved : ''} aria-pressed={Boolean(item.saved)} aria-label={item.saved ? 'Remove from saved' : 'Save'} onClick={() => me ? onAction(item, 'save') : signIn()}><SocialIcon name="bookmark" /></button>
-          <PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onReport={onReport} onBlock={onBlock} />
+          <PostMenu item={item} me={me} signInHref={signInHref} onAction={onAction} onShare={onShare} onDelete={onDelete} onReport={onReport} onBlock={onBlock} />
         </div>
       </div>
     </article>;

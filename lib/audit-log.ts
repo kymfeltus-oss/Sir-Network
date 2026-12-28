@@ -75,6 +75,8 @@ const ACTIONS: Record<string, [string, Kind?]> = {
   'managed_profile.publish': ['Published Sir William’s executive profile'],
   'managed_profile.unpublish': ['Took down Sir William’s executive profile'],
   'managed_welcome.pin': ['Saved Sir William’s welcome post, pinned'],
+  'managed_welcome.delete': ['Deleted Sir William’s welcome post'],
+  'managed_welcome.delete.archived': ['Deleted Sir William’s welcome post, kept as evidence'],
   'managed_welcome.unpin': ['Saved Sir William’s welcome post, not pinned'],
   'account.deleted': ['Deleted their own account'],
   'channel.save': ['Saved their channel'],

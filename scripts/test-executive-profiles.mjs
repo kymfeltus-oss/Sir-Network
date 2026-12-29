@@ -8,6 +8,8 @@ globalThis.deletedFiles = [];
 const store = `export const del=async p=>{globalThis.deletedFiles.push(p)};export const head=async()=>({size:10});export const issueSignedToken=async()=>'t';export const presignUrl=async(t,o)=>({presignedUrl:'https://files.test/'+o.pathname});`;
 registerHooks({ resolve: (name, context, next) => name === '@vercel/blob' ? { url: `data:text/javascript,${encodeURIComponent(store)}`, shortCircuit: true } : next(name, context) });
 process.env.BLOB_READ_WRITE_TOKEN = 'stand-in';
+// The site reads a stored file once, to check that it holds no location.
+globalThis.fetch = async url => { if (!String(url).startsWith('https://files.test/')) throw new Error(`These tests make no outside requests: ${url}`); return new Response(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0])); };
 const WILLIAM = 'EXECUTIVE_SIR_WILLIAM_USER_ID', KYM = 'EXECUTIVE_KYM_FELTUS_USER_ID';
 delete process.env[WILLIAM]; delete process.env[KYM];
 
@@ -280,7 +282,9 @@ const lookOf = async viewer => (await call(standard, viewer, { params: { account
 const savePut = (who, body) => call(lookRoute, who, { method: 'PUT', body });
 /** `show` is what the profile's own editor sends once the member shows the cover; the Account Center sends none. */
 const uploadTo = async (who, kind, widths = [640, 1280, 2048], size = [2048, 1536], show = kind === 'cover') => {
-  const form = new FormData(), image = () => new File([token()], 'a.webp', { type: 'image/webp' });
+  // A real WebP file, different each time: the site refuses one it cannot read.
+  const webp = () => { const body = Buffer.from(token().slice(0, 40)), head = Buffer.from('RIFF0000WEBPVP8 0000'); head.writeUInt32LE(body.length + 12, 4); head.writeUInt32LE(body.length, 16); return Buffer.concat([head, body]); };
+  const form = new FormData(), image = () => new File([webp()], 'a.webp', { type: 'image/webp' });
   form.set('kind', kind); form.set('file', image()); if (show) form.set('show', '1');
   for (const width of widths) { form.append('size', image()); form.append('size_width', String(width)); }
   if (widths.length) { form.set('width', String(size[0])); form.set('height', String(size[1])); }
@@ -361,7 +365,7 @@ const accountCenter = (await load('app/api/account-center/profile/route.ts')).PA
 const keeper = await person('keeper'), stranger = await person('stranger'), follower = await person('follower'), shut = await person('shut');
 const cardOf = async (who, viewer) => { const got = await call(standard, viewer, { params: { account: who.handle } }); return { status: got.status, ...got.json }; };
 const [{ id: keeperIdentity }] = await rows('SELECT id FROM identity_users WHERE legacy_user_id=?', keeper.id);
-const old = (await createMedia({ id: keeper.id }, new File([token()], 'old.jpg', { type: 'image/jpeg' }))).url;
+const old = (await createMedia({ id: keeper.id }, new File([Buffer.from([0xff, 0xd8]), Buffer.from([0xff, 0xd9])], 'old.jpg', { type: 'image/jpeg' }))).url;
 await run("INSERT INTO social_profiles(user_id,avatar_url,cover_url,bio,website_url,is_private,updated_at) VALUES(?,'',?,'','',?,1)", keeperIdentity, old, dbBool(false));
 await follow(follower, keeper); await run('INSERT INTO blocks(user_id,blocked_id) VALUES(?,?)', keeper.id, shut.id);
 /** Nobody else is told about the cover or can open its file; the member can do both. */
@@ -492,7 +496,9 @@ const videos = await load('app/api/admin/live-catalog/route.ts'), oneVideo = awa
 const inLibrary = url => `/api/live/catalog/media/${idOf(url)}`;
 const addVideo = (who, fields) => call(videos.POST, who, { method: 'POST', body: { title: 'Show', category: 'Culture', source: 'https://example.test/show.mp4', status: 'hidden', ...fields } });
 const editVideo = (who, id, body, method = 'PATCH') => call(oneVideo[method], who, { method, body, params: { id: String(id) } });
-const uploadFile = async (who, kind) => { const form = new FormData(); form.set('kind', kind); form.set('file', new File(['0123456789'], 'x', { type: kind === 'video' ? 'video/mp4' : 'image/webp' })); return (await (await addFile(new Request('http://localhost/api/x', { method: 'POST', headers: { cookie: who.cookie }, body: form }))).json()).url; };
+/** The smallest files the site can read as a video and a picture. */
+const SAMPLE_VIDEO = Buffer.from('\0\0\0\x0cftypisom\0\0\0\x10moov\0\0\0\x08mvhd', 'latin1'), SAMPLE_PICTURE = Buffer.from('RIFF\x0c\0\0\0WEBPVP8 \0\0\0\0', 'latin1');
+const uploadFile = async (who, kind) => { const form = new FormData(); form.set('kind', kind); form.set('file', new File([kind === 'video' ? SAMPLE_VIDEO : SAMPLE_PICTURE], 'x', { type: kind === 'video' ? 'video/mp4' : 'image/webp' })); return (await (await addFile(new Request('http://localhost/api/x', { method: 'POST', headers: { cookie: who.cookie }, body: form }))).json()).url; };
 const countVideos = async () => Number((await rows('SELECT COUNT(*) AS n FROM live_catalog_videos'))[0].n);
 const shutInLibrary = async files => { for (const url of files) { const seen = [await fromLibrary('staff', url, admin), await fromLibrary('staff', url, william), await fromLibrary('staff', url, producer), await fromLibrary('staff', url, stranger), await fromLibrary('staff', url, null), await fromLibrary('visitors', url, admin), await fromLibrary('visitors', url, null)].map(item => item.status).join(); if (seen !== '404,404,403,403,401,404,404') return seen; } return true; };
 
@@ -524,7 +530,7 @@ check('16: and a post of theirs that already names it does not open it', await a
 
 const thumb = await uploadFile(admin, 'thumbnail'), clip = await uploadFile(admin, 'video');
 sent = [await fromLibrary('staff', thumb, admin), await fromLibrary('staff', clip, admin, { range: 'bytes=2-5' }), await fromLibrary('visitors', thumb, null)];
-check('16: staff preview what they uploaded before saving, and visitors do not', sent.map(item => item.status).join() === '200,206,404' && sent[0].size === 10 && sent[1].size === 4 && sent[0].cache === 'private, max-age=300', sent);
+check('16: staff preview what they uploaded before saving, and visitors do not', sent.map(item => item.status).join() === '200,206,404' && sent[0].size === SAMPLE_PICTURE.length && sent[1].size === 4 && sent[0].cache === 'private, max-age=300', sent);
 const show16 = (await addVideo(admin, { source: clip, thumbnailUrl: thumb })).json.item;
 sent = [await fromLibrary('staff', thumb, william), await fromLibrary('staff', clip, william), await fromLibrary('visitors', thumb, null), await fromLibrary('visitors', clip, null)];
 check('16: a saved draft opens for all staff and no visitor', sent.map(item => item.status).join() === '200,200,404,404', sent);
@@ -539,7 +545,7 @@ check('16: an archived video closes for visitors and stays for staff', (await fr
 answer = await editVideo(admin, show16.id, undefined, 'DELETE');
 check('16: deleting it deletes its files', answer.status === 200 && !await exists(clip) && !await exists(swap) && await exists(thumb), answer);
 const recording = new FormData(); for (const [name, value] of Object.entries({ id: crypto.randomUUID(), extension: 'webm', title: 'Replay', durationLabel: '1:00' })) recording.set(name, value);
-recording.set('thumbnail', new File(['0123456789'], 'x.jpg', { type: 'image/jpeg' }));
+recording.set('thumbnail', new File([Buffer.from([0xff, 0xd8, 0xff, 0xd9])], 'x.jpg', { type: 'image/jpeg' }));
 answer = await (await load('app/api/owner/recordings/route.ts')).POST(new Request('http://localhost/api/x', { method: 'POST', headers: { cookie: william.cookie }, body: recording })); const replay = await answer.json();
 check('16: publishing a recorded live with its picture still works', answer.status === 201 && (await fromLibrary('visitors', replay.item.thumbnailUrl, null)).status === 200, replay);
 check('16: and covers and profile pictures were untouched by all of it', (await Promise.all(fourFiles.map(exists))).every(Boolean) && (await cardOf(keeper, keeper)).look.hidden_cover?.url === four && await opens((await cardOf(keeper, null)).look.picture.url, null));

@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 're
 import { adminCatalogMediaUrl, catalogMediaIdFromUrl } from '@/lib/live/catalog-media-url';
 import { INVALID_YOUTUBE_URL_MESSAGE, YOUTUBE_THUMBNAIL_DETAILS, looksLikeYoutubeLink, parseYoutubeThumbnailUrl, youtubeIdFromPlaybackUrl, youtubeThumbnailUrl, youtubeVideoId, youtubeWatchUrl, type YoutubeThumbnailChoice, type YoutubeThumbnailQuality } from '@/lib/live/youtube';
 import { registerVideo, uploadVideo } from '@/app/owner/publish/camera/liveRecording/publish';
+import { withoutLocation } from '@/lib/media-privacy';
 import { recordingIdFromUrl } from '@/lib/live/recording-url';
 import { adminFetch, dateInputValue, errorText, jsonRequest, type CatalogVideo, type PreviewSource } from './catalogClient';
 import styles from './LiveHub.module.css';
@@ -186,7 +187,7 @@ export default function VideoPanel({ item, categories, onSaved, onClear, onClose
         if (file.type !== 'video/mp4' && file.type !== 'video/webm') throw new Error('Video uploads must be MP4 or WebM.');
         const id = crypto.randomUUID();
         setUploadPercent(0);
-        const { url } = await registerVideo(id, await uploadVideo(id, file, setUploadPercent));
+        const { url } = await registerVideo(id, await uploadVideo(id, await withoutLocation(file), setUploadPercent));
         const length = await duration;
         changeSource({ sourceValue: url, sourceType: 'mp4' });
         setUploadName(file.name);

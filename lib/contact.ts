@@ -6,6 +6,7 @@ import { CONTACT_CATEGORIES, CONTACT_STATUSES, DETAILS_MAX, HEADLINE_MAX, LEAD_C
 import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, ensureDatabaseSchema, type DbRow } from './db';
 import { ApiError } from './http';
 import { recordingStorageReady, storedFileLink } from './live/recordings';
+import { refuseLocation } from './media-privacy-server';
 import { DAILY_MAX_BYTES, SOCIAL_UPLOAD_TYPES, uploadProblem, type SocialUploadType } from './social-upload';
 
 /* Messages sent from /support: contact requests, and Street Committee Leads. An anonymous lead is stored with no account,
@@ -107,6 +108,7 @@ export async function submitContact(data: Record<string, unknown>, userId: numbe
     if (!file) throw new ApiError('That attachment is no longer available. Choose the file again.', 409);
     const stored = await head(file.pathname).catch(() => null);
     if (!stored || stored.size < 1) throw new ApiError('The file did not finish uploading. Try again.', 409);
+    await refuseLocation(file, stored.size);
   }
   await dbInsert('INSERT INTO contact_messages(kind,category,headline,details,link,anonymous,user_id,name,email,handle,file_id,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
     [kind, category, headline, details, link, dbBool(anonymous), anonymous ? null : userId, name, email, handle, file?.id ?? null, anonymous ? today() : seconds()]);

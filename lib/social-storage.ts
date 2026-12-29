@@ -6,6 +6,7 @@ import { databaseMode, dbAll, dbGet, dbRun, ensureDatabaseSchema } from './db';
 import { ApiError } from './http';
 import { executiveUsesMedia, EXECUTIVE_KEY_PREFIX } from './executive/store';
 import { recordingStorageReady, storedFileLink } from './live/recordings';
+import { refuseLocation } from './media-privacy-server';
 import { DAILY_MAX_BYTES, UPLOAD_EXTENSIONS, uploadProblem } from './social-upload';
 
 /* Photos and videos posted on Social: files in the private Blob store, one row here for each. The browser sends them
@@ -65,6 +66,7 @@ export async function ownsStoredMedia(id: string, userId: number) {
   if (Number(row.ready)) return true;
   const file = await head(row.pathname).catch(() => null);
   if (!file || file.size < 1) throw new ApiError('The file did not finish uploading. Try again.', 409);
+  await refuseLocation(row, file.size);
   await dbRun('UPDATE social_files SET ready=1,bytes=? WHERE id=?', [file.size, id]);
   return true;
 }

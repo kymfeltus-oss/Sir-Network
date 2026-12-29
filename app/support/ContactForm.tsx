@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useSirSession } from '../_sir/session';
 import { DETAILS_MAX, HEADLINE_MAX, LEAD_CATEGORIES, type ContactKind } from '@/lib/contact-types';
+import { withoutLocation } from '@/lib/media-privacy';
 import { SOCIAL_UPLOAD_TYPES, uploadProblem } from '@/lib/social-upload';
 import styles from './ContactForm.module.css';
 
@@ -63,7 +64,7 @@ export default function ContactForm() {
   const sendFile = async (chosen: File) => {
     setProgress('Preparing the file…');
     const photo = chosen.type.startsWith('image/');
-    const body = photo ? await withoutPhotoDetails(chosen) : chosen;
+    const body = await withoutLocation(photo ? await withoutPhotoDetails(chosen) : chosen);
     const type = photo ? 'image/jpeg' : chosen.type;
     const { id, pathname } = await request<{ id: string; pathname: string }>('/api/contact/upload', 'PUT', { type, bytes: body.size }, anonymous);
     const { upload } = await import('@vercel/blob/client');
@@ -125,7 +126,7 @@ export default function ContactForm() {
       <div className={styles.file}>
         <label>Photo or video (optional)<input type="file" ref={picker} accept={Object.keys(SOCIAL_UPLOAD_TYPES).join(',')} onChange={choose} /></label>
         {file ? <button type="button" className={styles.secondary} onClick={removeFile}>Remove file</button> : null}
-        <small>Photos up to 25 MB, videos up to 250 MB. We remove the location and device details saved inside photos.{anonymous ? " We can't do that for videos: they may show where and when they were filmed." : ''}</small>
+        <small>Photos up to 25 MB, videos up to 250 MB. We remove the location saved inside photos and videos.{anonymous ? ' What a video shows or says can still tell people where and when it was filmed.' : ''}</small>
       </div>
       <div className={styles.trap} aria-hidden="true"><label>Company<input value={form.company} onChange={set('company')} tabIndex={-1} autoComplete="off" /></label></div>
       {error ? <div className={styles.error} role="alert" tabIndex={-1} ref={status}>{error}</div> : null}

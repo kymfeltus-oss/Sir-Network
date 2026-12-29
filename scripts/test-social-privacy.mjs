@@ -117,7 +117,7 @@ try {
   check('3: an adult can still go public in Account Center', both(await privacy(mover), false));
 
   // 4. Uploaded media.
-  const upload = async who => (await createMedia(who, new File([Buffer.from([137, 80, 78, 71])], 'a.png', { type: 'image/png' }))).id;
+  const upload = async who => (await createMedia(who, new File([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])], 'a.png', { type: 'image/png' }))).id;
   const publish = async (who, format = 'photo') => { const media = await upload(who); const made = await call(posts.POST, {}, who, 'POST', { title: 'Picture', body: 'x', format, visibility: 'public', media: [media] }); return { id: made.json.id, media }; };
   const see = async (media, who) => (await call(social.GET, { path: ['media', media] }, who)).status;
   const secret = await publish(hidden);

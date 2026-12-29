@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { currentUser, now, type UserRow } from '@/lib/auth';
 import { ensureContentReports, removedByReport } from '@/lib/content-reports';
 import { ApiError } from '@/lib/http';
+import { cleanUpload } from '@/lib/media-privacy-server';
 import {
   databaseMode,
   dbAll,
@@ -868,9 +869,9 @@ export async function createSocietyMedia(user: UserRow, file: File) {
   if (!file.size || file.size > max) throw new ApiError('Media must be between 1 byte and 50 MB.', 400);
   if (!/^(image\/|video\/|audio\/)/i.test(file.type)) throw new ApiError('Upload an image, video, or audio file.', 400);
   const id = crypto.randomBytes(18).toString('hex');
-  const bytes = Buffer.from(await file.arrayBuffer());
-  await dbRun('INSERT INTO society_media(id,owner,name,mime,bytes,data,created) VALUES(?,?,?,?,?,?,?)', [id, user.id, file.name.slice(0,180), file.type, file.size, bytes, now()]);
-  return { id, name:file.name, mime:file.type, bytes:file.size };
+  const bytes = await cleanUpload(file);
+  await dbRun('INSERT INTO society_media(id,owner,name,mime,bytes,data,created) VALUES(?,?,?,?,?,?,?)', [id, user.id, file.name.slice(0,180), file.type, bytes.length, bytes, now()]);
+  return { id, name:file.name, mime:file.type, bytes:bytes.length };
 }
 
 export async function societyMediaForPost(request: Request, user: UserRow | null, postId: number) {

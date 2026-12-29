@@ -1,14 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import LegalPage from '../_sir/LegalPage';
-import { LEGAL_UPDATED, OPERATOR, SUPPORT_EMAIL } from '@/lib/legal';
+import { OPERATOR, SUPPORT_EMAIL } from '@/lib/legal';
 
 export const metadata: Metadata = { title: 'Privacy Policy | SIR. NETWORK', description: 'What SIR. NETWORK collects, why, who it is shared with and how to delete it.' };
 
 const email = <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>;
 
 export default function PrivacyPage() {
-  return <LegalPage path="/privacy" eyebrow="Your information" title="Privacy Policy" updated={LEGAL_UPDATED} intro={`This policy covers the SIR. NETWORK website and apps, run by ${OPERATOR}. It explains what we collect, why, and the choices you have.`}>
+  return <LegalPage path="/privacy" eyebrow="Your information" title="Privacy Policy" updated="December 28, 2026" intro={`This policy covers the SIR. NETWORK website and apps, run by ${OPERATOR}. It explains what we collect, why, and the choices you have.`}>
     <section><h2>What we collect</h2><ul>
       <li><strong>Account details:</strong> your email address or mobile number, name, username, date of birth and password. Passwords are stored only in a scrambled form we cannot read.</li>
       <li><strong>Profile:</strong> your photo, cover, bio, pronouns, website and interests, if you add them.</li>
@@ -16,7 +16,7 @@ export default function PrivacyPage() {
       <li><strong>Camera and microphone:</strong> only when you broadcast or join a live as a guest, and only after your device asks you. A live can be seen by its audience and may be recorded.</li>
       <li><strong>Purchases:</strong> what you bought, the amount, the date and its status. Card details go straight to Stripe. We never see or store your full card number.</li>
       <li><strong>Device and security information:</strong> device type, IP address, approximate city and when you were last active. This keeps you signed in and lets you review your devices.</li>
-      <li><strong>Messages to us and tips:</strong> what you write on our <Link href="/support">Support</Link> page, your name and email, any file you attach, and your account if you are signed in. If you choose Submit Anonymously, we save only the tip, its link and file, and the day it arrived: no name, email, username, account or IP address. We remove the location and device details saved inside photos, but not those inside videos. Our hosting provider may still keep short-lived technical logs of visits.</li>
+      <li><strong>Messages to us and tips:</strong> what you write on our <Link href="/support">Support</Link> page, your name and email, any file you attach, and your account if you are signed in. If you choose Submit Anonymously, we save only the tip, its link and file, and the day it arrived: no name, email, username, account or IP address. We remove the location saved inside photos and videos before we store them, here and everywhere else you upload one. Our hosting provider may still keep short-lived technical logs of visits.</li>
       <li><strong>Reports and blocks:</strong> what you report and why, and the accounts you block. If you report a direct message, our team can read that message. We do not tell the person.</li>
       <li><strong>Viewing activity:</strong> counts and watch time for lives, posts and replays.</li>
     </ul></section>

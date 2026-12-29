@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from './db';
 import { type UserRow, now } from './auth';
 import { ApiError } from './http';
+import { cleanUpload } from './media-privacy-server';
 import { commentOutput, extraText, findRecord, listRecords, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
 import type { CatalogMediaRow } from './live/catalog-media';
 import { executiveUsesMedia } from './executive/store';
@@ -250,7 +251,7 @@ export async function createMedia(user: UserRow, file: File) {
   if (file.size > MAX_MEDIA_BYTES) throw new ApiError('Media exceeds the 25 MB limit.', 413);
   if (!/^image\/(png|jpe?g|gif|webp)|^video\/(mp4|webm|quicktime)|^audio\/(mpeg|mp4|wav|webm|ogg)$/.test(file.type)) throw new ApiError('Unsupported media type.', 415);
   const id = crypto.randomBytes(18).toString('base64url');
-  const data = Buffer.from(await file.arrayBuffer());
+  const data = await cleanUpload(file);
   await dbRun('INSERT INTO social_media(id,owner,name,mime,bytes,data,created) VALUES(?,?,?,?,?,?,?)', [id, user.id, file.name.slice(0, 180), file.type, data.length, data, now()]);
   return { id, name: file.name.slice(0, 180), mime: file.type, bytes: data.length, url: `/api/social/media/${id}` };
 }

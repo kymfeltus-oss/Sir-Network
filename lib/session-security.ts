@@ -29,12 +29,6 @@ function deviceName(userAgent: string) {
   return 'Web browser';
 }
 
-function deviceFingerprint(request: Request) {
-  const userAgent = String(request.headers.get('user-agent') || 'unknown');
-  const language = String(request.headers.get('accept-language') || '');
-  return crypto.createHash('sha256').update(`${userAgent}|${language}|${requestIp(request) || ''}`).digest('hex');
-}
-
 function locationLabel(request: Request) {
   return String(request.headers.get('x-vercel-ip-city') || request.headers.get('cf-ipcity') || '').trim().slice(0, 100) || null;
 }
@@ -61,9 +55,10 @@ export async function issueRefreshSession(legacyUserId: number, request: Request
   const rawToken = crypto.randomBytes(48).toString('base64url');
   const sessionId = crypto.randomUUID();
   const at = now() * 1000;
+  // device_fingerprint is left empty on purpose: the site must not derive an identifier from someone's device.
   await dbRun(
     'INSERT INTO identity_sessions(session_id,user_id,device_fingerprint,device_name,ip_address,location_label,refresh_token_hash,last_active_at,expires_at,is_revoked) VALUES(?,?,?,?,?,?,?,?,?,FALSE)',
-    [sessionId, identity.id, deviceFingerprint(request), deviceName(String(request.headers.get('user-agent') || '')), requestIp(request), locationLabel(request), hashSession(rawToken), at, at + REFRESH_SESSION_MAX_AGE * 1000]
+    [sessionId, identity.id, '', deviceName(String(request.headers.get('user-agent') || '')), requestIp(request), locationLabel(request), hashSession(rawToken), at, at + REFRESH_SESSION_MAX_AGE * 1000]
   );
   return { rawToken, sessionId, identityId: Number(identity.id) };
 }

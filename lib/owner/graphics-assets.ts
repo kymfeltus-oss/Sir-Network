@@ -1,6 +1,8 @@
 /* Pictures and videos uploaded in the Graphics Studio, shared by the browser and the server. The file is in the private
    Blob store; its address on this site keeps the file's ending, which is how a player tells a video from a picture. */
 
+import { MediaPrivacyError, withoutLocation } from '@/lib/media-privacy';
+
 export const ASSET_TYPES = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", mp4: "video/mp4", webm: "video/webm" } as const;
 type AssetExtension = keyof typeof ASSET_TYPES;
 export const ASSET_MAX_BYTES = 50 * 1024 * 1024;
@@ -23,8 +25,9 @@ export async function uploadGraphicsAsset(file: File, slot: string): Promise<str
   const name = `${slot}-${crypto.randomUUID()}.${extension}`;
   const { upload } = await import("@vercel/blob/client");
   try {
-    await upload(assetPathname(name), file, { access: "private", contentType: file.type, handleUploadUrl: "/api/owner/graphics/assets" });
-  } catch {
+    await upload(assetPathname(name), await withoutLocation(file), { access: "private", contentType: file.type, handleUploadUrl: "/api/owner/graphics/assets" });
+  } catch (cause) {
+    if (cause instanceof MediaPrivacyError) throw cause;
     throw new Error("The file did not upload. Check your connection and that you are still signed in, then try again.");
   }
   return `/api/live/graphics/${name}`;

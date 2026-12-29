@@ -88,14 +88,13 @@ try {
   const minor = await person('minor', { isPrivate: true, birthDate });
   const socialForm = extra => ({ name: 'Someone', bio: 'Hi', website: '', ...extra });
   answer = await call(socialProfile, {}, minor, 'PUT', socialForm({ private: false }));
-  check('2: Social refuses to make an account under 18 public', answer.status === 403 && both(await privacy(minor), true), answer);
+  check('2: an account under 18 is on hold, so Social refuses it', answer.status === 401 && both(await privacy(minor), true), answer);
   answer = await call(accountCenter, {}, minor, 'PATCH', { is_private: false });
-  check('2: Account Center refuses too', answer.status === 403 && both(await privacy(minor), true), answer);
+  check('2: Account Center refuses too', answer.status === 401 && both(await privacy(minor), true), answer);
   answer = await call(onboarding.PATCH, {}, minor, 'PATCH', { step: 'privacy', is_private: false });
-  check('2: profile setup keeps it private', answer.status === 200 && both(await privacy(minor), true), { answer, stored: await privacy(minor) });
+  check('2: and so does profile setup', answer.status === 401 && both(await privacy(minor), true), { answer, stored: await privacy(minor) });
   await run('UPDATE users SET is_private=FALSE WHERE id=?', minor.id);
   check('2: the database keeps it private whatever writes to it', (await privacy(minor)).users);
-  check('2: the rest of the profile still saves', (await call(socialProfile, {}, minor, 'PUT', socialForm({ private: true }))).status === 200 && (await call(accountCenter, {}, minor, 'PATCH', { bio: 'New' })).status === 200 && both(await privacy(minor), true));
   const adult = await person('adult', { isPrivate: true, birthDate: new Date(Date.UTC(today.getUTCFullYear() - 18, today.getUTCMonth(), today.getUTCDate())).toISOString().slice(0, 10) });
   answer = await call(socialProfile, {}, adult, 'PUT', socialForm({ private: false }));
   check('2: from the 18th birthday it is their choice', answer.status === 200 && both(await privacy(adult), false), { answer, stored: await privacy(adult) });

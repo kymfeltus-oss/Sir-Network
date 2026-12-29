@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentUser, now } from '@/lib/auth';
 import { isUnder18, savePrivacyChoice } from '@/lib/account-privacy';
 import { dbBool, dbGet, dbRun } from '@/lib/db';
-import { ApiError, authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
+import { ApiError, authRequired, handleError, readJson, safeUrl, text, refuseObjectionable } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -82,6 +82,7 @@ export async function PATCH(request: Request) {
       const interests = interestsFrom(data.interests);
       if (interests.length < 3) throw new ApiError('Choose at least 3 interests.', 400);
       if (interests.some(item => item.length > 40)) throw new ApiError('Each interest must be 40 characters or fewer.', 400);
+      refuseObjectionable(...interests);
       await dbRun('UPDATE users SET interests=?,interests_json=? WHERE id=?', [interests.join(', '), JSON.stringify(interests), user.id]);
       const identity = await dbGet<{ id: number }>('SELECT id FROM identity_users WHERE legacy_user_id=?', [user.id]);
       if (identity) await dbRun('UPDATE identity_users SET onboarding_step=?,updated_at=? WHERE id=?', ['people', now() * 1000, identity.id]);

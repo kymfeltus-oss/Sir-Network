@@ -10,7 +10,7 @@ const email = <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>;
 export default function TermsPage() {
   return <LegalPage path="/terms" eyebrow="The agreement" title="Terms of Service" updated={LEGAL_UPDATED} intro={`These terms are an agreement between you and ${OPERATOR}. By creating an account or using the service, you accept them.`}>
     <section><h2>Your account</h2><ul>
-      <li>You must be at least 13. If you are under the age of majority where you live, a parent or guardian must agree to these terms and approve any purchase.</li>
+      <li>You must be at least 18. If the age of majority where you live is higher, you must have reached it. We may ask you to confirm your age, and an account that belongs to someone under 18 is put on hold until they turn 18.</li>
       <li>Give accurate details, keep your password private, and tell us if someone else gets into your account.</li>
       <li>You are responsible for what happens under your account. Do not impersonate anyone.</li>
     </ul></section>

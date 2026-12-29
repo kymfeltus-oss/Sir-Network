@@ -3,7 +3,7 @@ import { currentUser } from '@/lib/auth';
 import { accountCenterPayload } from '@/lib/account-center';
 import { checkPrivacyChoice, savePrivacyChoice } from '@/lib/account-privacy';
 import { dbBool, dbGet, dbRun, dbTransaction } from '@/lib/db';
-import { ApiError, authRequired, handleError, readJson } from '@/lib/http';
+import { ApiError, authRequired, handleError, readJson, refuseObjectionable } from '@/lib/http';
 import { hideCover } from '@/lib/profile-look-store';
 import { ensureIdentityUserForLegacy } from '@/lib/session-security';
 
@@ -11,6 +11,7 @@ export const runtime = 'nodejs';
 
 function textField(value: unknown, field: string, max: number) {
   if (typeof value !== 'string' || value.trim().length > max) throw new ApiError(`${field} is too long.`, 400);
+  refuseObjectionable(value);
   return value.trim();
 }
 

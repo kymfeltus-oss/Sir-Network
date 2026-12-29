@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { dbGet, dbRun, ensureDatabaseSchema, type DbRow } from './db';
 import { ApiError } from './http';
 import { SUPPORT_EMAIL } from './legal';
-import { suspendedAccount } from './suspension';
+import { MINIMUM_AGE, suspendedAccount, underageAccount } from './suspension';
 
 export type UserRow = DbRow & {
   id: number;
@@ -134,7 +134,7 @@ export async function currentUser(request: Request) {
   const token = requestSessionToken(request);
   const refreshToken = requestRefreshToken(request);
   const user = token ? await dbGet<UserRow>(
-    'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',
+    `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND NOT ${underageAccount('u.id')}`,
     [hashSession(token), now()]
   ) : null;
   if (user) {
@@ -143,7 +143,7 @@ export async function currentUser(request: Request) {
   }
   if (refreshToken) {
     const refreshUser = await dbGet<UserRow>(
-      'SELECT u.* FROM identity_sessions s JOIN identity_users iu ON iu.id=s.user_id JOIN users u ON u.id=iu.legacy_user_id WHERE s.refresh_token_hash=? AND s.is_revoked=FALSE AND s.expires_at>?',
+      `SELECT u.* FROM identity_sessions s JOIN identity_users iu ON iu.id=s.user_id JOIN users u ON u.id=iu.legacy_user_id WHERE s.refresh_token_hash=? AND s.is_revoked=FALSE AND s.expires_at>? AND NOT ${underageAccount('u.id')}`,
       [hashSession(refreshToken), now() * 1000]
     );
     if (refreshUser) return refreshUser;
@@ -197,6 +197,7 @@ export function isReviewerAccount(user: Pick<UserRow, 'email' | 'admin' | 'role'
 export async function createSession(userId: number) {
   // Every way of signing in ends here, so a suspended account gets no new session.
   if (await dbGet(`SELECT 1 AS ok FROM users u WHERE u.id=? AND ${suspendedAccount('u.id')}`, [userId])) throw new ApiError(`This account is suspended. Email ${SUPPORT_EMAIL} if you think this is a mistake.`, 403);
+  if (await dbGet(`SELECT 1 AS ok FROM users u WHERE u.id=? AND ${underageAccount('u.id')}`, [userId])) throw new ApiError(`SIR. NETWORK is for adults ${MINIMUM_AGE} and older. This account is on hold until its owner turns ${MINIMUM_AGE}, and nothing in it has been deleted. Email ${SUPPORT_EMAIL} if the birth date is wrong.`, 403);
   const raw = crypto.randomBytes(30).toString('base64url');
   await dbRun('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)', [hashSession(raw), userId, now() + SESSION_MAX_AGE]);
   return raw;

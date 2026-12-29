@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { databaseMode, dbAll, dbBool, dbGet, dbInsert, dbRun, dbTransaction, ensureDatabaseSchema, type DbRow } from './db';
 import { type UserRow, now } from './auth';
-import { ApiError } from './http';
+import { ApiError, refuseObjectionable } from './http';
 import { cleanUpload } from './media-privacy-server';
 import { commentOutput, extraText, findRecord, listRecords, recordOutput, socialItem, type CommentRow, type RecordRow } from './sir';
 import type { CatalogMediaRow } from './live/catalog-media';
@@ -33,6 +33,8 @@ export function boundedText(value: unknown, max: number, field: string, required
   const text = typeof value === 'string' ? value.trim() : '';
   if (required && !text) throw new ApiError(`${field} is required.`, 400);
   if (text.length > max) throw new ApiError(`${field} is too long.`, 400);
+  // A report may quote what was said.
+  if (field !== 'Reason') refuseObjectionable(text);
   return text;
 }
 
@@ -53,6 +55,7 @@ export function optionsList(value: unknown) {
   if (options.length && (options.length < 2 || new Set(options.map(item => item.toLowerCase())).size !== options.length)) {
     throw new ApiError('Polls require two to four unique options.', 400);
   }
+  refuseObjectionable(...options);
   return options;
 }
 

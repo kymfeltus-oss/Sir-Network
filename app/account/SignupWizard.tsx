@@ -43,7 +43,7 @@ function ageIsEligible(value: string) {
   const today = new Date();
   let age = today.getUTCFullYear() - date.getUTCFullYear();
   if (today.getUTCMonth() < date.getUTCMonth() || (today.getUTCMonth() === date.getUTCMonth() && today.getUTCDate() < date.getUTCDate())) age -= 1;
-  return age >= 13;
+  return age >= 18;
 }
 
 async function responseError(response: Response, fallback: string) {
@@ -182,7 +182,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
         setStep('birthdate');
         setMessage('Now confirm your age.');
       } else if (step === 'birthdate') {
-        if (!birthDateValid) throw new Error('You must be at least 13 and enter a complete birth date.');
+        if (!birthDateValid) throw new Error('You must be at least 18 and enter a complete birth date.');
         setStep('identity');
         setMessage('Choose how your name and username appear on SIR. NETWORK.');
       } else if (step === 'identity') {
@@ -235,7 +235,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
   }
 
   const heading = step === 'contact' ? 'Start with your contact' : step === 'verify' ? 'Confirm it is you' : step === 'password' ? 'Create your password' : step === 'birthdate' ? 'Confirm your age' : step === 'identity' ? 'Shape your profile' : 'Save your login';
-  const copy = step === 'contact' ? 'Use an email address or mobile number. We will use it to protect your account.' : step === 'verify' ? `Enter the code sent to ${maskedContact}.` : step === 'password' ? 'Use a password that is unique to SIR. NETWORK.' : step === 'birthdate' ? 'SIR. NETWORK accounts are available to people age 13 and older.' : step === 'identity' ? 'Your display name and username help people find you.' : 'Choose whether this device can recognize you next time.';
+  const copy = step === 'contact' ? 'Use an email address or mobile number. We will use it to protect your account.' : step === 'verify' ? `Enter the code sent to ${maskedContact}.` : step === 'password' ? 'Use a password that is unique to SIR. NETWORK.' : step === 'birthdate' ? 'SIR. NETWORK is for adults age 18 and older.' : step === 'identity' ? 'Your display name and username help people find you.' : 'Choose whether this device can recognize you next time.';
 
   return (
     <div className={styles.page}>
@@ -279,14 +279,14 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
                 </> : null}
                 {step === 'birthdate' ? <>
                   <label>Date of birth<input type="date" value={birthDate} onChange={event => setBirthDate(event.target.value)} max={MAX_BIRTH_DATE} autoComplete="bday" required /></label>
-                  {birthDate && !birthDateValid ? <p className={styles.error} role="alert">You must be at least 13 years old.</p> : <p className={styles.hint}>Your date of birth is used for age appropriate privacy settings.</p>}
+                  {birthDate && !birthDateValid ? <p className={styles.error} role="alert">You must be at least 18 years old.</p> : <p className={styles.hint}>We use your date of birth to confirm you are 18 or older.</p>}
                 </> : null}
                 {step === 'identity' ? <>
                   <label>Full display name<input value={name} onChange={event => setName(event.target.value)} autoComplete="name" maxLength={80} required /></label>
                   <label>Username<input value={username} onChange={event => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30))} autoComplete="username" pattern="[a-z0-9_]{3,30}" maxLength={30} required /></label>
                   {username.length >= 3 ? <p className={usernameAvailable ? styles.success : styles.hint} role="status">{usernameAvailable ? 'Username is available.' : 'Checking username…'}</p> : null}
                   {suggestions.length ? <div className={styles.suggestions}><span>Suggestions</span>{suggestions.map(item => <button key={item} type="button" onClick={() => setUsername(item)}>{item}</button>)}</div> : null}
-                  <label className={styles.check}><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required /><span>I agree to the <Link href="/terms" target="_blank" rel="noopener">Terms of Service</Link> and <Link href="/privacy" target="_blank" rel="noopener">Privacy Policy</Link>.</span></label>
+                  <label className={styles.check}><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required /><span>I am 18 or older and agree to the <Link href="/terms" target="_blank" rel="noopener">Terms of Service</Link> and <Link href="/privacy" target="_blank" rel="noopener">Privacy Policy</Link>.</span></label>
                   <details className={styles.details}><summary>Personalization choices</summary><div className={styles.choiceList}>
                     <label className={styles.check}><input type="checkbox" checked={personalizedRecommendations} onChange={event => setPersonalizedRecommendations(event.target.checked)} /><span>Personalize my recommendations.</span></label>
                     <label className={styles.check}><input type="checkbox" checked={marketingEmails} onChange={event => setMarketingEmails(event.target.checked)} /><span>Send me marketing and event updates.</span></label>

@@ -24,6 +24,8 @@
     "test:camera": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-camera-safeguards.mjs",
     "test:soundboard": "node --disable-warning=ExperimentalWarning scripts/test-soundboard.mjs",
     "test:wallet": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-wallet-and-gifts.mjs",
+    "test:content": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-content-filter.mjs",
+    "test:age": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-adults-only.mjs",
     "test:livekit": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-livekit-diagnostic.mjs",
     "test:media-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-media-privacy.mjs",
     "test:ai-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-ai-member-privacy.mjs",

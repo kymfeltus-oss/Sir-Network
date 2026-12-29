@@ -1,5 +1,6 @@
 import { dbAll, dbBool, dbInsert, dbGet, dbRun, ensureDatabaseSchema } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
+import { isObjectionable, OBJECTIONABLE_MESSAGE } from "@/lib/content-filter";
 import { assertActiveLiveHost, getActiveLiveSession, getChatSettings, publishLiveEvent } from "@/lib/live/session";
 import { hiddenAccount } from "@/lib/suspension";
 
@@ -60,6 +61,7 @@ export async function writeLiveChat(request: Request, body: unknown): Promise<{ 
   const value = body && typeof body === "object" ? (body as { body?: unknown }).body : null;
   const message = typeof value === "string" ? value.trim() : "";
   if (!message || message.length > 500) return { status: 400, result: { error: "Chat messages must contain 1–500 characters." } };
+  if (isObjectionable(message)) return { status: 422, result: { error: OBJECTIONABLE_MESSAGE } };
   const normalized = message.toLowerCase();
   if (settings.blockedKeywords.some((keyword) => keyword && normalized.includes(keyword))) return { status: 422, result: { error: "That message contains a blocked word." } };
   if (settings.slowModeSeconds > 0) {

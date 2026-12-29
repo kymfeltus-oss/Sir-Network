@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser, now, userOutput } from '@/lib/auth';
 import { databaseMode, dbGet, dbRun } from '@/lib/db';
-import { authRequired, bool, handleError, readJson, safeUrl, text } from '@/lib/http';
+import { authRequired, bool, handleError, readJson, safeUrl, text, refuseObjectionable } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -18,6 +18,7 @@ export async function PATCH(request: Request) {
     if (chosen !== 'member' && chosen !== 'creator') throw new Error('Choose a valid account role.');
     // Onboarding chooses between member and creator only. A staff account keeps its role.
     const role = ['owner', 'admin', 'producer'].includes(String(user.role || '').toLowerCase()) ? user.role : chosen;
+    refuseObjectionable(...interests);
     const complete = bool(data.complete, 'complete');
     const cleaned = [...new Set(interests.map(item => String(item).trim()))];
     const completionValue = databaseMode() === 'postgres' ? complete : complete ? 1 : 0;

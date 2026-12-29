@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { currentUser, now, type UserRow } from '@/lib/auth';
 import { ensureContentReports, removedByReport } from '@/lib/content-reports';
-import { ApiError } from '@/lib/http';
+import { ApiError, refuseObjectionable } from '@/lib/http';
 import { cleanUpload } from '@/lib/media-privacy-server';
 import {
   databaseMode,
@@ -17,7 +17,7 @@ import {
 import { expireSocietyLiveGate } from '@/lib/live/gate-reset';
 import { stopRelay } from '@/lib/live/relay';
 import { createNotice, isBlocked, listThread, markThreadRead } from '@/lib/social';
-import { blockedPair, hiddenAccount, suspendedAccount, testAccount } from '@/lib/suspension';
+import { blockedPair, hiddenAccount, suspendedAccount, testAccount, underageAccount } from '@/lib/suspension';
 
 export type SocietyTier = 'visitor' | 'free' | 'socialite' | 'premier' | 'founder' | 'admin';
 export const SOCIETY_TIER_RANK: Record<SocietyTier, number> = {
@@ -807,6 +807,7 @@ export async function voteOnSocietyPoll(user: UserRow, postId: number, optionId:
 export async function addSocietyComment(user: UserRow, postId: number, body: string) {
   const clean = body.trim();
   if (!clean || clean.length > 4000) throw new ApiError('Comment must be between 1 and 4000 characters.', 400);
+  refuseObjectionable(clean);
   const id = await dbInsert('INSERT INTO society_post_comments(post_id,user_id,body,created) VALUES(?,?,?,?)', [postId, user.id, clean, now()]);
   return { id, comments: await commentOutputs(postId, Number(user.id)) };
 }
@@ -818,6 +819,7 @@ export async function createSocietyPost(user: UserRow, societyId: number, input:
   const teaser = String(input.teaser || '').trim();
   const body = String(input.body || '').trim();
   if (!title || title.length > 180 || body.length > 30_000 || teaser.length > 500) throw new ApiError('Invalid post content.', 400);
+  refuseObjectionable(title, body, teaser);
   // Audiences are Public (0) or a paid level. An old members-only request goes to the first paid level, never to Public.
   const minTierRank = Math.max(input.membersOnly === true ? 1 : 0, Math.min(3, Math.trunc(Number(input.minTierRank || 0))));
   const price = input.oneTimePriceCents == null || input.oneTimePriceCents === '' ? null : Number(input.oneTimePriceCents);
@@ -832,6 +834,7 @@ export async function createSocietyPost(user: UserRow, societyId: number, input:
     if (type === 'poll') {
       const options = Array.isArray(input.pollOptions) ? input.pollOptions.map(v => String(v).trim()).filter(Boolean).slice(0, 10) : [];
       if (options.length < 2) throw new ApiError('Polls require at least two options.', 400);
+      refuseObjectionable(...options);
       for (let i = 0; i < options.length; i++) await dbInsert('INSERT INTO society_poll_options(post_id,label,sort_order) VALUES(?,?,?)', [id, options[i].slice(0, 160), i]);
     }
     // A scheduled post notifies members when it goes up (releaseScheduledPosts), not ahead of time.
@@ -843,6 +846,7 @@ export async function createSocietyPost(user: UserRow, societyId: number, input:
 export async function updateSocietyPost(user: UserRow, postId: number, input: Record<string, unknown>) {
   const owned = await dbGet<{ society_id:number }>('SELECT p.society_id FROM society_posts p JOIN creator_societies s ON s.id=p.society_id WHERE p.id=? AND s.owner=?', [postId, user.id]);
   if (!owned && !user.admin && !['owner','admin'].includes(String(user.role||''))) throw new ApiError('Only the creator may edit this post.', 403);
+  refuseObjectionable(input.title, input.teaser, input.body);
   if (typeof input.isPinned === 'boolean') await dbRun('UPDATE society_posts SET is_pinned=?,updated=? WHERE id=?', [dbBool(input.isPinned), now(), postId]);
   if (typeof input.title === 'string') await dbRun('UPDATE society_posts SET title=?,updated=? WHERE id=?', [input.title.trim().slice(0,180), now(), postId]);
   if (typeof input.teaser === 'string') await dbRun('UPDATE society_posts SET teaser=?,updated=? WHERE id=?', [input.teaser.trim().slice(0,500), now(), postId]);
@@ -917,6 +921,7 @@ export async function createSocietyThread(user: UserRow, societyId:number, input
   if (tierRank < minTierRank) throw new ApiError('Your membership does not include this room.',403);
   const channel=String(input.channelSlug||'general').trim().slice(0,80), title=String(input.title||'').trim().slice(0,180), body=String(input.body||'').trim().slice(0,8000);
   if(!title||!body) throw new ApiError('Thread title and body are required.',400);
+  refuseObjectionable(title,body);
   return { id: await dbInsert('INSERT INTO society_threads(society_id,channel_slug,user_id,min_tier_rank,title,body,pinned,created) VALUES(?,?,?,?,?,?,?,?)',[societyId,channel,user.id,minTierRank,title,body,dbBool(false),now()]) };
 }
 
@@ -925,6 +930,7 @@ export async function addSocietyThreadReply(user:UserRow,threadId:number,body:st
   if(!thread) throw new ApiError('Thread unavailable.',404);
   if(tierRank<Number(thread.min_tier_rank)) throw new ApiError('Your membership does not include this room.',403);
   const clean=body.trim().slice(0,8000); if(!clean) throw new ApiError('Reply is required.',400);
+  refuseObjectionable(clean);
   return { id:await dbInsert('INSERT INTO society_thread_replies(thread_id,user_id,body,created) VALUES(?,?,?,?)',[threadId,user.id,clean,now()]) };
 }
 
@@ -945,6 +951,7 @@ const MASS_AUDIENCE: Record<string,string> = {
 export async function massMessageSociety(_user:UserRow,societyId:number,audience:string,body:string){
   const clean=body.trim().slice(0,4000); if(!clean) throw new ApiError('Message is required.',400);
   const filter=MASS_AUDIENCE[audience]; if(!filter) throw new ApiError('Choose who gets the update.',400);
+  refuseObjectionable(clean);
   const ownerId=await societyOwnerId(societyId);
   await applyDueMembershipChanges(true);
   const rows=await dbAll<{user_id:number}>(`SELECT user_id FROM society_memberships WHERE society_id=? AND ${filter}`,[societyId]);
@@ -1018,6 +1025,7 @@ export async function sendSocietyMessage(request:Request,user:UserRow,societyId:
     recipient=ownerId;
   }
   if(await isBlocked(user.id,recipient)) throw new ApiError('Messaging is unavailable for this account.',403);
+  refuseObjectionable(body);
   const id=await dbInsert('INSERT INTO direct_messages(sender,recipient,body,created,kind,media,shared_record_id) VALUES(?,?,?,?,?,?,?)',[user.id,recipient,body,now(),'text','',null]);
   await createNotice(recipient,user.id,'message',id);
   return {id};
@@ -1374,7 +1382,7 @@ export async function rssMembership(token:string){
   // The feed address is the only key a podcast app sends, so a suspended account is refused here, and so is a cancelled
   // membership whose paid period is over but which the once-a-minute update above has not ended yet.
   const membership=await dbGet<DbRow>(`SELECT m.*,u.id AS user_id FROM society_memberships m JOIN users u ON u.id=m.user_id WHERE m.rss_token=? AND m.status IN ${PAID_STATUS_SQL} AND m.tier_rank>=1
-    AND NOT (m.cancel_at_period_end=1 AND COALESCE(m.current_period_end,0)>0 AND m.current_period_end<=?) AND NOT ${suspendedAccount('m.user_id')}`,[token,now()]);
+    AND NOT (m.cancel_at_period_end=1 AND COALESCE(m.current_period_end,0)>0 AND m.current_period_end<=?) AND NOT ${suspendedAccount('m.user_id')} AND NOT ${underageAccount('m.user_id')}`,[token,now()]);
   return membership;
 }
 

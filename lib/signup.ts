@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { dbBool, dbGet, dbRun, dbTransaction, ensureDatabaseSchema } from '@/lib/db';
 import { hashModernPassword, isReservedHandle, now, createSession, sessionCookie, userOutput, type UserRow } from '@/lib/auth';
+import { isObjectionable } from '@/lib/content-filter';
 import { ApiError } from '@/lib/http';
 import { savePrivacyChoices } from '@/lib/privacy';
 import { sendVerificationCodeEmail } from '@/lib/email-verification';
+import { MINIMUM_AGE } from '@/lib/suspension';
 import { ensureIdentityUserForLegacy } from '@/lib/session-security';
 
 export type SignupContactType = 'email' | 'phone';
@@ -77,7 +79,7 @@ export function ageFromBirthDate(value: string) {
   let age = today.getUTCFullYear() - date.getUTCFullYear();
   const birthdayPassed = today.getUTCMonth() > date.getUTCMonth() || (today.getUTCMonth() === date.getUTCMonth() && today.getUTCDate() >= date.getUTCDate());
   if (!birthdayPassed) age -= 1;
-  if (age < 13) throw new ApiError('You must be at least 13 to create a SIR. NETWORK account.', 400);
+  if (age < MINIMUM_AGE) throw new ApiError(`You must be at least ${MINIMUM_AGE} to create a SIR. NETWORK account.`, 400);
   return { date, age };
 }
 
@@ -135,7 +137,7 @@ export async function contactConflict(type: SignupContactType, contact: string) 
 
 export async function usernameAvailable(username: string) {
   const clean = username.trim().toLowerCase();
-  if (!/^[a-z0-9_]{3,30}$/.test(clean) || isReservedHandle(clean)) return false;
+  if (!/^[a-z0-9_]{3,30}$/.test(clean) || isReservedHandle(clean) || isObjectionable(clean)) return false;
   await ensureDatabaseSchema();
   const existing = await dbGet('SELECT id FROM users WHERE LOWER(handle)=? UNION ALL SELECT id FROM identity_users WHERE LOWER(username)=? LIMIT 1', [clean, clean]);
   return !existing;

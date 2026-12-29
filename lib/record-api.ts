@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { textsIn } from '@/lib/ai/member-guard';
 import { currentUser, now } from '@/lib/auth';
 import { dbInsert, dbGet } from '@/lib/db';
-import { authRequired, handleError, readJson, safeUrl, text } from '@/lib/http';
+import { authRequired, handleError, readJson, safeUrl, text, refuseObjectionable } from '@/lib/http';
 import { getChannelForUser, updateOwnedRecord } from '@/lib/sir';
 import { checkAttachedMedia } from '@/lib/social';
 
@@ -19,6 +20,9 @@ export async function saveRecord(request: Request, recordId?: number) {
     if (!KINDS.has(kind) || !['public', 'members'].includes(visibility) || !['draft', 'published', 'ended'].includes(state)) throw new Error('Invalid content settings.');
     const extra = data.extra && typeof data.extra === 'object' && !Array.isArray(data.extra) ? { ...(data.extra as Record<string, unknown>) } : {};
     for (const key of ['media', 'source']) if (extra[key] !== undefined) extra[key] = safeUrl(extra[key]);
+    // Everything else a post carries, such as poll options, is words people see.
+    const { media: _media, source: _source, ...words } = extra;
+    refuseObjectionable(...textsIn(words));
     await checkAttachedMedia(extra, user);
     const channel = await getChannelForUser(user);
     if (['article', 'live', 'event', 'tier', 'product', 'giving', 'contact', 'collab'].includes(kind) && !channel) throw new Error('Create a channel first.');

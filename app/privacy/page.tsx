@@ -46,7 +46,7 @@ export default function PrivacyPage() {
       <li>Turn camera and microphone access off in your device settings.</li>
       <li>Ask for a copy or a correction of your information, or object to how we use it, by emailing {email}. Depending on where you live, you may have further rights, including complaining to your data protection authority.</li>
     </ul></section>
-    <section><h2>Children</h2><p>SIR. NETWORK is for people aged 13 and older. We do not knowingly collect information from children under 13. If you believe a child has an account, email {email} and we will remove it.</p></section>
+    <section><h2>Children</h2><p>SIR. NETWORK is for adults aged 18 and older. We use the date of birth you give us to enforce that, and we do not knowingly collect information from anyone under 18. An account we learn belongs to someone under 18 is put on hold until they turn 18: it cannot be used or seen, and nothing in it is deleted. If you believe someone under 18 has an account, or you are their parent or guardian and want it deleted, email {email}.</p></section>
     <section><h2>Security and location</h2><p>Information is encrypted on its way between your device and the service, and access to it is limited. No online service can promise perfect security. Our providers may process information in the United States and other countries.</p></section>
     <section><h2>Changes and contact</h2><p>If we change this policy we will update the date above, and tell you in the service when the change is significant. Questions and privacy requests go to {email}.</p></section>
   </LegalPage>;

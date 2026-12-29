@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isObjectionable, OBJECTIONABLE_MESSAGE } from './content-filter';
 import { DatabaseUnavailableError } from './db';
 
 export class ApiError extends Error {
@@ -28,10 +29,19 @@ export async function readJson(request: Request) {
   }
 }
 
+/** Refuses the text before anything is saved. The person is told why; the words are not kept or logged. */
+export function refuseObjectionable(...values: unknown[]) {
+  if (values.some((value) => typeof value === 'string' && value !== '' && isObjectionable(value))) throw new ApiError(OBJECTIONABLE_MESSAGE, 422);
+}
+
+/** Words other people see. Not passwords, codes or searches, nor the reason for a report, which may quote what was said. */
+const SEEN_BY_OTHERS = new Set(['title', 'body', 'name', 'bio', 'display_name', 'handle', 'username', 'pronouns', 'category', 'interests', 'location', 'description']);
+
 export function text(value: unknown, field: string, max: number, required = true) {
   if (typeof value !== 'string') throw new Error(`${field} must be text`);
   const clean = value.trim();
   if ((required && !clean) || clean.length > max) throw new Error(`${field}: invalid length (max ${max})`);
+  if (SEEN_BY_OTHERS.has(field)) refuseObjectionable(clean);
   return clean;
 }
 

@@ -2,8 +2,9 @@ import { dbBool, dbGet, dbInsert, dbRun } from '@/lib/db';
 import { ApiError } from '@/lib/http';
 import { now } from '@/lib/auth';
 
-export const TERMS_VERSION = 'v1';
-export const PRIVACY_VERSION = 'v1';
+/** v2, December 28, 2026: adults 18 and older only. Earlier acceptances stay recorded as v1. */
+export const TERMS_VERSION = 'v2';
+export const PRIVACY_VERSION = 'v2';
 
 export type PrivacyChoices = {
   termsAccepted: boolean;

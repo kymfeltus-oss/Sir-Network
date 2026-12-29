@@ -72,9 +72,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [personalizedRecommendations, setPersonalizedRecommendations] = useState(true);
-  const [personalizedAds, setPersonalizedAds] = useState(false);
   const [marketingEmails, setMarketingEmails] = useState(false);
-  const [partnerSharing, setPartnerSharing] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -191,7 +189,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
         if (!name.trim()) throw new Error('Enter your full name.');
         if (!usernameAvailable) throw new Error('Choose an available username.');
         if (!termsAccepted) throw new Error('Accept the Terms of Service and Privacy Policy to continue.');
-        const response = await fetch('/api/auth/signup/complete', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draftId, name, username, birthDate, termsAccepted, privacyAcknowledged: termsAccepted, personalizedRecommendations, personalizedAds, marketingEmails, partnerSharing }) });
+        const response = await fetch('/api/auth/signup/complete', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draftId, name, username, birthDate, termsAccepted, privacyAcknowledged: termsAccepted, personalizedRecommendations, marketingEmails }) });
         if (!response.ok) throw new Error(await responseError(response, 'Account creation failed'));
         setStep('save');
         setMessage('Your account is ready.');
@@ -291,9 +289,7 @@ export default function SignupWizard({ returnTo, initialContactType = 'email', i
                   <label className={styles.check}><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required /><span>I agree to the <Link href="/terms" target="_blank" rel="noopener">Terms of Service</Link> and <Link href="/privacy" target="_blank" rel="noopener">Privacy Policy</Link>.</span></label>
                   <details className={styles.details}><summary>Personalization choices</summary><div className={styles.choiceList}>
                     <label className={styles.check}><input type="checkbox" checked={personalizedRecommendations} onChange={event => setPersonalizedRecommendations(event.target.checked)} /><span>Personalize my recommendations.</span></label>
-                    <label className={styles.check}><input type="checkbox" checked={personalizedAds} onChange={event => setPersonalizedAds(event.target.checked)} /><span>Use my activity to personalize ads.</span></label>
                     <label className={styles.check}><input type="checkbox" checked={marketingEmails} onChange={event => setMarketingEmails(event.target.checked)} /><span>Send me marketing and event updates.</span></label>
-                    <label className={styles.check}><input type="checkbox" checked={partnerSharing} onChange={event => setPartnerSharing(event.target.checked)} /><span>Allow advertising partner sharing.</span></label>
                   </div></details>
                 </> : null}
                 {error ? <p className={styles.error} role="alert">{error}</p> : null}

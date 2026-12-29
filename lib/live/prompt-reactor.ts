@@ -130,7 +130,7 @@ export async function readReactor(): Promise<ReactorState> {
   let onAir: ReactorState["onAir"] = null;
   for (const row of rows) {
     if (row.status === "queued") {
-      items.push({ id: row.id, author: row.author, question: row.question, draft: row.draft ? JSON.parse(row.draft) as PromptDraft : null, draftError: row.draft_error, drafting: drafting(row) });
+      items.push({ id: row.id, author: row.author, question: row.question, fromChat: row.message_id != null || Boolean(row.author), draft: row.draft ? JSON.parse(row.draft) as PromptDraft : null, draftError: row.draft_error, drafting: drafting(row) });
     } else if (Boolean(Number(row.on_air)) && (!row.expires_at || new Date(String(row.expires_at)).getTime() > Date.now())) {
       onAir = { id: row.id, question: row.question, answer: String(row.on_air_text ?? ""), until: row.expires_at ? new Date(String(row.expires_at)).toISOString() : null };
     }
@@ -177,10 +177,11 @@ async function insertItem(messageId: number | null, author: string, question: st
   return row.id;
 }
 
-/** Asks the AI for a flag and three answers. They are saved for the owner to choose from; nothing goes on screen. */
+/** Asks the AI for a flag and three answers to a question the owner typed. A member's chat message is never sent. The answers are saved for the owner to choose from; nothing goes on screen. */
 export async function draftReactorItem(id: unknown, actor: string) {
   await ensureReactorTables();
   const item = await itemById(id);
+  if (item.message_id != null || item.author) throw new ReactorError("Members' messages are never sent to the AI. Write your own answer.", 409);
   const writer = promptWriter();
   if (!writer) throw new ReactorError("The AI is not connected. Write your own answer.", 409);
   const now = Date.now();

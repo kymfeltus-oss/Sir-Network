@@ -9,7 +9,7 @@ export const REACTOR_SECONDS = [15, 30, 60, 0];
 /** AI spending limits per show the owner can choose from, in dollars. */
 export const REACTOR_LIMITS = [1, 2, 5, 10];
 
-export type ReactorItem = { id: string; author: string; question: string; draft: PromptDraft | null; draftError: string | null; drafting: boolean };
+export type ReactorItem = { id: string; author: string; question: string; fromChat: boolean; draft: PromptDraft | null; draftError: string | null; drafting: boolean };
 
 export type ReactorState = {
   connected: boolean;

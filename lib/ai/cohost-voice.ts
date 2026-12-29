@@ -1,6 +1,6 @@
 import "server-only";
 
-import { PromptWriterError } from "@/lib/ai/prompt-answers";
+import { keepMembersOut, PromptWriterError } from "@/lib/ai/prompt-answers";
 import type { CohostVoice, VoiceProvider } from "@/lib/owner/cohost-types";
 
 /* Turns a co-host line into an MP3. ElevenLabs is used when both keys are set: OpenAI closes its speech service on
@@ -11,7 +11,8 @@ export type Speaker = {
   provider: VoiceProvider;
   /** About what a line costs, in millionths of a dollar. */
   costMicros(text: string): number;
-  speak(text: string, voice: CohostVoice, speed: number): Promise<Speech>;
+  /** Refuses words that hold something about a member. `allow` is the co-host's own name. */
+  speak(text: string, voice: CohostVoice, speed: number, allow?: string[]): Promise<Speech>;
 };
 
 const TIMEOUT_MS = 25_000;
@@ -79,7 +80,8 @@ export function cohostSpeaker(): Speaker | null {
   if (elevenLabs) return {
     provider: "ElevenLabs",
     costMicros: (text) => text.length * 80,
-    speak(text, voice, speed) {
+    async speak(text, voice, speed, allow) {
+      await keepMembersOut(text, allow);
       const { id, stability, style } = ELEVENLABS[voice];
       return request("ElevenLabs", `https://api.elevenlabs.io/v1/text-to-speech/${id}?output_format=mp3_44100_128`, { "xi-api-key": elevenLabs },
         { text, model_id: "eleven_multilingual_v2", voice_settings: { stability, similarity_boost: 0.75, style, use_speaker_boost: true, speed } });
@@ -88,8 +90,11 @@ export function cohostSpeaker(): Speaker | null {
   if (openAi) return {
     provider: "OpenAI",
     costMicros: (text) => text.length * 20,
-    speak: (text, voice, speed) => request("OpenAI", "https://api.openai.com/v1/audio/speech", { Authorization: `Bearer ${openAi}` },
-      { model: "gpt-4o-mini-tts", input: text, response_format: "mp3", speed, ...OPENAI[voice] }),
+    async speak(text, voice, speed, allow) {
+      await keepMembersOut(text, allow);
+      return request("OpenAI", "https://api.openai.com/v1/audio/speech", { Authorization: `Bearer ${openAi}` },
+        { model: "gpt-4o-mini-tts", input: text, response_format: "mp3", speed, ...OPENAI[voice] });
+    },
   };
   return null;
 }

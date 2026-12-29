@@ -15,9 +15,7 @@ export async function POST(request: Request) {
       termsAccepted: data.termsAccepted === true,
       privacyAcknowledged: data.privacyAcknowledged === true,
       personalizedRecommendations: data.personalizedRecommendations !== false,
-      personalizedAds: data.personalizedAds === true,
-      marketingEmails: data.marketingEmails === true,
-      partnerSharing: data.partnerSharing === true
+      marketingEmails: data.marketingEmails === true
     });
     const response = NextResponse.json({ user: result.user, needsSaveLoginInfo: true }, { status: 201, headers: { 'Set-Cookie': result.session, 'Cache-Control': 'no-store' } });
     response.headers.append('Set-Cookie', await refreshCookieForUser(Number(result.user?.id), request));

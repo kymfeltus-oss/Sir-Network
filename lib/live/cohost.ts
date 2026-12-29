@@ -2,9 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { del, put } from "@vercel/blob";
-import { lineWriter } from "@/lib/ai/cohost-lines";
+import { lineWriter, type LineRequest } from "@/lib/ai/cohost-lines";
 import { cohostSpeaker } from "@/lib/ai/cohost-voice";
-import { PromptWriterError } from "@/lib/ai/prompt-answers";
+import { memberInfoIn } from "@/lib/ai/member-guard";
+import { MemberInfoError, PromptWriterError } from "@/lib/ai/prompt-answers";
 import { databaseMode, dbAll, dbGet, dbRun, ensureDatabaseSchema, type DbRow } from "@/lib/db";
 import { readOwnerChat } from "@/lib/live/chat";
 import { readActiveLiveGame } from "@/lib/live/goal-store";
@@ -166,38 +167,43 @@ async function societyPerks() {
   return tiers.map((tier) => ({ level: String(tier.title), perks: tierBenefits(tier) }));
 }
 
-/** What the AI is told for each button. Facts come from the live itself, never from the browser. */
-async function lineFor(idea: CohostIdea, messageId: unknown): Promise<{ about: string; task: string; details: Record<string, unknown>; messageId?: number }> {
-  if (idea === "question") {
-    const message = Number.isSafeInteger(messageId) ? (await readOwnerChat()).find((entry) => entry.id === messageId && !entry.hidden) : undefined;
-    if (!message) throw new CohostError("That message is no longer in chat.", 404);
-    return { about: `${message.author}: ${message.body}`.slice(0, 300), messageId: message.id, task: "Answer this viewer's chat message, by name.", details: { viewer: message.author, message: message.body } };
-  }
-  if (idea === "welcome") return { about: "Welcome viewers", task: "Welcome people joining the live and invite them to say hello in the chat.", details: {} };
-  if (idea === "society") return { about: "Pitch SIR Society", task: "Invite viewers to join SIR. Society, the show's membership. Name one or two real perks from details or the notes.", details: { memberships: await societyPerks() } };
+/** Starts the owner's own answer to a chat message. What members write is never sent to the AI. */
+export async function answerMessage(messageId: unknown) {
+  const message = Number.isSafeInteger(messageId) ? (await readOwnerChat()).find((entry) => entry.id === messageId && !entry.hidden) : undefined;
+  if (!message) throw new CohostError("That message is no longer in chat.", 404);
+  return addLine({ messageId: message.id, about: `${message.author}: ${message.body}`.slice(0, 300), text: "" });
+}
+
+/** What the AI is told for each button. It never holds a member's name, message or gift, nor how much was given. */
+async function lineFor(idea: CohostIdea): Promise<{ about: string; task: string; goal?: string; memberships?: LineRequest["memberships"] }> {
+  if (idea === "welcome") return { about: "Welcome viewers", task: "Welcome people joining the live and invite them to say hello in the chat." };
+  if (idea === "society") return { about: "Pitch SIR Society", task: "Invite viewers to join SIR. Society, the show's membership. Name one or two real perks from memberships or the notes.", memberships: await societyPerks() };
   const game = await readActiveLiveGame();
   if (idea === "gifter") {
     if (!game.topGifterName) throw new CohostError("There are no gifts in this live yet.", 409);
-    return { about: "Shout out top gifter", task: "Thank the top gifter of this live by name.", details: { topGifter: game.topGifterName } };
+    return { about: "Thank gifters", task: "Thank everyone who has sent a gift in this live." };
   }
   const percent = goalPercent(game);
   if (!percent) throw new CohostError("The gift goal has not started moving yet.", 409);
-  return { about: `Gift goal at ${percent}%`, task: percent >= 100 ? "Celebrate that the gift goal has been reached and thank everyone." : "Celebrate how far the gift goal has come and thank everyone.", details: { goal: game.goalTitle || "Community gift goal", percentReached: percent, latestGifter: game.latestGifterName } };
+  return { about: `Gift goal at ${percent}%`, task: percent >= 100 ? "Celebrate that the gift goal has been reached and thank everyone." : "Celebrate that the gift goal is on its way and thank everyone.", goal: game.goalTitle || "Community gift goal" };
 }
 
 /** Asks the AI for a line and puts it in the box. */
-export async function generateLine(input: { idea?: unknown; messageId?: unknown }) {
+export async function generateLine(input: { idea?: unknown }) {
   await ensureLines();
   const idea = COHOST_IDEAS.find((entry) => entry === input.idea);
   if (!idea) throw new CohostError("Choose what the co-host should talk about.");
   const writer = lineWriter();
   if (!writer) throw new CohostError("The AI writer is not connected. Write your own line.", 409);
-  const { about, task, details, messageId } = await lineFor(idea, input.messageId);
-  const [settings, cohost, recent] = await Promise.all([readSettings(), readCohost(), dbAll<{ body: string }>("SELECT body FROM cohost_lines ORDER BY created DESC LIMIT 6")]);
+  const { about, task, goal = "", memberships = [] } = await lineFor(idea);
+  const [settings, cohost, recent] = await Promise.all([readSettings(), readCohost(), dbAll<{ body: string }>("SELECT body FROM cohost_lines WHERE message_id IS NULL ORDER BY created DESC LIMIT 6")]);
+  // Lines the owner wrote can name a member. Those stay here.
+  const earlier: string[] = [];
+  for (const { body } of recent) if (!await memberInfoIn(body, [cohost.name])) earlier.push(body);
   const { written } = await withinAiLimit(writer.maxCostMicros, `${OVER_LIMIT}, or write your own line.`, () =>
-    writer.write({ name: cohost.name, persona: settings.persona, notes: settings.notes, task, details, recent: recent.map((row) => row.body) }));
+    writer.write({ name: cohost.name, persona: settings.persona, notes: settings.notes, task, goal, memberships, recent: earlier }));
   if (written.flag === "stop") throw new CohostError(`The AI says not to use this one. ${written.note}`.trim(), 422);
-  return addLine({ messageId, about, text: cleanGraphicsText(written.line, COHOST_LINE_MAX), flag: written.flag, note: written.note });
+  return addLine({ about, text: cleanGraphicsText(written.line, COHOST_LINE_MAX), flag: written.flag, note: written.note });
 }
 
 /** Saves the words in the box, and makes the voice for exactly those words unless it is already there. */
@@ -214,7 +220,8 @@ export async function speakLine(input: { id?: unknown; text?: unknown; voice?: u
   if (old && text === row.body && old.voice === voice && old.speed === speed && old.provider === speaker.provider) return { text, clip: old };
   if (stillPlaying(row)) throw new CohostError("This line is on air. Change it when it has finished.", 409);
   const cost = speaker.costMicros(text);
-  const { speech } = await withinAiLimit(cost, `${OVER_LIMIT}.`, async () => ({ speech: await speaker.speak(text, voice, speed), costMicros: cost }));
+  const { name } = await readCohost();
+  const { speech } = await withinAiLimit(cost, `${OVER_LIMIT}.`, async () => ({ speech: await speaker.speak(text, voice, speed, [name]), costMicros: cost }));
   const clip: StoredClip = { name: `cohost-voice-${randomUUID()}.mp3`, ms: speech.ms, voice, speed, provider: speaker.provider };
   await put(assetPathname(clip.name), speech.audio, { access: "private", contentType: "audio/mpeg", addRandomSuffix: false });
   const saved = await dbGet<{ id: string }>("UPDATE cohost_lines SET body=?,clip=? WHERE id=? RETURNING id", [text, JSON.stringify(clip), row.id]);
@@ -223,7 +230,7 @@ export async function speakLine(input: { id?: unknown; text?: unknown; voice?: u
   return { text, clip };
 }
 
-/** The owner's approval. The words on their screen are what is said; without a voice they go out as a caption. */
+/** The owner's approval. The words on their screen are what is said. Without a voice they go out as a caption, and so does a line about a member, because its words may not go to a voice service. */
 export async function airLine(input: { id?: unknown; text?: unknown; voice?: unknown; speed?: unknown }, by: string) {
   const row = await lineById(input.id);
   if (row.message_id != null) {
@@ -234,7 +241,9 @@ export async function airLine(input: { id?: unknown; text?: unknown; voice?: unk
   let text = cleanGraphicsText(input.text, COHOST_LINE_MAX);
   if (!text) throw new CohostError("Type a line first.");
   let clip: StoredClip | null = null;
-  if (cohostSpeaker()) ({ text, clip } = await speakLine({ ...input, text }));
+  if (cohostSpeaker()) {
+    try { ({ text, clip } = await speakLine({ ...input, text })); } catch (error) { if (!(error instanceof MemberInfoError)) throw error; }
+  }
   await sayOnAir(text, clip && { url: clipUrl(clip), ms: clip.ms }, by);
   // Without a voice, a clip made for other words must not stay on the line.
   if (!clip && text !== row.body) { await dbRun("UPDATE cohost_lines SET body=?,clip=NULL WHERE id=?", [text, row.id]); await removeFile(row); }
@@ -252,6 +261,7 @@ export async function removeLine(id: unknown) {
 export function cohostFailure(error: unknown): { message: string; status: number } | null {
   if (error instanceof CohostError) return { message: error.message, status: error.status };
   if (error instanceof MotionError) return { message: error.message, status: 409 };
+  if (error instanceof MemberInfoError) return { message: error.message, status: 422 };
   if (error instanceof PromptWriterError) return { message: error.message, status: 502 };
   return null;
 }

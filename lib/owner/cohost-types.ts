@@ -25,7 +25,7 @@ export type CohostSettings = { notes: string; persona: string; voice: CohostVoic
 export const DEFAULT_COHOST_SETTINGS: CohostSettings = { notes: "", persona: "", voice: "male", speed: 1 };
 
 /** What a line is made from. */
-export const COHOST_IDEAS = ["question", "milestone", "welcome", "society", "gifter"] as const;
+export const COHOST_IDEAS = ["milestone", "welcome", "society", "gifter"] as const;
 export type CohostIdea = (typeof COHOST_IDEAS)[number];
 
 export type CohostClip = { url: string; ms: number; voice: CohostVoice; speed: number };

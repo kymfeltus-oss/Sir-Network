@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ownerResponse, requireOwner } from "@/lib/live/auth";
-import { airLine, cohostFailure, CohostError, generateLine, readCohostStudio, removeLine, saveSettings, writeOwnLine } from "@/lib/live/cohost";
+import { airLine, answerMessage, cohostFailure, CohostError, generateLine, readCohostStudio, removeLine, saveSettings, writeOwnLine } from "@/lib/live/cohost";
 
 export const dynamic = "force-dynamic";
 /** The AI writer can take up to 50 seconds before it is given up on. */
@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     switch (body?.action) {
       case "settings": await saveSettings(body); break;
       case "generate": await generateLine(body); break;
+      case "answer": await answerMessage(body.messageId); break;
       case "write": await writeOwnLine(body.text); break;
       case "air": await airLine(body, auth.user.email); break;
       case "remove": await removeLine(body.id); break;

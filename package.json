@@ -26,6 +26,7 @@
     "test:wallet": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-wallet-and-gifts.mjs",
     "test:livekit": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-livekit-diagnostic.mjs",
     "test:media-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-media-privacy.mjs",
+    "test:ai-privacy": "node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/test-ai-member-privacy.mjs",
     "test:youtube": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-youtube-thumbnails.mjs",
     "db:migrate": "node scripts/migrate-postgres.mjs",
     "db:sqlite-export": "node scripts/migrate-sqlite-to-postgres.mjs",

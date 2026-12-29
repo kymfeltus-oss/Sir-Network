@@ -60,7 +60,7 @@ function QueueItem({ item, connected, busy, sponsor, onDraft, onAir, onRemove }:
             {REACTOR_SECONDS.map((value) => <option key={value} value={value}>{value ? `${value} seconds` : "Until I remove it"}</option>)}
           </select>
         </label>
-        {connected ? <button type="button" className={styles.secondary} disabled={busy || item.drafting} onClick={onDraft}><RefreshCw aria-hidden="true" />{item.draft || item.draftError ? "Try Again" : "Write Answers"}</button> : null}
+        {connected && !item.fromChat ? <button type="button" className={styles.secondary} disabled={busy || item.drafting} onClick={onDraft}><RefreshCw aria-hidden="true" />{item.draft || item.draftError ? "Try Again" : "Write Answers"}</button> : null}
         <button type="button" className={styles.primary} disabled={busy || !answer.trim() || over} onClick={() => onAir(answer, seconds)}>{flag === "none" ? "Put On Air" : "Put On Air Anyway"}</button>
       </div>
     </li>
@@ -132,7 +132,7 @@ export default function PromptReactor({ active }: { active: boolean }) {
     const result = await act(body);
     // A question that was removed and added back still has its answers.
     const added = result?.state.items.find((item) => item.id === result.id);
-    if (added && !added.draft && result?.state.connected) draft(added.id);
+    if (added && !added.fromChat && !added.draft && result?.state.connected) draft(added.id);
     return Boolean(result);
   };
 
@@ -143,7 +143,7 @@ export default function PromptReactor({ active }: { active: boolean }) {
       <header className={styles.head}>
         <div>
           <h2 id="prompt-reactor-title" className="font-headline">Prompt Reactor</h2>
-          <p>Pick a question from chat, choose an answer, and put it on screen. Nothing airs until you press Put On Air.</p>
+          <p>Pick a question from chat and write the answer, or type your own question for the AI to help with. Members&apos; messages are never sent to the AI. Nothing airs until you press Put On Air.</p>
         </div>
         <div className={styles.status}>
           <p data-on={state.connected}>{state.connected ? "AI connected" : "AI not connected. You can still write answers yourself."}</p>

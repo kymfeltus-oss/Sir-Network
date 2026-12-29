@@ -309,7 +309,7 @@ export async function saveSignupPassword(id: string, password: string) {
   return { ok: true };
 }
 
-export async function completeSignup(id: string, input: { name: string; username: string; birthDate: string; termsAccepted: boolean; privacyAcknowledged: boolean; personalizedRecommendations?: boolean; personalizedAds?: boolean; marketingEmails?: boolean; partnerSharing?: boolean }) {
+export async function completeSignup(id: string, input: { name: string; username: string; birthDate: string; termsAccepted: boolean; privacyAcknowledged: boolean; personalizedRecommendations?: boolean; marketingEmails?: boolean }) {
   const draft = await getSignupDraft(id);
   if (draft.status !== 'verified' || !draft.password_hash) throw new ApiError('Finish contact verification and password setup first.', 409);
   const name = input.name.trim();
@@ -333,13 +333,11 @@ export async function completeSignup(id: string, input: { name: string; username
       termsAccepted: input.termsAccepted,
       privacyAcknowledged: input.privacyAcknowledged,
       personalizedRecommendations: input.personalizedRecommendations !== false,
-      personalizedAds: input.personalizedAds === true,
-      marketingEmails: input.marketingEmails === true,
-      partnerSharing: input.partnerSharing === true
+      marketingEmails: input.marketingEmails === true
     });
     await dbRun('INSERT INTO identity_users(legacy_user_id,email,phone_number,username,password_hash,full_name,date_of_birth,account_status,onboarding_step,onboarding_completed,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [created.id, draft.contact_type === 'email' ? draft.contact_target : null, phone, username, draft.password_hash, name, input.birthDate, 'active', 'profile_picture', dbBool(false), at * 1000, at * 1000]);
     await dbRun('INSERT INTO social_profiles(user_id,bio,website_url,is_private,updated_at) SELECT id,?,?,?,? FROM identity_users WHERE legacy_user_id=? ON CONFLICT(user_id) DO UPDATE SET is_private=excluded.is_private,updated_at=excluded.updated_at', ['', '', dbBool(privateByAge), at * 1000, created.id]);
-    await dbRun('UPDATE signup_drafts SET status=?,full_name=?,username=?,date_of_birth=?,terms_accepted=?,privacy_acknowledged=?,personalized_recommendations=?,personalized_ads=?,marketing_emails=?,partner_sharing=?,updated_at=? WHERE id=?', ['completed', name, username, input.birthDate, dbBool(true), dbBool(true), dbBool(input.personalizedRecommendations !== false), dbBool(input.personalizedAds === true), dbBool(input.marketingEmails === true), dbBool(input.partnerSharing === true), at, id]);
+    await dbRun('UPDATE signup_drafts SET status=?,full_name=?,username=?,date_of_birth=?,terms_accepted=?,privacy_acknowledged=?,personalized_recommendations=?,marketing_emails=?,updated_at=? WHERE id=?', ['completed', name, username, input.birthDate, dbBool(true), dbBool(true), dbBool(input.personalizedRecommendations !== false), dbBool(input.marketingEmails === true), at, id]);
     // Anyone else's unfinished sign-up for this contact ends here, so it cannot be picked up later.
     await dbRun('UPDATE signup_drafts SET status=?,updated_at=?,expires_at=? WHERE contact_type=? AND contact_target=? AND id<>? AND status IN (\'contact\',\'verified\')', ['expired', at, at, draft.contact_type, draft.contact_target, id]);
     return created;

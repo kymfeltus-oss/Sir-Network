@@ -144,7 +144,7 @@ export default function CohostBrain({ active, visible, talking, onPreview, onAir
   const ideas: { idea: CohostIdea; label: string; off?: string }[] = [
     { idea: "welcome", label: "Welcome Viewers" },
     { idea: "society", label: "Pitch SIR Society" },
-    { idea: "gifter", label: "Shout Out Top Gifter", off: studio.topGifter ? undefined : "no gifts yet" },
+    { idea: "gifter", label: "Thank Gifters", off: studio.topGifter ? undefined : "no gifts yet" },
     { idea: "milestone", label: studio.goalPercent ? `Gift Goal at ${studio.goalPercent}%` : "Gift Goal", off: studio.goalPercent ? undefined : "not started" },
   ];
   const generate = (key: string, body: Record<string, unknown>) => void act(key, { action: "generate", ...body });
@@ -178,12 +178,13 @@ export default function CohostBrain({ active, visible, talking, onPreview, onAir
             {ideas.map(({ idea, label, off }) => <button key={idea} type="button" className={base.secondary} disabled={Boolean(busy) || !studio.writer || Boolean(off)} onClick={() => generate(idea, { idea })}>{busy === idea ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Sparkles aria-hidden="true" />}<span>{label}{off ? <small>{off}</small> : null}</span></button>)}
           </div>
           <h3>Answer from live chat</h3>
+          <p className={motionStyles.note}>You write these answers. Members&apos; names and messages are never sent to the AI. A line that names a member goes on air as a caption, without the voice.</p>
           {studio.messages.length ? (
             <ul className={`${base.chat} ${styles.chat}`}>
               {studio.messages.map((message) => (
                 <li key={message.id}>
                   <p><b>{message.author}</b><span>{message.body}</span></p>
-                  <button type="button" disabled={Boolean(busy) || !studio.writer} onClick={() => generate(`question-${message.id}`, { idea: "question", messageId: message.id })} aria-label={`Write an answer to: ${message.body}`}>{busy === `question-${message.id}` ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Sparkles aria-hidden="true" />}Answer</button>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => void act(`answer-${message.id}`, { action: "answer", messageId: message.id })} aria-label={`Write an answer to: ${message.body}`}>{busy === `answer-${message.id}` ? <Loader2 className={styles.spin} aria-hidden="true" /> : <Plus aria-hidden="true" />}Answer</button>
                 </li>
               ))}
             </ul>

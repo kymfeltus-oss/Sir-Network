@@ -33,7 +33,7 @@ function contentSecurityPolicy(production: boolean) {
     "img-src 'self' data: https:",
     "media-src 'self' https: blob:",
     "connect-src 'self' https://stream.mux.com https://*.mux.com https://cdn.jsdelivr.net https://storage.googleapis.com https://vercel.com/api/blob https://vercel.com/api/blob/" + livekitSources(),
-    "frame-src 'self' https://youtube.com https://www.youtube.com https://youtube-nocookie.com",
+    "frame-src 'self' https://www.youtube-nocookie.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
